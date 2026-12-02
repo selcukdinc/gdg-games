@@ -16,6 +16,7 @@ func _make(cfg: MatchConfig = null) -> GameState:
 		cfg = MatchConfig.new()
 		cfg.player_count = 2
 		cfg.seed = 7
+	cfg.sudden_orient = 0
 	var g := GameState.new(cfg)
 	g.start_round()
 	g.skip_countdown()

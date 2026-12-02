@@ -76,7 +76,12 @@ func _play_match(levels: Array, seed_: int, stats: Dictionary) -> int:
 		stats["round_ticks"] += round_ticks[0]
 		stats["max_round_ticks"] = maxi(stats["max_round_ticks"], round_ticks[0])
 		if w < 0:
-			stats["draw_rounds"] += 1)
+			stats["draw_rounds"] += 1
+		else:
+			var key := "r%d" % ((g.round_index() - 1) % 4)
+			if not stats["round_winners"].has(key):
+				stats["round_winners"][key] = [0, 0, 0, 0]
+			stats["round_winners"][key][w] += 1)
 	var total_ticks := 0
 	while g.phase() != GameState.Phase.MATCH_OVER:
 		g.start_round()
@@ -101,13 +106,14 @@ func _play_match(levels: Array, seed_: int, stats: Dictionary) -> int:
 
 func _new_stats() -> Dictionary:
 	return {"rounds": 0, "round_ticks": 0, "max_round_ticks": 0, "draw_rounds": 0, "eliminations": 0,
-		"self_kills": 0, "self_kills_trapped": 0, "self_kills_unforced": 0, "bombs_placed": 0, "server_kills": 0, "unfinished_rounds": 0, "aborted_matches": 0, "match_ticks": 0}
+		"self_kills": 0, "self_kills_trapped": 0, "self_kills_unforced": 0, "bombs_placed": 0, "server_kills": 0, "unfinished_rounds": 0, "aborted_matches": 0, "match_ticks": 0, "round_winners": {}}
 
 
 func _summarize(stats: Dictionary, matches: int, players: int, started_ms: int) -> Dictionary:
 	var rounds: int = max(1, stats["rounds"])
 	return {
 		"matches": matches,
+		"round_winners_by_round_mod4": stats["round_winners"],
 		"rounds": stats["rounds"],
 		"player_rounds": stats["rounds"] * players,
 		"avg_match_seconds": snappedf(stats["match_ticks"] / 60.0 / max(1, matches), 0.1),

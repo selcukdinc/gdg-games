@@ -63,6 +63,7 @@ var _bombs: Array = []          # Array[BombState]
 var _fire: Dictionary = {}      # Vector2i -> {"t": kalan sn, "owner": bomba sahibi}
 var _powerups: Dictionary = {}  # Vector2i -> kind
 var _round := 0
+var _tick_count := 0
 var _next_bomb_id := 0
 var _accum := 0.0
 var _time_left := 0.0
@@ -104,6 +105,7 @@ func start_round() -> void:
 	_sudden_idx = 0
 	_match_winner = -1
 	_build_grid()
+	_build_spiral()
 	for p: PlayerState in _players:
 		p.pos = Vector2(SPAWN_CELLS[p.id])
 		p.prev_pos = p.pos
@@ -145,13 +147,14 @@ func _build_grid() -> void:
 		safe[s] = true
 		safe[s + Vector2i(dx, 0)] = true
 		safe[s + Vector2i(0, dy)] = true
+	# 4 çeyrek ayna simetrisi: her köşe aynı kutu düzenini görür (slot adaleti). Sol üst çeyrek
+	# (orta sütun/satır dahil) karıştırılır, kalan üç çeyreğe yansıtılır.
 	var eligible: Array = []
-	for y in H:
-		for x in W:
+	for y in range(1, H / 2 + 1):
+		for x in range(1, W / 2 + 1):
 			var c := Vector2i(x, y)
 			if _tiles[y * W + x] == Tile.EMPTY and not safe.has(c):
 				eligible.append(c)
-	# Tam yüzde: karıştır, ilk n'i kutu yap (deterministik, seed'e bağlı)
 	for i in range(eligible.size() - 1, 0, -1):
 		var j := rng.randi_range(0, i)
 		var tmp: Vector2i = eligible[i]
@@ -160,7 +163,24 @@ func _build_grid() -> void:
 	var crates := roundi(eligible.size() * config.crate_fill)
 	for i in crates:
 		var c: Vector2i = eligible[i]
-		_tiles[c.y * W + c.x] = Tile.CRATE
+		for m: Vector2i in [c, Vector2i(W - 1 - c.x, c.y), Vector2i(c.x, H - 1 - c.y), Vector2i(W - 1 - c.x, H - 1 - c.y)]:
+			_tiles[m.y * W + m.x] = Tile.CRATE
+
+
+## Tur numarasına göre sarmal yönelimi (0..3): 4 turluk bloklarda rastgele permütasyon, tohuma bağlı (deterministik)
+func _round_orientation(round_no: int) -> int:
+	if config.sudden_orient >= 0:
+		return config.sudden_orient
+	var block := (round_no - 1) / 4
+	var perm := [0, 1, 2, 3]
+	var r := RandomNumberGenerator.new()
+	r.seed = hash([config.seed, block])
+	for i in range(3, 0, -1):
+		var j := r.randi_range(0, i)
+		var t: int = perm[i]
+		perm[i] = perm[j]
+		perm[j] = t
+	return perm[(round_no - 1) % 4]
 
 
 ## Sudden death sırası: dış halkadan içe sarmal (saat yönünde)
@@ -185,6 +205,15 @@ func _build_spiral() -> void:
 		y0 += 1
 		x1 -= 1
 		y1 -= 1
+	# Sarmalın başladığı köşedeki oyuncu sistematik avantajlıdır (ölçüldü: o turun %85+'ını kazanır).
+	# Bu yüzden başlangıç köşesi her 4 turluk blokta tohuma bağlı rastgele sırayla hepsini bir kez dolaşır:
+	# her slot blokta tam bir kez avantajlı olur, hangisinin önce geleceği ise sıralı değil rastgeledir.
+	var orient := _round_orientation(_round)
+	var flip_x := orient & 1 == 1
+	var flip_y := (orient >> 1) & 1 == 1
+	for i in _sudden_order.size():
+		var c: Vector2i = _sudden_order[i]
+		_sudden_order[i] = Vector2i(W - 1 - c.x if flip_x else c.x, H - 1 - c.y if flip_y else c.y)
 
 
 # ---------------------------------------------------------------- adım
@@ -250,13 +279,23 @@ func _finish_countdown() -> void:
 	time_changed.emit(_last_secs)
 
 
+## Aynı tick'te çakışan eylemlerde (aynı hücreye bomba, aynı güçlendirme) öncelik her tick döner.
+func _tick_order() -> Array:
+	var n := _players.size()
+	var out: Array = []
+	for k in n:
+		out.append(_players[(_tick_count + k) % n])
+	return out
+
+
 func _tick_playing(commands: Array) -> void:
+	_tick_count += 1
 	_time_left = maxf(0.0, _time_left - TICK)
 	var secs := ceili(_time_left - 1e-4)
 	if secs != _last_secs:
 		_last_secs = secs
 		time_changed.emit(secs)
-	for p: PlayerState in _players:
+	for p: PlayerState in _tick_order():
 		if not p.alive:
 			continue
 		var cmd: PlayerCommand = commands[p.id] if p.id < commands.size() else null
@@ -566,7 +605,7 @@ func _maybe_drop_powerup(cell: Vector2i) -> void:
 
 
 func _collect_powerups() -> void:
-	for p: PlayerState in _players:
+	for p: PlayerState in _tick_order():
 		if not p.alive:
 			continue
 		var c := p.cell()

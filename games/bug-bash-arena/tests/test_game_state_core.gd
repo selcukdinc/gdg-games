@@ -69,7 +69,7 @@ func test_crate_ratio_about_70_percent() -> void:
 				empty_or_crate += 1
 	# güvenli bölge (4 köşe x 3 hücre) dışındaki boş hücrelerin %70'i
 	var eligible := empty_or_crate - 12
-	assert_eq(crates, roundi(eligible * 0.7))
+	assert_almost_eq(float(crates), eligible * 0.7, 4.0, "ayna simetrisi yüzünden tam yüzde değil, yakın")
 
 
 func test_spawn_corners_and_two_neighbours_empty() -> void:
