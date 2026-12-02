@@ -1,4 +1,4 @@
-# main'e push → canlı; PR → önizleme ortamı + PR yorumu. Cloudflare secret'ları yoksa deploy atlanır, job yeşil kalır.
+# main'e push → canlı; PR → önizleme ortamı + PR yorumu. Cloudflare Workers statik varlıkları (wrangler.jsonc, ADR-0004). Secret'lar yoksa deploy atlanır, job yeşil kalır.
 name: deploy
 
 on:
@@ -34,30 +34,52 @@ jobs:
           if [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then echo "enabled=true" >> "$GITHUB_OUTPUT"
           else echo "enabled=false" >> "$GITHUB_OUTPUT"; echo "::notice::Cloudflare secret'ları yok (veya fork PR'ı): deploy atlandı"; fi
 
+      - uses: actions/checkout@v4     # kökteki wrangler.jsonc için
+        if: steps.gate.outputs.enabled == 'true'
+
       - uses: actions/download-artifact@v4
         if: steps.gate.outputs.enabled == 'true'
         with:
           name: site
           path: site
 
-      - name: Cloudflare Pages deploy
-        id: cf
-        if: steps.gate.outputs.enabled == 'true'
+      # Cloudflare Workers statik varlıkları (ADR-0004): config kökteki wrangler.jsonc, varlıklar ./site
+      - name: Yayın (main) — wrangler deploy
+        if: steps.gate.outputs.enabled == 'true' && github.event_name == 'push'
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy site --project-name gdg-games --branch ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || 'main' }}
+          wranglerVersion: "4"
+          command: deploy
+
+      - name: Önizleme (PR) — wrangler versions upload
+        id: preview
+        if: steps.gate.outputs.enabled == 'true' && github.event_name == 'pull_request'
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: "4"
+          command: versions upload --preview-alias pr-${{ github.event.number }}
 
       - name: Önizleme linkini PR'a yaz
         if: steps.gate.outputs.enabled == 'true' && github.event_name == 'pull_request'
         uses: actions/github-script@v7
         env:
-          DEPLOY_URL: ${{ steps.cf.outputs.deployment-url }}
+          WRANGLER_OUTPUT: ${{ steps.preview.outputs.command-output }}
         with:
           script: |
+            // wrangler çıktısı: "Version Preview URL: https://<hash>-gdg-games.<hesap>.workers.dev"
+            // ve alias varsa "Version Preview Alias URL: https://pr-<no>-gdg-games.<hesap>.workers.dev"
+            const out = process.env.WRANGLER_OUTPUT || '';
+            const alias = (out.match(/Alias URL:\s*(https:\/\/\S+)/i) || [])[1];
+            const ver = (out.match(/Version Preview URL:\s*(https:\/\/\S+)/i) || [])[1];
+            const any = (out.match(/https:\/\/\S+\.workers\.dev\S*/) || [])[0];
+            const url = alias || ver || any;
+            if (!url) { core.warning('Önizleme URL\'si wrangler çıktısında bulunamadı'); return; }
             const marker = '<!-- gdg-games-preview -->';
-            const body = `${marker}\n🔎 Önizleme: ${process.env.DEPLOY_URL}\n\nKomit: \`${context.sha.slice(0, 7)}\``;
+            const body = `${marker}\n🔎 Önizleme: ${url}\n\n` + (ver && alias ? `Bu sürüme özel: ${ver}\n\n` : '') + `Komit: \`${context.sha.slice(0, 7)}\``;
             const { data: comments } = await github.rest.issues.listComments({ ...context.repo, issue_number: context.issue.number });
             const old = comments.find(c => c.body && c.body.startsWith(marker));
             if (old) await github.rest.issues.updateComment({ ...context.repo, comment_id: old.id, body });
