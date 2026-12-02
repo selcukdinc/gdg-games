@@ -372,6 +372,10 @@ def build_hackathon_decor(out_path: str):
         make_material("CodeYellow", "#F9AB00", emission_hex="#F9AB00", emission_strength=1.2),# 17
         make_material("CodeGreen", "#34A853", emission_hex="#34A853", emission_strength=1.2), # 18
         make_material("StickerWhite", "#FFFFFF", roughness=0.50),   # 19
+        make_material("RoomWall", "#E8DFD3", roughness=0.92),       # 20
+        make_material("RoomFloor", "#CFC3B2", roughness=0.92),      # 21
+        make_material("WindowGlow", "#F2F7FC", roughness=0.35, emission_hex="#EBF4FF", emission_strength=0.65),  # 22
+        make_material("WindowFrame", "#D6CBBF", roughness=0.82),    # 23
     ]
 
     bm = bmesh.new()
@@ -416,6 +420,27 @@ def build_hackathon_decor(out_path: str):
     # 6. Potted succulents (top-right & bottom-right)
     add_succulent_pot(bm, Matrix.Translation((9.1, 3.6, desk_top_z)), 6, 8, 9, scale=1.15)
     add_succulent_pot(bm, Matrix.Translation((8.9, -4.4, desk_top_z)) @ Matrix.Rotation(math.radians(42), 4, "Z"), 6, 8, 9, scale=1.0)
+
+    # 7. Soft low-detail hackathon room background (far behind desk edge, non-distracting)
+    # Warm studio floor below desk so desk edge reads cleanly over a cozy room
+    room_floor = box_bm(60.0, 44.0, 0.2)
+    add_bm(room_floor, bm, 21, Matrix.Translation((0.0, 4.0, desk_top_z - 3.6)))
+    # Distant warm-cream back wall (Blender +Y = Godot -Z)
+    back_wall = box_bm(56.0, 0.4, 18.0)
+    add_bm(back_wall, bm, 20, Matrix.Translation((0.0, 15.8, 3.2)))
+    # Subtle soft sunlit window recess on left-center of back wall
+    win_frame = box_bm(11.5, 0.25, 6.2)
+    add_bm(win_frame, bm, 23, Matrix.Translation((-5.5, 15.5, 4.2)))
+    win_pane = box_bm(10.6, 0.15, 5.4)
+    add_bm(win_pane, bm, 22, Matrix.Translation((-5.5, 15.38, 4.2)))
+    # Minimal window mullion crossbars
+    mull_v = box_bm(0.24, 0.22, 5.4)
+    add_bm(mull_v, bm, 23, Matrix.Translation((-5.5, 15.30, 4.2)))
+    mull_h = box_bm(10.6, 0.22, 0.24)
+    add_bm(mull_h, bm, 23, Matrix.Translation((-5.5, 15.30, 4.2)))
+    # Subtle distant wooden wall shelf on right side
+    shelf = box_bm(7.0, 0.8, 0.22)
+    add_bm(shelf, bm, 1, Matrix.Translation((8.2, 15.1, 2.2)))
 
     link_mesh("HackathonDecor", bm, mats, smooth=False)
     tris = count_tris()
@@ -623,6 +648,6 @@ if __name__ == "__main__":
     t_hd = build_hackathon_decor(os.path.join(HACK_DIR, "decor_hackathon.glb"))
     print(f"TOTAL arn_hackathon tris = {t_hf + t_hd}")
 
-    t_lf = build_floor(os.path.join(LAB_DIR, "floor_lab.glb"), "#242834", "#2E3342", "#141824", 0.76)
+    t_lf = build_floor(os.path.join(LAB_DIR, "floor_lab.glb"), "#353D52", "#444E68", "#202534", 0.76)
     t_ld = build_lab_decor(os.path.join(LAB_DIR, "decor_lab.glb"))
     print(f"TOTAL arn_lab tris = {t_lf + t_ld}")

@@ -662,7 +662,7 @@ def compute_bounds():
 CHARACTERS = [
     {
         "key": "chr_blue",
-        "main_hex": "#4285F4",
+        "main_hex": "#2665D8",
         "eye_hex": "#5CE1FF",
         "eye_style": "round_smile",
         "accessory": "headphones",
@@ -670,7 +670,7 @@ CHARACTERS = [
     },
     {
         "key": "chr_red",
-        "main_hex": "#EA4335",
+        "main_hex": "#D93025",
         "eye_hex": "#FFB74D",
         "eye_style": "happy_arcs",
         "accessory": "cap",
@@ -678,7 +678,7 @@ CHARACTERS = [
     },
     {
         "key": "chr_yellow",
-        "main_hex": "#F9AB00",
+        "main_hex": "#E59400",
         "eye_hex": "#FFD54F",
         "eye_style": "round",
         "accessory": "antenna",
@@ -686,7 +686,7 @@ CHARACTERS = [
     },
     {
         "key": "chr_green",
-        "main_hex": "#34A853",
+        "main_hex": "#228B40",
         "eye_hex": "#69F0AE",
         "eye_style": "round",
         "accessory": "glasses",
@@ -700,7 +700,7 @@ def build_one(cfg: dict):
     bpy.context.scene.render.fps = 30
 
     mats = {
-        "main": make_material(f"{cfg['key']}_Main", cfg["main_hex"], metallic=0.0, roughness=0.70),
+        "main": make_material(f"{cfg['key']}_Main", cfg["main_hex"], metallic=0.0, roughness=0.76),
         "visor": make_material(f"{cfg['key']}_Visor", "#161920", metallic=0.10, roughness=0.18),
         "eye": make_material(f"{cfg['key']}_Eye", cfg["eye_hex"], metallic=0.0, roughness=0.35,
                              emission_hex=cfg["eye_hex"], emission_strength=1.35),

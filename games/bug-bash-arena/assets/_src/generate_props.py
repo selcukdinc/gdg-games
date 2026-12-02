@@ -360,10 +360,11 @@ def build_bmb_commit():
     - Node3D (Empty) 'FuseTip' at fuse end
     """
     clear_scene()
-    # Non-zero subtle emission ensures Godot imports StandardMaterial3D with emission_enabled = true
+    # Dark anthracite/black bomb with subtle metallic sheen; near-zero orange emission keeps
+    # emission_enabled=true on import so ArenaView can pulse it without tinting the rest state.
     m_body = make_mat(
-        "BombBodyMat", "#282C34", metallic=0.10, roughness=0.52,
-        emission_hex="#FF6D00", emission_strength=0.06
+        "BombBodyMat", "#2B2F36", metallic=0.35, roughness=0.34,
+        emission_hex="#FF8A00", emission_strength=0.002
     )
     m_collar = make_mat("BombCollarMat", "#9AA0A6", metallic=0.80, roughness=0.35)
     m_fuse = make_mat("BombFuseMat", "#E8DEC8", metallic=0.0, roughness=0.90)
