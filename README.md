@@ -8,11 +8,17 @@ GDG on Campus Selçuk University topluluğu için tarayıcıda kurulumsuz çalı
 
 > Bu proje GDG on Campus Selçuk University topluluk projesi için yapıldı; resmi GDG sitesi değildir.
 
+![GDG Oyun Vitrini — açık tema](docs/img/site_home_light.webp)
+
+![GDG Oyun Vitrini — koyu tema](docs/img/site_home_dark.webp)
+
 ## Ne var?
 
 - Statik vitrin sitesi (`site/`): build adımı ve framework yok. Oyun kartları `site/games.json` dosyasından üretilir.
 - Oyunlar (`games/<slug>/`): her oyun kendi Godot 4 projesidir ve kendi `game.json` kaydını taşır.
 - Araçlar (`tools/`): boyut kontrolü, link kontrolü ve `games.json` üretici.
+
+![Mobil vitrin görünümü](docs/img/site_mobile_375.webp)
 
 Yeni bir oyun eklemek için [CONTRIBUTING.md](CONTRIBUTING.md) dosyasına bakın.
 

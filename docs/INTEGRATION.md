@@ -72,6 +72,10 @@ git push
 
 Birkaç dakika içinde sitenizde "Parti" kategorisinde Merge Conflict kartı görünür.
 
+![Oyun detay modalı](img/site_detail_modal.webp)
+
+![Sitene ekle paneli](img/site_embed_panel.webp)
+
 ## Yol B: iframe ile göm
 
 Dosya taşımak istemezseniz oyunu doğrudan `games.selcukdinc.dev` üzerinden gömebilirsiniz. Oyun bizim sunucumuzda çalışır, sizin reponuza dosya eklenmez.
@@ -82,6 +86,8 @@ Dosya taşımak istemezseniz oyunu doğrudan `games.selcukdinc.dev` üzerinden g
         style="border:0;aspect-ratio:16/9;width:100%"
         title="Merge Conflict"></iframe>
 ```
+
+![iframe gömme örneği](img/embed_example.webp)
 
 Not: Bu yol, `games.selcukdinc.dev` yayında olduğunda ve oyun sayfasının iframe'e izin verdiği doğrulandığında kullanılabilir. Bu yol T-39 provasında **denenmedi**; T-33'te kontrol edilecek.
 
