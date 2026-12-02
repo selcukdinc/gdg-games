@@ -89,7 +89,7 @@ func alpha() -> float                             # görsel interpolasyon: sonra
 func fire_cells() -> Array                        # Array[Vector2i], şu an yanan hücreler
 func danger_map_with_bomb(cell: Vector2i, bomb_range: int) -> PackedFloat32Array   # bot: "buraya bomba koysam"
 func blast_cells_at(cell: Vector2i, bomb_range: int) -> Array                      # merkez dahil
-func upcoming_servers(n: int) -> Array            # sudden death'te sıradaki n kasa hücresi
+func upcoming_servers(n: int) -> Array            # sudden death dışında []; sıradaki n kasa hücresi (WALL/SERVER atlanır)
 ```
 
 Ek alanlar: `PlayerState.prev_pos` (interpolasyon), `bombs_active`, `grace` (Firewall emdikten sonra aynı ateşe karşı
