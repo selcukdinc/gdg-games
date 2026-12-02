@@ -73,6 +73,7 @@ func _play_match(levels: Array, seed_: int, stats: Dictionary) -> int:
 			stats["self_kills_trapped" if trapped else "self_kills_unforced"] += 1
 		elif by < 0:
 			stats["server_kills"] += 1)
+	g.sudden_death_started.connect(func() -> void: stats["sudden_rounds"] += 1)
 	g.round_ended.connect(func(w: int) -> void:
 		stats["rounds"] += 1
 		stats["round_ticks"] += round_ticks[0]
@@ -110,7 +111,7 @@ func _play_match(levels: Array, seed_: int, stats: Dictionary) -> int:
 
 func _new_stats() -> Dictionary:
 	return {"rounds": 0, "round_ticks": 0, "max_round_ticks": 0, "draw_rounds": 0, "early_rounds": 0, "eliminations": 0,
-		"self_kills": 0, "self_kills_trapped": 0, "self_kills_unforced": 0, "bombs_placed": 0, "server_kills": 0, "unfinished_rounds": 0, "aborted_matches": 0, "match_ticks": 0, "round_winners": {}}
+		"self_kills": 0, "self_kills_trapped": 0, "self_kills_unforced": 0, "bombs_placed": 0, "server_kills": 0, "unfinished_rounds": 0, "sudden_rounds": 0, "aborted_matches": 0, "match_ticks": 0, "round_winners": {}}
 
 
 func _summarize(stats: Dictionary, matches: int, players: int, started_ms: int) -> Dictionary:
@@ -135,6 +136,7 @@ func _summarize(stats: Dictionary, matches: int, players: int, started_ms: int) 
 		"server_kills": stats["server_kills"],
 		"self_kill_per_player_round": snappedf(float(stats["self_kills"]) / (rounds * players), 0.001),
 		"self_kill_share_of_eliminations": snappedf(float(stats["self_kills"]) / max(1, stats["eliminations"]), 0.001),
+		"sudden_death_round_rate": snappedf(float(stats["sudden_rounds"]) / rounds, 0.001),
 		"unfinished_rounds": stats["unfinished_rounds"],
 		"aborted_matches": stats["aborted_matches"],
 		"all_rounds_finished": stats["unfinished_rounds"] == 0,
