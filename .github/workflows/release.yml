@@ -18,25 +18,17 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           name: site
-          path: site
+          path: build/site
 
-      - name: Zip'leri hazırla
-        run: |
-          set -euo pipefail
-          mkdir -p dist
-          for d in site/games/*/; do
-            slug="$(basename "$d")"
-            rm -rf stage && mkdir -p "stage/games/$slug"
-            cp -R "$d." "stage/games/$slug/"
-            (cd stage && zip -qr "../dist/${slug}-web.zip" games)
-            unzip -l "dist/${slug}-web.zip" | grep -q "games/${slug}/game.json" || { echo "zip içinde game.json yok" >&2; exit 1; }
-          done
-          ls -l dist
+      - name: Zip'leri hazırla (tools/package_release.sh, yerelle aynı)
+        run: tools/package_release.sh --no-build
 
       - uses: softprops/action-gh-release@v2
         with:
-          files: dist/*.zip
+          files: build/*-web.zip
           generate_release_notes: true

@@ -1,5 +1,5 @@
-# Yeniden kullanılabilir build: özel web şablonu (cache) + Godot headless + GUT + export + site/ paketi.
-# deploy.yml ve release.yml bunu çağırır. Çıktı: "site" artifact'ı (site/ klasörü, oyunlar yerleştirilmiş).
+# Yeniden kullanılabilir build: özel web şablonu (cache) + Godot headless + GUT + tools/build_site.sh.
+# deploy.yml ve release.yml bunu çağırır. Çıktı: "site" artifact'ı (build/site/ içeriği, oyunlar yerleştirilmiş).
 name: build
 
 on:
@@ -82,46 +82,15 @@ jobs:
             fi
           done
 
-      # ── Export → site/games/<slug>/ ──
-      - name: Web export ve yerleştirme
+      # ── Export + site paketi: yerel betikle aynı (tools/build_site.sh → build/site) ──
+      - name: Site derle (export, games.json, boyut ve bağlantı kontrolleri)
         env:
           GODOT_WEB_TEMPLATE: build/template/web_nothreads_release.zip
-        run: |
-          set -euo pipefail
-          for proj in games/*/; do
-            slug="$(basename "$proj")"
-            [ -f "$proj/project.godot" ] || continue
-            tools/export_web.sh "$slug"          # SCRIPT ERROR denetimi script içinde
-            dest="site/games/$slug"
-            mkdir -p "$dest"
-            cp -R "build/web/$slug/." "$dest/"
-            cp "$proj/game.json" "$dest/game.json"
-            if [ -f "$proj/thumb.webp" ]; then cp "$proj/thumb.webp" "$dest/thumb.webp"
-            else echo "::warning::$slug için thumb.webp yok (T-31 gelene kadar beklenen)"; fi
-          done
-
-      - name: games.json üret
-        run: python3 tools/build_games_json.py
-
-      - name: Boyut kontrolü (25 MiB / .pck 15 MiB / toplam gzip 20 MiB)
-        run: |
-          set -euo pipefail
-          for d in site/games/*/; do python3 tools/check_size.py "${d%/}"; done
-
-      - name: Bağlantı kontrolü
-        run: |
-          # thumb.webp yokken thumbnail hatası beklenir: o durumda uyarı, aksi halde sıkı.
-          missing=0
-          for d in site/games/*/; do [ -f "$d/thumb.webp" ] || missing=1; done
-          if [ "$missing" = 1 ]; then
-            python3 tools/check_links.py site || echo "::warning::check_links hata verdi (thumb.webp eksik olabilir), thumb gelene kadar uyarı"
-          else
-            python3 tools/check_links.py site
-          fi
+        run: tools/build_site.sh
 
       - uses: actions/upload-artifact@v4
         with:
           name: site
-          path: site
+          path: build/site
           if-no-files-found: error
           retention-days: 7
