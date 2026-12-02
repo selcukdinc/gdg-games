@@ -1,4 +1,4 @@
-# ASSET_SPEC — Bug Bash Arena görsel asset sözleşmesi
+# ASSET_SPEC — Merge Conflict (slug: bug-bash-arena) görsel asset sözleşmesi
 
 Sahibi: Opus (şef). Değişiklik yalnızca şefin PR'ı ile yapılır.
 Amaç: Neon (görsel) ve Sonnet (kod) birbirini beklemeden paralel çalışabilsin. Bir asset bu sözleşmeye
