@@ -32,7 +32,7 @@ Bir oyun eklemek için tek bir klasör ve tek bir kayıt yeterlidir.
    python3 tools/build_games_json.py
    ```
 
-   Script tüm `games/*/game.json` dosyalarını okur, eksik alan veya slug uyuşmazlığı varsa hata verir ve sonucu `site/games.json` dosyasına yazar. CI da aynı dosyayı üretir; yerelde üretip değişikliği commit'lemeniz önerilir.
+   Script tüm `games/*/game.json` dosyalarını okur, eksik alan veya slug uyuşmazlığı varsa hata verir ve sonucu `site/games.json` dosyasına yazar. `tools/build_site.sh` de aynı dosyayı üretir; yerelde üretip değişikliği commit'lemeniz önerilir.
 
 5. **Boyut ve link kontrollerini çalıştırın:**
 
@@ -76,7 +76,7 @@ Başka bir sahibin yoluna dokunmanız gerekiyorsa önce PR açıklamasında beli
 
 - PR hedefi `main`, birleştirme yöntemi **squash merge**.
 - PR açıklamasında task ID'si (`T-<no>`) ve kabul kriterleri bulunmalıdır. Görsel işlerde ekran görüntüsü veya kısa GIF eklenmelidir.
-- CI yeşil olmadan merge yapılmaz.
+- Birleştirmeden önce `sh tools/ci_local.sh` yeşil olmalı (GitHub Actions kapalıyken yerel CI esas alınır).
 - Merge işini şef yapar; PR'ı siz kendiniz birleştirmeyin.
 - Kendi görevinizi, şefin review'u olmadan merge etmeyin.
 

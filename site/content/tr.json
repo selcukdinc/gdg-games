@@ -68,7 +68,7 @@
   "add_to_site_panel": {
     "title": "Bu oyunu sitene ekle",
     "intro": "Üç adımda kendi vitrininize ekleyin.",
-    "step1": "Oyun paketini (zip) indirin ve games/ klasörüne açın.",
+    "step1": "Oyun paketini (zip) indirin ve sitenizin kök klasörüne açın (içinden games/bug-bash-arena/ çıkar).",
     "download": "Zip'i indir",
     "step2": "Aşağıdaki games.json kaydını kendi oyun listenize ekleyin.",
     "copy_json": "games.json kaydını kopyala",

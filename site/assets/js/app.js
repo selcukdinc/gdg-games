@@ -210,7 +210,7 @@ function openEmbedPanel(g) {
     <h2 id="embed-title">${esc(g.title)} — ${esc(p.title || 'Bu oyunu sitene ekle')}</h2>
     <p>${esc(p.intro || 'Üç adımda kendi vitrininize ekleyin.')}</p>
     <div class="embed-block">
-      <h3>1) ${esc(p.step1 || 'Oyun paketini (zip) indirin ve games/ klasörüne açın.')}</h3>
+      <h3>1) ${esc(p.step1 || 'Oyun paketini (zip) indirin ve sitenizin kök klasörüne açın (içinden games/bug-bash-arena/ çıkar).')}</h3>
       <div class="modal-actions" style="margin-top:8px"><a class="btn-primary" href="${esc(zip)}" rel="noopener" data-autofocus>⬇ ${esc(p.download || "Zip'i indir")} (${esc(g.slug)}-web.zip)</a></div>
       ${copyBlock('copy-zip', 'Zip bağlantısı', '', zip)}
     </div>

@@ -114,7 +114,7 @@ Kontrol tablosu (oyun içi tuşlar): [docs/CONTROLS.md](CONTROLS.md).
 
 ## Oyunda ne görürsünüz
 
-- Oyun açıldığında "Başlamak için tıkla / bir tuşa bas" yazısı çıkar; oyunu başlatmak için ekrana tıklamanız veya bir tuşa basmanız gerekir.
+- Oyun sayfası yüklenirken "Yükleniyor…" yazısı görünür; yükleme bitince "Oynamak için tıkla" düğmesi çıkar. Düğmeye tıkladıktan sonra oyunun açılış ekranı gelir: "Başlamak için tıkla / bir tuşa bas" (tarayıcı sesinin açılması için bir kez tıklamak veya tuşa basmak gerekir).
 - Oyun içindeki başlık, yeni sürüm yayınlanana kadar hâlâ "Bug Bash Arena" olabilir.
 
 Ekran görüntüleri T-31'de (Neon) eklenecek.
