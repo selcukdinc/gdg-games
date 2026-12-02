@@ -1,8 +1,10 @@
 ## Headless bot simülasyonu. Kullanım:
 ##   godot --headless --path games/bug-bash-arena -s tests/bot_sim.gd -- --matches 50 --players 4 --level 1 --seed 1000 [--out dosya.json]
-##   1v1 karşılaştırma: --versus 20 (Kolay'a karşı Zor; yerler dönüşümlü)
+##   Zor vs Kolay: --versus 20 [--players 2|3|4] (1 Zor, kalanı Kolay; Zor'un yeri dönüşümlü)
 extends SceneTree
 
+## Sudden death son 30 sn'de başlar: ilk 90 sn'de biten tur 'erken' sayılır
+const SUDDEN_START_TICKS := 60 * 90
 const MAX_ROUND_TICKS := 60 * 150   # 120 sn tur + pay; sudden death bunu aşmadan bitirmeli
 
 
@@ -12,7 +14,7 @@ func _init() -> void:
 		BotBrain.debug_error = float(args["error"])
 	var result: Dictionary
 	if args.has("versus"):
-		result = _versus(int(args["versus"]), int(args.get("seed", 5000)))
+		result = _versus(int(args["versus"]), int(args.get("seed", 5000)), int(args.get("players", 2)))
 	else:
 		result = _batch(int(args.get("matches", 50)), int(args.get("players", 4)),
 			int(args.get("level", 1)), int(args.get("seed", 1000)))
@@ -74,6 +76,8 @@ func _play_match(levels: Array, seed_: int, stats: Dictionary) -> int:
 	g.round_ended.connect(func(w: int) -> void:
 		stats["rounds"] += 1
 		stats["round_ticks"] += round_ticks[0]
+		if round_ticks[0] < SUDDEN_START_TICKS:
+			stats["early_rounds"] += 1
 		stats["max_round_ticks"] = maxi(stats["max_round_ticks"], round_ticks[0])
 		if w < 0:
 			stats["draw_rounds"] += 1
@@ -105,7 +109,7 @@ func _play_match(levels: Array, seed_: int, stats: Dictionary) -> int:
 
 
 func _new_stats() -> Dictionary:
-	return {"rounds": 0, "round_ticks": 0, "max_round_ticks": 0, "draw_rounds": 0, "eliminations": 0,
+	return {"rounds": 0, "round_ticks": 0, "max_round_ticks": 0, "draw_rounds": 0, "early_rounds": 0, "eliminations": 0,
 		"self_kills": 0, "self_kills_trapped": 0, "self_kills_unforced": 0, "bombs_placed": 0, "server_kills": 0, "unfinished_rounds": 0, "aborted_matches": 0, "match_ticks": 0, "round_winners": {}}
 
 
@@ -120,6 +124,7 @@ func _summarize(stats: Dictionary, matches: int, players: int, started_ms: int) 
 		"avg_round_seconds": snappedf(stats["round_ticks"] / 60.0 / rounds, 0.1),
 		"max_round_seconds": snappedf(stats["max_round_ticks"] / 60.0, 0.1),
 		"draw_round_rate": snappedf(float(stats["draw_rounds"]) / rounds, 0.001),
+		"early_round_rate": snappedf(float(stats["early_rounds"]) / rounds, 0.001),
 		"eliminations": stats["eliminations"],
 		"self_kills": stats["self_kills"],
 		"self_kills_trapped_by_enemy_bomb": stats["self_kills_trapped"],
@@ -155,15 +160,17 @@ func _batch(matches: int, players: int, level: int, seed_: int) -> Dictionary:
 
 
 ## Kolay vs Zor, 1v1; Zor'un yeri dönüşümlü (spawn avantajı olmasın)
-func _versus(matches: int, seed_: int) -> Dictionary:
+func _versus(matches: int, seed_: int, players := 2) -> Dictionary:
 	var t0 := Time.get_ticks_msec()
 	var stats := _new_stats()
 	var hard_wins := 0
 	var easy_wins := 0
 	var undecided := 0
 	for m in matches:
-		var hard_slot := m % 2
-		var levels := [BotBrain.Level.EASY, BotBrain.Level.EASY]
+		var hard_slot := m % players
+		var levels: Array = []
+		for i in players:
+			levels.append(BotBrain.Level.EASY)
 		levels[hard_slot] = BotBrain.Level.HARD
 		var w := _play_match(levels, seed_ + m, stats)
 		if w == hard_slot:
@@ -172,7 +179,7 @@ func _versus(matches: int, seed_: int) -> Dictionary:
 			easy_wins += 1
 		else:
 			undecided += 1
-	var out := _summarize(stats, matches, 2, t0)
+	var out := _summarize(stats, matches, players, t0)
 	out["hard_wins"] = hard_wins
 	out["easy_wins"] = easy_wins
 	out["undecided"] = undecided

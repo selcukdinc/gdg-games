@@ -17,6 +17,9 @@ const PARAMS := {
 const SAFETY_MARGIN := 0.18       # bir hücreye ateşten bu kadar önce varılmalı (sn)
 const SPEED_FACTOR := 0.8         # hizalama payı: gerçek hızın %80'i ile hesapla
 const MIN_OPEN_AREA := 4         # kaçış hedefi çıkmaz sokak olmasın: en az bu kadar bağlı güvenli hücre
+const SAFE_ENEMY_DIST := 6         # dar kaçışla bomba için rakip en az bu kadar uzakta olmalı
+const ENCLOSED_CELLS := 8          # ulaşılabilir bölge bu kadar hücreden küçükse bot sıkışık sayılır
+const BOMB_CROWD_DIST := 5          # kutu için bomba koyarken çevrede başka bomba olmamalı
 const MAX_ESCAPE_STEPS := 5      # bomba koyduktan sonra güvenli hücreye en çok bu kadar adım (rakip kıstırmasın)
 const SITE_RADIUS := 12           # bomba yeri/güçlendirme aramasında en çok adım
 const DIRS := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
@@ -41,6 +44,7 @@ var _goal_careless := false
 var _last_round := -1
 var _last_pos := Vector2.ZERO
 var _stuck := 0.0
+var _enclosed := false
 
 
 func _init(p_slot: int, p_level: int, p_seed: int = 0) -> void:
@@ -205,9 +209,20 @@ func _escape_area(state: GameState, p: PlayerState, cell: Vector2i, bombs: Dicti
 
 ## Kaçış hedefi geniş olmalı (çıkmaz sokakta rakip bomba koyup kıstırabilir). Gevşetme denendi
 ## (açılış istisnası): kendi kendini öldürme %9'dan %24-27'ye çıktı, bu yüzden katı.
+func _nearest_enemy_dist(state: GameState, p: PlayerState, cell: Vector2i) -> int:
+	var best := 999
+	for o: PlayerState in state.players():
+		if o.alive and o.id != p.id:
+			best = mini(best, absi(o.cell().x - cell.x) + absi(o.cell().y - cell.y))
+	return best
+
+
 func _escape_exists(state: GameState, p: PlayerState, cell: Vector2i, bombs: Dictionary) -> bool:
 	var area := _escape_area(state, p, cell, bombs)
-	return area >= MIN_OPEN_AREA
+	if area >= MIN_OPEN_AREA:
+		return true
+	# Dar kaçış (ör. doğuş cebi): yalnızca yakında rakip yoksa kıstırılma riski düşüktür
+	return area >= 1 and _enclosed and _nearest_enemy_dist(state, p, cell) > SAFE_ENEMY_DIST
 
 
 # ------------------------------------------------------------------ karar
@@ -218,6 +233,8 @@ func _replan(state: GameState, p: PlayerState) -> void:
 	var dmap := _danger(state, state.danger_map())
 	var bombs := _bomb_cells(state)
 	var search := _bfs(state, dmap, my, speed, bombs)
+	# Kutularla çevrili dar bölgede (doğuş cebi) sıkışık: dışarı kazmak için dar kaçışlı bomba serbest
+	_enclosed = search["dist"].size() <= ENCLOSED_CELLS
 	_clear_plan()
 
 	# 0) Push: bombayı rakibe doğru tekmele (Orta/Zor); bomba menzilindeysem bile vaktim varsa
@@ -316,10 +333,21 @@ func _bomb_sites(state: GameState, p: PlayerState, my: Vector2i, search: Diction
 		var value := crates + hit * (3.0 + 6.0 * aggression)
 		if value <= 0.0:
 			continue
+		# Kalabalık bomba alanı zincir/kıstırma riski doğurur: yakında başka bomba varsa yalnız rakibi vuracaksa koy
+		if hit == 0 and _bombs_near(state, c) > 0:
+			continue
 		sites.append({"cell": c, "value": value, "enemy": hit, "steps": search["dist"][c],
 			"score": value / (float(search["dist"][c]) + 2.0)})
 	sites.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["score"] > b["score"])
 	return sites
+
+
+func _bombs_near(state: GameState, c: Vector2i) -> int:
+	var n := 0
+	for b: BombState in state.bombs():
+		if absi(b.cell.x - c.x) + absi(b.cell.y - c.y) <= BOMB_CROWD_DIST:
+			n += 1
+	return n
 
 
 func _commit_site(state: GameState, p: PlayerState, sites: Array, search: Dictionary, bombs: Dictionary) -> bool:
