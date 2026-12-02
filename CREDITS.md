@@ -90,7 +90,7 @@ Oyun ve vitrin kodu (GDScript, Python, shell, HTML/CSS/JS) Opus, Sonnet ve Haiku
 
 Bu bölüm v1.0.0 öncesi çözülmesi gereken lisans boşluklarını listeler:
 
-1. **`site/assets/img/gdg-logo.png` — GDG topluluk logosu.** Dosya, Talha'nın sitesinden (`docs/reference/talha-site/gdg-logo.png`) birebir kopyalandı (aynı SHA-256). Google / GDG markasıdır; MIT kapsamında değildir. Proje sahibinin kullanım izni veya marka kullanım koşulları teyit edilmeli. Teyide kadar bu dosya repo lisansı kapsamında sayılmamalıdır.
+1. **`site/assets/img/gdg-logo.png` — GDG topluluk logosu: belge kuralına göre kullanılıyor.** Dosya, Talha'nın sitesinden (`docs/reference/talha-site/gdg-logo.png`) birebir kopyalandı (aynı SHA-256). Google / GDG markasıdır; MIT kapsamında değildir ve repo lisansı kapsamında sayılmaz. Marka belgesi bu kullanıma izin veriyor (proje sahibi bildirdi). Site footer'ında (`site/index.html`, `footer.disclaimer` in `site/content/tr.json`) "GDG on Campus Selçuk University topluluk projesi için yapıldı; resmi GDG sitesi değildir." notu bulunuyor ve kalmalı.
 2. **Courier Prime ve Lobster Two** (`games/bug-bash-arena/addons/gut/fonts/`): font dosyaları var, ancak OFL lisans metni yalnızca Anonymous Pro için `OFL.txt` içinde yer alıyor. Bu iki fontun lisans metinleri (SIL OFL 1.1, telif satırlarıyla birlikte) eklenmeli veya kaldırılmalı. Font dosyaları GUT ile birlikte geliyorsa, test araçlarıyla dışa aktarımda yer alıp almadıkları da kontrol edilmeli.
 3. **Yeni dış içerik** eklendiğinde bu dosyaya kaynak, yazar, lisans ve URL ile birlikte satır eklenmelidir.
 
