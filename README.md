@@ -22,6 +22,20 @@ GDG on Campus Selçuk University topluluğu için tarayıcıda kurulumsuz çalı
 
 Yeni bir oyun eklemek için [CONTRIBUTING.md](CONTRIBUTING.md) dosyasına bakın.
 
+## Ekran görüntüleri
+
+| Ana Menü | Oyuncu / Bot Seçimi |
+| --- | --- |
+| ![Ana menü](docs/img/game_menu.webp) | ![Oyuncu ve bot seçimi](docs/img/game_lobby.webp) |
+
+| Hackathon Masası (4 Oyuncu + Güçlendirmeler) | Zincirleme Patlama |
+| --- | --- |
+| ![Maç anı](docs/img/game_match.webp) | ![Zincir patlama](docs/img/game_explosion.webp) |
+
+| Sudden Death (Kampüs Lab) | Maç Sonu |
+| --- | --- |
+| ![Sudden death](docs/img/game_sudden_death.webp) | ![Maç sonu](docs/img/game_win.webp) |
+
 ## Klasör yapısı
 
 ```
