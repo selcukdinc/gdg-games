@@ -14,6 +14,19 @@ rm -rf "$OUT"
 mkdir -p "$OUT"
 
 # İlk çalıştırmada .godot/ önbelleği ve import gerekir.
+# Opsiyonel özel şablon (T-05a): GODOT_WEB_TEMPLATE=<web_nothreads_release.zip yolu>.
+# export_presets.cfg commit'li kalır; yalnızca export süresince geçici olarak yamalanır, çıkışta geri alınır.
+PRESETS="$PROJECT/export_presets.cfg"
+if [ -n "${GODOT_WEB_TEMPLATE:-}" ]; then
+	[ -f "$GODOT_WEB_TEMPLATE" ] || { echo "GODOT_WEB_TEMPLATE bulunamadı: $GODOT_WEB_TEMPLATE" >&2; exit 1; }
+	TEMPLATE_ABS="$(cd "$(dirname "$GODOT_WEB_TEMPLATE")" && pwd)/$(basename "$GODOT_WEB_TEMPLATE")"
+	cp "$PRESETS" "$PRESETS.orig"
+	trap 'mv -f "$PRESETS.orig" "$PRESETS"' EXIT
+	sed -i.bak "s|^custom_template/release=.*|custom_template/release=\"$TEMPLATE_ABS\"|" "$PRESETS"
+	rm -f "$PRESETS.bak"
+	echo "Özel şablon: $TEMPLATE_ABS"
+fi
+
 "$GODOT" --headless --path "$PROJECT" --import || true
 LOG="$(mktemp)"
 "$GODOT" --headless --path "$PROJECT" --export-release Web "$OUT/index.html" 2>&1 | tee "$LOG"

@@ -722,8 +722,8 @@ func match_winner() -> int:
 
 
 ## W*H: hücre başına "ateşe kalan saniye" (şu an yanıyorsa 0), güvenliyse INF.
-## Bomba zincirleri hesaba katılır. Uzaktan (deploy) bombalar kendiliğinden patlamaz ama menzilleri
-## en kötü durumla (0.5 sn) tehlikeli işaretlenir.
+## Bomba zincirleri hesaba katılır. Uzaktan (deploy) bombalar kendiliğinden patlamaz: INF fitil sayılır
+## ama menzilleri yine de tehlikeli bölge olarak işaretlenir (en kötü durum: 0.5 sn).
 func danger_map() -> PackedFloat32Array:
 	return _danger(null)
 
