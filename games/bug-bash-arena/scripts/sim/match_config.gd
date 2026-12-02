@@ -15,3 +15,5 @@ var powerup_weights: Dictionary = {
 }
 var seed: int = 0
 var arena: String = "arn_hackathon"
+## Sarmalın başlangıç köşesi: -1 = tur başına karışık (oyun), 0..3 = sabit (testler)
+var sudden_orient: int = -1

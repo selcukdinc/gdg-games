@@ -124,9 +124,21 @@ func _passable(state: GameState, c: Vector2i, bombs: Dictionary, start: Vector2i
 
 
 ## Güvenli zaman çizelgeli BFS. Dönen: {cell: adım sayısı}, parent: {cell: önceki hücre}
+## Eşit uzaklıkta yön seçimi sabit sırayla olursa bot köşeye göre yan tutar (slot adaleti): her aramada karıştır.
+func _shuffled_dirs() -> Array:
+	var a := DIRS.duplicate()
+	for i in range(a.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var t = a[i]
+		a[i] = a[j]
+		a[j] = t
+	return a
+
+
 func _bfs(state: GameState, dmap: PackedFloat32Array, start: Vector2i, speed: float, bombs: Dictionary, max_steps := 40) -> Dictionary:
 	var dist := {start: 0}
 	var parent := {}
+	var dirs := _shuffled_dirs()
 	var queue: Array = [start]
 	var qi := 0
 	var step_t := 1.0 / maxf(0.5, speed)
@@ -136,7 +148,7 @@ func _bfs(state: GameState, dmap: PackedFloat32Array, start: Vector2i, speed: fl
 		var k: int = dist[cur]
 		if k >= max_steps:
 			continue
-		for d: Vector2i in DIRS:
+		for d: Vector2i in dirs:
 			var n := cur + d
 			if dist.has(n) or not _passable(state, n, bombs, start):
 				continue
