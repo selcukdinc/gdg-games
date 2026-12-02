@@ -401,13 +401,15 @@ def add_accessory_headphones(bm: bmesh.types.BMesh, idx_main: int, idx_white: in
 
 
 def add_accessory_cap(bm: bmesh.types.BMesh, idx_main: int, idx_white: int):
-    """Baseball cap (Red): red dome + white front panel + curved visor + top button."""
-    # Tilt cap slightly back/sideways for jaunty silhouette
-    cap_xform = Matrix.Translation((0.0, 0.015, 0.365)) @ Matrix.Rotation(math.radians(-6), 4, "X")
+    """Baseball cap (Red): red dome + white front panel + compact upturned visor + top button.
+    T-20b: Compact & lifted brim so the face visor stays clearly visible from 45-62 deg overhead camera.
+    """
+    # Tilt cap slightly back for jaunty silhouette and clear face readability
+    cap_xform = Matrix.Translation((0.0, 0.020, 0.378)) @ Matrix.Rotation(math.radians(-9), 4, "X")
 
     # Main red cap crown (squashed hemisphere)
     crown = create_uv_sphere_bm(0.242, u_seg=12, v_seg=8, scale=(1.04, 0.96, 0.62))
-    # Flatten/trim bottom half of crown slightly by clamping z >= -0.02
+    # Flatten/trim bottom half of crown slightly by clamping z >= -0.025
     for v in crown.verts:
         if v.co.z < -0.025:
             v.co.z = -0.025
@@ -423,15 +425,13 @@ def add_accessory_cap(bm: bmesh.types.BMesh, idx_main: int, idx_white: int):
     btn = create_uv_sphere_bm(0.028, u_seg=8, v_seg=5, scale=(1.0, 1.0, 0.6))
     add_bm_to_target(btn, bm, idx_main, cap_xform @ Matrix.Translation((0.0, 0.0, 0.152)))
 
-    # Curved baseball visor/brim extending toward -Y (front, +Z in Godot)
-    brim = create_rounded_box_bm(0.35, 0.22, 0.030, bevel_width=0.012, segments=1)
-    # Curve the brim gracefully downward at sides and slightly forward
+    # Compact upturned baseball visor/brim extending toward -Y (front, +Z in Godot)
+    brim = create_rounded_box_bm(0.32, 0.145, 0.028, bevel_width=0.010, segments=1)
     for v in brim.verts:
-        # Round the front edge into an arc
         if v.co.y < 0:
-            v.co.y *= (1.0 - 0.25 * (v.co.x / 0.18) ** 2)
-        v.co.z -= 0.045 * (v.co.x / 0.18) ** 2
-    brim_xform = cap_xform @ Matrix.Translation((0.0, -0.23, -0.005)) @ Matrix.Rotation(math.radians(8), 4, "X")
+            v.co.y *= (1.0 - 0.24 * (v.co.x / 0.17) ** 2)
+        v.co.z -= 0.024 * (v.co.x / 0.17) ** 2
+    brim_xform = cap_xform @ Matrix.Translation((0.0, -0.225, 0.022)) @ Matrix.Rotation(math.radians(-12), 4, "X")
     add_bm_to_target(brim, bm, idx_main, brim_xform)
 
 
