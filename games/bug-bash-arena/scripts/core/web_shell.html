@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="tr">
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
+		<title>$GODOT_PROJECT_NAME</title>
+		<style>
+html, body, #canvas { margin: 0; padding: 0; border: 0; width: 100%; height: 100%; }
+body { background: #121420; color: #e8eaf0; overflow: hidden; touch-action: none; font-family: system-ui, sans-serif; }
+#canvas { display: block; }
+#canvas:focus { outline: none; }
+#overlay { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center;
+	align-items: center; gap: 1.2rem; background: #121420; z-index: 2; text-align: center; padding: 1rem; }
+#overlay h1 { margin: 0; font-size: clamp(1.4rem, 4vw, 2.4rem); letter-spacing: .05em; }
+#bar { width: min(60%, 420px); height: 12px; border-radius: 6px; background: #262a3d; overflow: hidden; }
+#fill { height: 100%; width: 0%; background: linear-gradient(90deg, #4285F4, #34A853, #F9AB00, #EA4335); transition: width .1s; }
+#pct { font-size: .9rem; opacity: .7; min-height: 1.2em; }
+#play { display: none; font-size: 1.3rem; padding: .8rem 2rem; border-radius: 999px; border: 0; cursor: pointer;
+	background: #4285F4; color: #fff; }
+#play:focus-visible { outline: 3px solid #F9AB00; }
+#warn { display: none; max-width: 28rem; padding: .7rem 1rem; border-radius: .5rem; background: #5b3943;
+	border: 1px solid #9b3943; }
+#notice { display: none; max-width: 32rem; white-space: pre-line; color: #ffb4a8; }
+		</style>
+		$GODOT_HEAD_INCLUDE
+	</head>
+	<body>
+		<canvas id="canvas" tabindex="0">Tarayıcınız canvas desteklemiyor.</canvas>
+		<noscript>Bu oyun JavaScript gerektirir.</noscript>
+
+		<div id="overlay">
+			<h1>Bug Bash Arena</h1>
+			<div id="warn">Klavye veya gamepad gerekir. Bu cihazda dokunmatik kontrol yok.</div>
+			<div id="bar"><div id="fill"></div></div>
+			<div id="pct">Yükleniyor…</div>
+			<button id="play" type="button">Oynamak için tıkla</button>
+			<div id="notice"></div>
+		</div>
+
+		<script src="$GODOT_URL"></script>
+		<script>
+const GODOT_CONFIG = $GODOT_CONFIG;
+const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
+const engine = new Engine(GODOT_CONFIG);
+
+(function () {
+	const canvas = document.getElementById('canvas');
+	const overlay = document.getElementById('overlay');
+	const fill = document.getElementById('fill');
+	const pct = document.getElementById('pct');
+	const play = document.getElementById('play');
+	const notice = document.getElementById('notice');
+	const warn = document.getElementById('warn');
+	const BLOCKED = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' ', 'Spacebar', 'Enter', 'PageUp', 'PageDown']);
+
+	// Ok/boşluk/Enter üst sayfayı kaydırmasın (iframe içinde de, bu belgenin olayları).
+	window.addEventListener('keydown', function (e) {
+		if (BLOCKED.has(e.key) && document.activeElement !== play) {
+			e.preventDefault();
+		}
+	}, { passive: false });
+
+	// Dokunmatik ve klavyesiz cihaz uyarısı.
+	if (window.matchMedia('(pointer: coarse)').matches && !window.matchMedia('(any-pointer: fine)').matches) {
+		warn.style.display = 'block';
+	}
+
+	function fail(err) {
+		console.error(err);
+		fill.parentElement.style.display = 'none';
+		pct.style.display = 'none';
+		notice.style.display = 'block';
+		notice.textContent = (err && err.message) ? err.message : String(err);
+	}
+
+	const missing = Engine.getMissingFeatures({ threads: GODOT_THREADS_ENABLED });
+	if (missing.length) {
+		fail('Tarayıcınız oyunu çalıştıramıyor. Eksik özellikler:\n' + missing.join('\n'));
+		return;
+	}
+
+	engine.startGame({
+		onProgress: function (current, total) {
+			if (total > 0) {
+				const p = Math.min(100, Math.round(current / total * 100));
+				fill.style.width = p + '%';
+				pct.textContent = 'Yükleniyor… %' + p;
+			}
+		},
+	}).then(function () {
+		// Motor hazır: odak ve ses için kullanıcı etkileşimi iste.
+		fill.style.width = '100%';
+		fill.parentElement.style.display = 'none';
+		pct.style.display = 'none';
+		play.style.display = 'inline-block';
+		play.focus();
+		play.addEventListener('click', function () {
+			overlay.remove();
+			canvas.focus();
+		});
+	}, fail);
+
+	// Canvas'a tıklayınca odak tekrar canvas'ta olsun (iframe içinde klavye için gerekli).
+	canvas.addEventListener('pointerdown', function () { canvas.focus(); });
+}());
+		</script>
+	</body>
+</html>
