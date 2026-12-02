@@ -12,8 +12,10 @@ const BLOCK_MODELS := {
 var state: GameState
 var camera: Camera3D
 var fx: FxDirector
-## Hangi oyuncu slotları insan (klavye/gamepad). Diğerleri bot (T-24) ya da boş.
-var human_slots: Array = [0, 1]
+## Oyuncu kimliği -> InputRouter slotu (yalnızca insanlar) ve -> BotBrain (yalnızca botlar). MatchSetup'tan kurulur.
+var human_slots: Dictionary = {}
+var bots: Dictionary = {}
+var overlay: MatchOverlay
 
 var _arena: Node3D
 var _blocks: Dictionary = {}       # Vector2i -> Node3D
@@ -27,9 +29,15 @@ var _time := 0.0
 
 func _ready() -> void:
 	var cfg := MatchConfig.new()
-	cfg.player_count = 2
+	var players := MatchSetup.active()
+	cfg.player_count = players.size()
+	cfg.arena = MatchSetup.arena
 	cfg.seed = randi()
 	state = GameState.new(cfg)
+	human_slots = MatchSetup.bind_inputs()
+	for i in players.size():
+		if players[i]["kind"] == MatchSetup.Kind.BOT:
+			bots[i] = BotBrain.new(i, players[i]["level"], cfg.seed + i * 7919)
 	_arena = Assets.arena(cfg.arena)
 	add_child(_arena)
 	camera = Camera3D.new()
@@ -58,8 +66,17 @@ func _ready() -> void:
 	fx.name = "FxDirector"
 	add_child(fx)
 	fx.setup(self, state, camera)
+	Audio.bind_state(state)
+	overlay = MatchOverlay.new()
+	overlay.name = "Overlay"
+	add_child(overlay)
+	overlay.setup(self, state, players)
 	InputRouter.clear_latches()
 	state.start_round()
+
+
+func _exit_tree() -> void:
+	Audio.unbind_state()
 
 
 func bomb_node(bomb_id: int) -> Node3D:
@@ -69,14 +86,13 @@ func bomb_node(bomb_id: int) -> Node3D:
 func _physics_process(delta: float) -> void:
 	var commands: Array = []
 	for p: PlayerState in state.players():
-		commands.append(InputRouter.poll(p.id) if human_slots.has(p.id) else null)
+		if human_slots.has(p.id):
+			commands.append(InputRouter.poll(human_slots[p.id]))
+		elif bots.has(p.id):
+			commands.append((bots[p.id] as BotBrain).command(state))
+		else:
+			commands.append(null)
 	state.step(delta, commands)
-
-
-func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_R or (_match_over and event.keycode == KEY_ENTER):
-			get_tree().reload_current_scene()   # yeni maç
 
 
 func _process(delta: float) -> void:
@@ -189,7 +205,7 @@ func _on_server_dropped(cell: Vector2i) -> void:
 
 func _on_round_ended(_winner_id: int) -> void:
 	# Maç bitmediyse kısa bir bekleyişten sonra sonraki tur
-	await get_tree().create_timer(3.5).timeout
+	await get_tree().create_timer(3.5, false).timeout
 	if not _match_over and is_inside_tree():
 		state.start_round()
 

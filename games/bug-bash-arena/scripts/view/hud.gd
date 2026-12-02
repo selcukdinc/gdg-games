@@ -123,4 +123,4 @@ func _on_round_ended(winner_id: int) -> void:
 
 func _on_match_ended(winner_id: int) -> void:
 	_center.text = "%s MAÇI KAZANDI!" % PLAYER_NAMES[winner_id]
-	_sub.text = "Yeni maç için R veya Enter"
+	_sub.text = ""
