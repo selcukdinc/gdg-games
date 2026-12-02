@@ -366,3 +366,9 @@ body.modal-open { overflow: hidden; }
   #oyunlar, #hakkimizda { padding: 56px 16px; }
   .header-inner { padding: 0 16px; }
 }
+
+/* T-14b: kontroller tablosu */
+.controls-table { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 4px; }
+.controls-table th, .controls-table td { text-align: left; padding: 6px 10px; border-bottom: 1px solid #E8EAED; color: var(--text); }
+.controls-table thead th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .5px; }
+.controls-table tbody th { font-weight: 700; width: 1%; white-space: nowrap; }

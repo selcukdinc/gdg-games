@@ -4,10 +4,43 @@
 
 const RELEASE_BASE = 'https://github.com/selcukdinc/gdg-games/releases/latest/download/';
 const EMBED_ORIGIN = 'https://games.selcukdinc.dev/games/';
-const MODE_LABELS = { bot: 'Botlara karşı', local: 'Aynı bilgisayarda çok oyunculu' };
+
+// Metinler content/tr.json'dan gelir; dosya yoksa/okunamazsa aşağıdaki varsayılanlar ve index.html'deki metinler kullanılır.
+let TR = {};
+function t(path, fallback) {
+  const v = path.split('.').reduce((o, k) => (o == null ? undefined : o[k]), TR);
+  return v == null ? fallback : v;
+}
+function applyTexts() {
+  document.querySelectorAll('[data-i18n]').forEach(el => {
+    let v = t(el.dataset.i18n);
+    if (typeof v !== 'string') return;
+    if (el.dataset.i18n === 'hero.eyebrow') v = v.replace(/\s*▮\s*$/, '');
+    el.textContent = v;
+  });
+  if (TR.site && TR.site.lang) document.documentElement.lang = TR.site.lang;
+  const nav = t('header.nav');
+  if (Array.isArray(nav)) {
+    document.getElementById('main-nav').innerHTML = nav.map(n => `<a href="${esc(n.href)}">${esc(n.label)}</a>`).join('');
+  }
+  const paras = t('about.paragraphs');
+  if (Array.isArray(paras)) document.getElementById('about-paras').innerHTML = paras.map(p => `<p>${esc(p)}</p>`).join('');
+  // Başlık: "GDG" harfleri Talha'daki gibi renkli, "Oyun" yeşil.
+  const title = t('hero.title');
+  if (typeof title === 'string') {
+    const m = title.match(/^(G)(D)(G)\s+(\S+)\s*(.*)$/);
+    document.getElementById('hero-title').innerHTML = m
+      ? `<span class="c-b">G</span><span class="c-r">D</span><span class="c-y">G</span>&nbsp;<span class="c-g">${esc(m[4])}</span>${m[5] ? '&nbsp;' + esc(m[5]) : ''}`
+      : esc(title);
+  }
+  if (TR.site && TR.site.title) document.title = 'GDG on Campus Selçuk University — ' + (TR.games ? TR.games.heading : 'Oyunlar');
+}
+function modeLabel(m) { return t('game_detail.mode_labels.' + m, m); }
 
 let GAMES = [];
-let activeFilter = 'Tümü';
+const ALL_DEFAULT = 'Tümü';
+let ALL = ALL_DEFAULT;
+let activeFilter = ALL;
 
 // ─── Yardımcılar ─────────────────────────────────────────────
 function esc(s) {
@@ -29,9 +62,9 @@ function slugPath(g) { return g.path || `games/${g.slug}/`; }
 // ─── Kartlar (Talha'nın kart HTML'i) ─────────────────────────
 function renderGames(filter) {
   const grid = document.getElementById('games-grid');
-  const list = filter === 'Tümü' ? GAMES : GAMES.filter(g => cat(g) === filter);
+  const list = filter === ALL ? GAMES : GAMES.filter(g => cat(g) === filter);
   if (!list.length) {
-    grid.innerHTML = '<div class="no-results">Bu kategoride henüz oyun yok. 🎮</div>';
+    grid.innerHTML = `<div class="no-results">${esc(t('games.empty', 'Bu kategoride henüz oyun yok. 🎮'))}</div>`;
     return;
   }
   grid.innerHTML = list.map(g => {
@@ -47,7 +80,7 @@ function renderGames(filter) {
         <span class="card-cat">${esc(cat(g))}</span>
         <div class="card-title">${esc(g.title)}</div>
         <div class="card-desc">${esc(g.desc || g.tagline)}</div>
-        <span class="card-cta" aria-hidden="true">Ayrıntılar →</span>
+        <span class="card-cta" aria-hidden="true">${esc(t('games.play', 'Oyna'))} →</span>
       </div>
     </a>`;
   }).join('');
@@ -64,7 +97,7 @@ function renderGames(filter) {
 }
 
 function renderFilters() {
-  const cats = ['Tümü', ...new Set(GAMES.map(cat))];
+  const cats = [ALL, ...new Set(GAMES.map(cat))];
   const wrap = document.getElementById('filter-chips');
   wrap.innerHTML = cats.map(c =>
     `<button type="button" class="chip${c === activeFilter ? ' active' : ''}" data-cat="${esc(c)}" aria-pressed="${c === activeFilter}">${esc(c)}</button>`
@@ -82,14 +115,12 @@ function renderFilters() {
 }
 
 function renderStats() {
-  const maxPlayers = GAMES.reduce((m, g) => {
-    const nums = String(g.players || '').match(/\d+/g);
-    return nums ? Math.max(m, ...nums.map(Number)) : m;
-  }, 0);
   document.getElementById('stat-games').textContent = GAMES.length;
-  document.getElementById('stat-cats').textContent = new Set(GAMES.map(cat)).size;
-  document.getElementById('stat-modes').textContent = new Set(GAMES.flatMap(g => g.modes || [])).size;
-  document.getElementById('stat-players').textContent = maxPlayers;
+  // Üye / Etkinlik / Yıl değerleri tr.json'dan (stats.members_value ...); yoksa index.html'deki 50+, 12+, 3+.
+  [['members', 'stat-members'], ['events', 'stat-events'], ['years', 'stat-years']].forEach(([k, id]) => {
+    const v = t('stats.' + k + '_value');
+    if (v != null) document.getElementById(id).textContent = v;
+  });
 }
 
 // ─── Diyalog yönetimi (native <dialog>: odak tuzağı + Esc yerleşik) ─
@@ -115,10 +146,16 @@ function wireDialog(dlg, onClosed) {
 }
 
 // ─── Detay modalı ────────────────────────────────────────────
+function controlsTable(rows) {
+  const hasAction = rows.some(r => r.action);
+  return `<table class="controls-table"><thead><tr><th scope="col">${esc(t('game_detail.players', 'Oyuncu'))}</th><th scope="col">${esc(t('game_detail.keys', 'Tuşlar'))}</th>${hasAction ? `<th scope="col">${esc(t('game_detail.action', 'Eylem'))}</th>` : ''}</tr></thead><tbody>` +
+    rows.map(r => `<tr><th scope="row">${esc(r.player)}</th><td>${esc(r.keys)}</td>${hasAction ? `<td>${esc(r.action || '')}</td>` : ''}</tr>`).join('') +
+    '</tbody></table>';
+}
 function openModal(g, trigger) {
   lastTrigger = trigger;
-  const modes = (g.modes || []).map(m => MODE_LABELS[m] || m);
-  const controls = Array.isArray(g.controls) ? g.controls : (g.controls ? [g.controls] : []);
+  const modes = (g.modes || []).map(modeLabel);
+  const controls = Array.isArray(g.controls) ? g.controls : [];
   modal.style.cssText = accentStyle(g);
   document.getElementById('modal-body').innerHTML = `
     <button type="button" class="modal-close" aria-label="Kapat" data-close>✕</button>
@@ -127,16 +164,16 @@ function openModal(g, trigger) {
     ${g.tagline ? `<p>${esc(g.tagline)}</p>` : ''}
     <p style="margin-top:10px">${esc(g.desc || '')}</p>
     <div class="modal-facts">
-      ${g.players ? `<span>👥 Oyuncu: ${esc(g.players)}</span>` : ''}
+      ${g.players ? `<span>👥 ${esc(t('game_detail.players', 'Oyuncu'))}: ${esc(g.players)}</span>` : ''}
       ${g.engine ? `<span>⚙️ ${esc(g.engine)}</span>` : ''}
-      ${g.version ? `<span>v${esc(g.version)}</span>` : ''}
+      ${g.version ? `<span>${esc(t('game_detail.version', 'Sürüm'))} ${esc(g.version)}</span>` : ''}
     </div>
-    ${modes.length ? `<h3>Modlar</h3><ul>${modes.map(m => `<li>${esc(m)}</li>`).join('')}</ul>` : ''}
-    ${controls.length ? `<h3>Kontroller</h3><ul>${controls.map(c => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}
-    ${g.authors && g.authors.length ? `<h3>Yapanlar</h3><p>${esc([].concat(g.authors).join(', '))}</p>` : ''}
+    ${modes.length ? `<h3>${esc(t('game_detail.modes', 'Mod'))}</h3><ul>${modes.map(m => `<li>${esc(m)}</li>`).join('')}</ul>` : ''}
+    ${controls.length ? `<h3>${esc(t('game_detail.controls', 'Kontroller'))}</h3>${controlsTable(controls)}` : ''}
+    ${g.authors && g.authors.length ? `<h3>${esc(t('game_detail.authors', 'Yapımcı'))}</h3><p>${esc([].concat(g.authors).join(', '))}</p>` : ''}
     <div class="modal-actions">
-      <a class="btn-primary" href="${esc(slugPath(g))}" data-autofocus>▶ Oyna</a>
-      <button type="button" class="btn-secondary" id="open-embed">Bu oyunu sitene ekle</button>
+      <a class="btn-primary" href="${esc(slugPath(g))}" data-autofocus>▶ ${esc(t('games.play', 'Oyna'))}</a>
+      <button type="button" class="btn-secondary" id="open-embed">${esc(t('games.add_to_site', 'Bu oyunu sitene ekle'))}</button>
     </div>`;
   document.getElementById('open-embed').addEventListener('click', () => openEmbedPanel(g));
   openDialog(modal);
@@ -167,20 +204,22 @@ function copyBlock(id, title, hint, text) {
 
 function openEmbedPanel(g) {
   const zip = `${RELEASE_BASE}${g.slug}-web.zip`;
+  const p = TR.add_to_site_panel || {};
   document.getElementById('embed-body').innerHTML = `
-    <button type="button" class="modal-close" aria-label="Paneli kapat" data-close>✕</button>
-    <h2 id="embed-title">${esc(g.title)} — sitene ekle</h2>
-    <p>Üç adım: zip'i indir, <code>games/</code> klasörüne aç, kartı kendi listene ekle. Ya da iframe ile doğrudan göm.</p>
+    <button type="button" class="modal-close" aria-label="${esc(p.close || 'Kapat')}" data-close>✕</button>
+    <h2 id="embed-title">${esc(g.title)} — ${esc(p.title || 'Bu oyunu sitene ekle')}</h2>
+    <p>${esc(p.intro || 'Üç adımda kendi vitrininize ekleyin.')}</p>
     <div class="embed-block">
-      <h3>1) Zip paketi</h3>
-      <p>Açılınca doğrudan <code>games/${esc(g.slug)}/</code> klasörü çıkar.</p>
-      <div class="modal-actions" style="margin-top:8px"><a class="btn-primary" href="${esc(zip)}" rel="noopener" data-autofocus>⬇ ${esc(g.slug)}-web.zip indir</a></div>
+      <h3>1) ${esc(p.step1 || 'Oyun paketini (zip) indirin ve games/ klasörüne açın.')}</h3>
+      <div class="modal-actions" style="margin-top:8px"><a class="btn-primary" href="${esc(zip)}" rel="noopener" data-autofocus>⬇ ${esc(p.download || "Zip'i indir")} (${esc(g.slug)}-web.zip)</a></div>
       ${copyBlock('copy-zip', 'Zip bağlantısı', '', zip)}
     </div>
-    ${copyBlock('copy-talha', '2) Kart kaydı — Talha formatı', 'Talha\'nın sitesindeki <code>GAMES</code> dizisine ekle.', talhaRecord(g))}
-    ${copyBlock('copy-ours', 'Kart kaydı — bizim games.json', 'Bizim formatla aynı kalıpta bir siteye ekliyorsan.', JSON.stringify(g, null, 2))}
-    ${copyBlock('copy-iframe', '3) iframe ile göm (dosya taşımadan)', 'Oyun games.selcukdinc.dev üzerinden çalışır.', iframeCode(g))}
+    ${copyBlock('copy-talha', '2) ' + esc(p.step2 || 'Kart kaydını kendi oyun listenize ekleyin.') + ' — Talha formatı', '', talhaRecord(g))}
+    ${copyBlock('copy-ours', 'games.json kaydı (bizim format)', '', JSON.stringify(g, null, 2))}
+    <p><strong>3)</strong> ${esc(p.step3 || 'Commit ve push yapın.')}</p>
+    ${copyBlock('copy-iframe', esc(p.iframe_heading || 'Ya da oyunu iframe ile gömün'), '', iframeCode(g))}
     <p class="visually-hidden" role="status" aria-live="polite" id="copy-status"></p>`;
+  panel.querySelectorAll('.copy-btn').forEach(b => { b.textContent = (p.copy || 'Kopyala'); });
   openDialog(panel);
 }
 
@@ -205,7 +244,7 @@ panel.addEventListener('click', async e => {
   const ok = await copyText(document.getElementById(btn.dataset.copy).textContent);
   const old = btn.dataset.label || btn.textContent;
   btn.dataset.label = old;
-  btn.textContent = ok ? 'Kopyalandı ✓' : 'Kopyalanamadı — elle seç';
+  btn.textContent = ok ? t('add_to_site_panel.copied', 'Kopyalandı ✓') : 'Kopyalanamadı — elle seç';
   const st = document.getElementById('copy-status');
   if (st) st.textContent = ok ? 'Panoya kopyalandı' : 'Kopyalanamadı';
   setTimeout(() => { btn.textContent = old; }, 1800);
@@ -229,13 +268,20 @@ document.getElementById('games-grid').addEventListener('click', e => {
 });
 
 // ─── Başlat ──────────────────────────────────────────────────
-fetch('games.json', { cache: 'no-cache' })
-  .then(r => { if (!r.ok) throw new Error('games.json ' + r.status); return r.json(); })
-  .then(data => {
+const optionalJson = url => fetch(url, { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)).catch(() => null);
+Promise.all([
+  fetch('games.json', { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error('games.json ' + r.status); return r.json(); }),
+  optionalJson('content/tr.json')
+])
+  .then(([data, tr]) => {
+    TR = tr || {};
+    ALL = t('games.filter_all', ALL_DEFAULT);
+    activeFilter = ALL;
+    applyTexts();
     GAMES = Array.isArray(data) ? data : (data.games || []);
     renderStats();
     renderFilters();
-    renderGames('Tümü');
+    renderGames(ALL);
   })
   .catch(err => {
     console.error(err);
