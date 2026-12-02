@@ -725,27 +725,72 @@ func match_winner() -> int:
 ## Bomba zincirleri hesaba katılır. Uzaktan (deploy) bombalar kendiliğinden patlamaz: INF fitil sayılır
 ## ama menzilleri yine de tehlikeli bölge olarak işaretlenir (en kötü durum: 0.5 sn).
 func danger_map() -> PackedFloat32Array:
+	return _danger(null)
+
+
+## Bot için: (cell, range) konumuna şimdi bir bomba konsaydı tehlike haritası nasıl olurdu?
+func danger_map_with_bomb(cell: Vector2i, bomb_range: int) -> PackedFloat32Array:
+	var b := BombState.new()
+	b.id = -1
+	b.cell = cell
+	b.pos = Vector2(cell)
+	b.range = bomb_range
+	b.fuse_left = config.fuse_seconds
+	return _danger(b)
+
+
+## Bu hücreye bomba konsa patlama hangi hücrelere yayılırdı (merkez dahil)
+func blast_cells_at(cell: Vector2i, bomb_range: int) -> Array:
+	var b := BombState.new()
+	b.cell = cell
+	b.range = bomb_range
+	return _blast_cells(b)
+
+
+## Sudden death'te sıradaki n kasanın hücreleri (WALL'lar atlanır); her 0.5 sn biri iner.
+func upcoming_servers(n: int) -> Array:
+	var out: Array = []
+	if not _sudden:
+		return out
+	var i := _sudden_idx
+	while out.size() < n and i < _sudden_order.size():
+		var c: Vector2i = _sudden_order[i]
+		i += 1
+		var t := tile_at(c)
+		if t == Tile.WALL or t == Tile.SERVER:
+			continue
+		out.append(c)
+	return out
+
+
+func _danger(extra: BombState) -> PackedFloat32Array:
 	var out := PackedFloat32Array()
 	out.resize(W * H)
 	out.fill(INF)
 	for c: Vector2i in _fire.keys():
 		out[c.y * W + c.x] = 0.0
+	var all: Array = _bombs.duplicate()
+	if extra != null:
+		all.append(extra)
+	var at: Dictionary = {}
+	for b: BombState in all:
+		at[b.cell] = b
 	# Her bombanın patlama zamanı (zincirle erken patlayabilir): kararlı olana dek gevşet
 	var t: Dictionary = {}
 	var blast: Dictionary = {}
-	for b: BombState in _bombs:
+	for b: BombState in all:
 		t[b] = 0.5 if b.remote else b.fuse_left
 		blast[b] = _blast_cells(b)
 	var changed := true
 	while changed:
 		changed = false
-		for b: BombState in _bombs:
+		for b: BombState in all:
 			for c: Vector2i in blast[b]:
-				var other := _bomb_at(c)
+				var other: BombState = at.get(c)
 				if other != null and other != b and t[other] > t[b] + CHAIN_DELAY:
 					t[other] = t[b] + CHAIN_DELAY
 					changed = true
-	for b: BombState in _bombs:
+	for b: BombState in all:
 		for c: Vector2i in blast[b]:
 			var i := c.y * W + c.x
 			out[i] = minf(out[i], t[b])
