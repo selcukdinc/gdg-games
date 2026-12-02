@@ -16,6 +16,7 @@ func _make(players: int, seed_: int) -> GameState:
 	cfg.seed = seed_
 	var g := GameState.new(cfg)
 	g.start_round()
+	g.skip_countdown()
 	return g
 
 
