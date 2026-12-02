@@ -1,5 +1,5 @@
-## Tek seferlik efekt: 4 GDG renginde tur sonu konfetisi (ekranın üst yarısından süzülür).
-## ASSET_SPEC §6: play(ctx) -> queue_free(). Toplam <= 88 normal / <= 32 reduced.
+## Tek seferlik efekt (T-21d): 4 GDG renginde tur sonu konfetisi.
+## Paylaşılan statik önbellek + prewarm(). ASSET_SPEC §6: play(ctx) -> queue_free().
 extends Node3D
 
 const GDG_COLORS := [
@@ -9,15 +9,57 @@ const GDG_COLORS := [
 	Color("#34A853"),
 ]
 
+static var _initialized := false
+static var _quads: Array[QuadMesh] = []
+
+
+static func _ensure_cache() -> void:
+	if _initialized:
+		return
+	_initialized = true
+	_quads.clear()
+	for col in GDG_COLORS:
+		var qm := QuadMesh.new()
+		qm.size = Vector2(0.16, 0.24)
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.albedo_color = col
+		qm.material = mat
+		_quads.append(qm)
+
+
+static func prewarm(parent: Node3D) -> void:
+	_ensure_cache()
+	if parent == null or not parent.is_inside_tree():
+		return
+	var holder := Node3D.new()
+	holder.position = Vector3(0.0, 0.5, 0.0)
+	holder.scale = Vector3.ONE * 0.001
+	parent.add_child(holder)
+
+	var p := CPUParticles3D.new()
+	p.one_shot = true
+	p.amount = 1
+	p.lifetime = 0.05
+	p.mesh = _quads[0]
+	p.emitting = true
+	holder.add_child(p)
+
+	parent.get_tree().create_timer(0.08).timeout.connect(holder.queue_free)
+
 
 func play(ctx: Dictionary) -> void:
+	_ensure_cache()
 	var center: Vector3 = ctx.get("center", Vector3(0.0, 4.0, 0.0))
 	var reduced: bool = bool(ctx.get("reduced", false))
 	position = Vector3(center.x, maxf(center.y, 4.4), center.z)
 
 	var per_color := 8 if reduced else 22
-	for col in GDG_COLORS:
+	for qm in _quads:
 		var p := CPUParticles3D.new()
+		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		p.one_shot = true
 		p.explosiveness = 0.65
 		p.amount = per_color
@@ -36,15 +78,6 @@ func play(ctx: Dictionary) -> void:
 		p.angular_velocity_max = 320.0
 		p.scale_amount_min = 0.8
 		p.scale_amount_max = 1.3
-
-		var qm := QuadMesh.new()
-		qm.size = Vector2(0.16, 0.24)
-		var mat := StandardMaterial3D.new()
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		mat.albedo_color = col
-		qm.material = mat
 		p.mesh = qm
 		p.emitting = true
 		add_child(p)
