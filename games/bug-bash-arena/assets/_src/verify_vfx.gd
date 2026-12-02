@@ -78,9 +78,13 @@ func _run() -> void:
 	_spawn_vfx("vfx_explosion", {"center": Vector3(0, 0, 0), "cells": chain_cells, "reduced": false}, fx_layer)
 	_spawn_vfx("vfx_crate_break", {"center": Vector3(2.0, 0, 0.0), "reduced": false}, fx_layer)
 
-	for _i in range(4):
+	for _i in range(6):
 		await process_frame
-	_save_shot(OUT_DIR + "T-21-01-explosion-chain.png")
+	_save_shot(OUT_DIR + "T-21b-01-explosion.png")
+
+	for _i in range(18):
+		await process_frame
+	_save_shot(OUT_DIR + "T-21b-02-smoke-decay.png")
 
 	# Stress benchmark: 10 simultaneous explosions over 60 frames
 	for k in range(10):
@@ -123,7 +127,7 @@ func _run() -> void:
 
 	for _i in range(10):
 		await process_frame
-	_save_shot(OUT_DIR + "T-21-03-reduced-fx.png")
+	_save_shot(OUT_DIR + "T-21b-03-reduced.png")
 
 	shield_r.call("stop")
 	for _i in range(25):
