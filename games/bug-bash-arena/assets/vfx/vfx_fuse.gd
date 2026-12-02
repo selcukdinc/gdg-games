@@ -26,8 +26,8 @@ func play(ctx: Dictionary) -> void:
 	_sparks.initial_velocity_min = 1.2
 	_sparks.initial_velocity_max = 2.6
 	_sparks.gravity = Vector3(0.0, -5.5, 0.0)
-	_sparks.scale_amount_min = 0.05
-	_sparks.scale_amount_max = 0.11
+	_sparks.scale_amount_min = 0.035
+	_sparks.scale_amount_max = 0.065
 
 	var grad := Gradient.new()
 	grad.set_color(0, Color("#FFF7D6"))
@@ -39,7 +39,6 @@ func play(ctx: Dictionary) -> void:
 	quad.size = Vector2(1.0, 1.0)
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
 	mat.vertex_color_use_as_albedo = true
@@ -52,13 +51,12 @@ func play(ctx: Dictionary) -> void:
 	if not _reduced:
 		_glow = MeshInstance3D.new()
 		var gm := QuadMesh.new()
-		gm.size = Vector2(0.16, 0.16)
+		gm.size = Vector2(0.11, 0.11)
 		var gmat := StandardMaterial3D.new()
 		gmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		gmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 		gmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		gmat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-		gmat.albedo_color = Color(1.0, 0.79, 0.16, 0.75)
+		gmat.albedo_color = Color(1.0, 0.72, 0.12, 0.85)
 		gmat.albedo_texture = TEX_GLOW
 		gm.material = gmat
 		_glow.mesh = gm
