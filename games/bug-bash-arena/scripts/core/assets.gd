@@ -11,6 +11,11 @@ const PLAYER_COLORS := {
 	"chr_yellow": Color("#F9AB00"), "chr_green": Color("#34A853"),
 }
 const POWERUP_COLOR := Color("#7ee0ff")
+const POWERUP_COLORS := {
+	"pwr_range": Color("#7ee0ff"), "pwr_batch": Color("#c9a0ff"), "pwr_cache": Color("#ffe14d"),
+	"pwr_push": Color("#6dff9c"), "pwr_firewall": Color("#ff9a3c"), "pwr_deploy": Color("#ffffff"),
+	"pwr_hotfix": Color("#ff3b3b"),
+}
 
 
 func model(key: String) -> Node3D:
@@ -95,7 +100,7 @@ func _greybox_model(key: String) -> Node3D:
 			"blk_bug": Color(0.7, 0.5, 0.25), "blk_server": Color(0.5, 0.55, 0.65)}.get(key, Color.GRAY)
 		root.add_child(_box("Body", Vector3(1, 1, 1), col))
 	elif key.begins_with("pwr_"):
-		root.add_child(_box("Body", Vector3(0.45, 0.45, 0.45), POWERUP_COLOR, 0.1))
+		root.add_child(_box("Body", Vector3(0.45, 0.45, 0.45), POWERUP_COLORS.get(key, POWERUP_COLOR), 0.1))
 	else:
 		root.add_child(_box("Body", Vector3(0.5, 0.5, 0.5), Color.GRAY))
 	return root

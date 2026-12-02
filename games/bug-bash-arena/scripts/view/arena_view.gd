@@ -19,6 +19,9 @@ var _arena: Node3D
 var _blocks: Dictionary = {}       # Vector2i -> Node3D
 var _bomb_nodes: Dictionary = {}   # bomb_id -> Node3D
 var _player_nodes: Array = []
+var _powerup_nodes: Dictionary = {}   # Vector2i -> Node3D
+var _match_over := false
+var hud: Hud
 var _time := 0.0
 
 
@@ -41,6 +44,16 @@ func _ready() -> void:
 	state.explosion_started.connect(_on_explosion_started)
 	state.crate_destroyed.connect(_on_crate_destroyed)
 	state.player_eliminated.connect(_on_player_eliminated)
+	state.powerup_spawned.connect(_on_powerup_spawned)
+	state.powerup_collected.connect(_on_powerup_removed)
+	state.powerup_destroyed.connect(_on_powerup_removed)
+	state.server_dropped.connect(_on_server_dropped)
+	state.round_ended.connect(_on_round_ended)
+	state.match_ended.connect(func(_w: int) -> void: _match_over = true)
+	hud = Hud.new()
+	hud.name = "Hud"
+	add_child(hud)
+	hud.setup(state)
 	fx = FxDirector.new()
 	fx.name = "FxDirector"
 	add_child(fx)
@@ -61,8 +74,9 @@ func _physics_process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_R:
-		state.start_round()   # greybox: tur yeniden başlat
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_R or (_match_over and event.keycode == KEY_ENTER):
+			get_tree().reload_current_scene()   # yeni maç
 
 
 func _process(delta: float) -> void:
@@ -78,6 +92,9 @@ func _process(delta: float) -> void:
 		n.position = GameState.cell_to_world(pos) + Vector3(0, absf(sin(_time * 14.0)) * 0.08 if moving else 0.0, 0)
 		var target_yaw := atan2(float(p.facing.x), float(p.facing.y))
 		n.rotation.y = lerp_angle(n.rotation.y, target_yaw, minf(1.0, delta * 18.0))
+	for n: Node3D in _powerup_nodes.values():
+		n.rotation.y += delta * 2.0
+		n.position.y = 0.12 + 0.08 * sin(_time * 4.0)
 	for b: BombState in state.bombs():
 		var bn: Node3D = _bomb_nodes.get(b.id)
 		if bn == null:
@@ -106,6 +123,9 @@ func _on_round_started(_round: int) -> void:
 	for n in _player_nodes:
 		n.queue_free()
 	_player_nodes.clear()
+	for n in _powerup_nodes.values():
+		n.queue_free()
+	_powerup_nodes.clear()
 	for y in GameState.H:
 		for x in GameState.W:
 			var c := Vector2i(x, y)
@@ -141,6 +161,37 @@ func _on_crate_destroyed(cell: Vector2i) -> void:
 	if n:
 		n.queue_free()
 		_blocks.erase(cell)
+
+
+func _on_powerup_spawned(cell: Vector2i, kind: String) -> void:
+	var n := Assets.model("pwr_" + kind)
+	n.position = GameState.cell_to_world(Vector2(cell))
+	add_child(n)
+	_powerup_nodes[cell] = n
+
+
+func _on_powerup_removed(cell: Vector2i, _kind: String, _player_id := -1) -> void:
+	var n: Node3D = _powerup_nodes.get(cell)
+	if n:
+		n.queue_free()
+		_powerup_nodes.erase(cell)
+
+
+func _on_server_dropped(cell: Vector2i) -> void:
+	var old: Node3D = _blocks.get(cell)
+	if old:
+		old.queue_free()
+	var n := Assets.model("blk_server")
+	n.position = GameState.cell_to_world(Vector2(cell))
+	add_child(n)
+	_blocks[cell] = n
+
+
+func _on_round_ended(_winner_id: int) -> void:
+	# Maç bitmediyse kısa bir bekleyişten sonra sonraki tur
+	await get_tree().create_timer(3.5).timeout
+	if not _match_over and is_inside_tree():
+		state.start_round()
 
 
 func _on_player_eliminated(_id: int, _cell: Vector2i, _by_id: int) -> void:

@@ -10,6 +10,7 @@ const TICK_RATE := 60
 const TICK := 1.0 / TICK_RATE
 
 enum Tile { EMPTY, WALL, BORDER, CRATE, SERVER }
+enum Phase { COUNTDOWN, PLAYING, ROUND_OVER, MATCH_OVER }
 
 const POWERUPS := ["range", "batch", "cache", "push", "firewall", "deploy", "hotfix"]
 const SPAWN_CELLS := [Vector2i(1, 1), Vector2i(11, 9), Vector2i(11, 1), Vector2i(1, 9)]
@@ -17,11 +18,19 @@ const SPAWN_CELLS := [Vector2i(1, 1), Vector2i(11, 9), Vector2i(11, 1), Vector2i
 # Sayısal değerler (CODE_CONTRACT §6)
 const PLAYER_HALF := 0.4          # oyuncu çarpışma kutusunun yarı genişliği (hücre)
 const BASE_SPEED := 4.0
+const SPEED_PER_CACHE := 0.6
+const MAX_SPEED := 7.0
 const SLIDE_TOLERANCE := 0.35     # köşe kaydırma: dik eksende hizadan en çok sapma
 const FIRE_TIME := 0.5
 const CHAIN_DELAY := 0.06
 const MAX_RANGE := 8
 const MAX_BOMBS := 8
+const DEPLOY_TIME := 15.0
+const HOTFIX_TIME := 10.0
+const KICK_SPEED := 8.0           # tekmelenen bombanın hızı (hücre/sn)
+const SUDDEN_INTERVAL := 0.5      # sudden death: her 0.5 sn bir kasa
+const COUNTDOWN_SECONDS := 3
+const SHIELD_GRACE := 0.6         # firewall bir patlamayı emdikten sonra aynı ateşe karşı koruma süresi
 
 signal round_started(round_index: int)
 signal countdown_tick(seconds_left: int)
@@ -52,16 +61,27 @@ var _tiles := PackedInt32Array()
 var _players: Array = []        # Array[PlayerState]
 var _bombs: Array = []          # Array[BombState]
 var _fire: Dictionary = {}      # Vector2i -> {"t": kalan sn, "owner": bomba sahibi}
+var _powerups: Dictionary = {}  # Vector2i -> kind
 var _round := 0
 var _next_bomb_id := 0
 var _accum := 0.0
 var _time_left := 0.0
+var _phase := Phase.ROUND_OVER
+var _countdown_left := 0.0
+var _last_countdown := 0
+var _last_secs := 0
+var _sudden := false
+var _sudden_timer := 0.0
+var _sudden_order: Array = []
+var _sudden_idx := 0
+var _match_winner := -1
 
 
 func _init(p_config: MatchConfig) -> void:
 	config = p_config
 	rng.seed = p_config.seed
 	_tiles.resize(W * H)
+	_build_spiral()
 	for i in clampi(config.player_count, 2, 4):
 		var p := PlayerState.new()
 		p.id = i
@@ -74,9 +94,15 @@ func start_round() -> void:
 	_round += 1
 	_bombs.clear()
 	_fire.clear()
+	_powerups.clear()
 	_next_bomb_id = 0
 	_accum = 0.0
 	_time_left = config.round_seconds
+	_last_secs = ceili(_time_left - 1e-4)
+	_sudden = false
+	_sudden_timer = SUDDEN_INTERVAL
+	_sudden_idx = 0
+	_match_winner = -1
 	_build_grid()
 	for p: PlayerState in _players:
 		p.pos = Vector2(SPAWN_CELLS[p.id])
@@ -84,9 +110,22 @@ func start_round() -> void:
 		p.facing = Vector2i(0, 1)
 		p.alive = true
 		p.bombs_active = 0
+		p.grace = 0.0
 		p.stats = {"speed": BASE_SPEED, "range": 1, "max_bombs": 1}
 		p.effects = {}
+	_phase = Phase.COUNTDOWN
+	_countdown_left = float(COUNTDOWN_SECONDS)
+	_last_countdown = COUNTDOWN_SECONDS
 	round_started.emit(_round)
+	countdown_tick.emit(COUNTDOWN_SECONDS)
+
+
+## Geri sayımı atlayıp hemen oyuna geçer (testler ve hızlı yeniden başlatma için).
+func skip_countdown() -> void:
+	if _phase != Phase.COUNTDOWN:
+		return
+	_countdown_left = 0.0
+	_finish_countdown()
 
 
 func _build_grid() -> void:
@@ -124,6 +163,30 @@ func _build_grid() -> void:
 		_tiles[c.y * W + c.x] = Tile.CRATE
 
 
+## Sudden death sırası: dış halkadan içe sarmal (saat yönünde)
+func _build_spiral() -> void:
+	_sudden_order.clear()
+	var x0 := 1
+	var y0 := 1
+	var x1 := W - 2
+	var y1 := H - 2
+	while x0 <= x1 and y0 <= y1:
+		for x in range(x0, x1 + 1):
+			_sudden_order.append(Vector2i(x, y0))
+		for y in range(y0 + 1, y1 + 1):
+			_sudden_order.append(Vector2i(x1, y))
+		if y1 > y0:
+			for x in range(x1 - 1, x0 - 1, -1):
+				_sudden_order.append(Vector2i(x, y1))
+		if x1 > x0:
+			for y in range(y1 - 1, y0, -1):
+				_sudden_order.append(Vector2i(x0, y))
+		x0 += 1
+		y0 += 1
+		x1 -= 1
+		y1 -= 1
+
+
 # ---------------------------------------------------------------- adım
 
 func step(dt: float, commands: Array) -> void:
@@ -158,7 +221,41 @@ func _without_edges(commands: Array) -> Array:
 func _tick(commands: Array) -> void:
 	for p: PlayerState in _players:
 		p.prev_pos = p.pos
+	match _phase:
+		Phase.COUNTDOWN:
+			_tick_countdown()
+		Phase.PLAYING:
+			_tick_playing(commands)
+		_:
+			# Tur bitti: komut yok, ama bombalar ve ateş sönene kadar akar
+			_update_bombs()
+			_update_fire()
+
+
+func _tick_countdown() -> void:
+	_countdown_left -= TICK
+	if _countdown_left <= 0.0:
+		_finish_countdown()
+		return
+	var secs := ceili(_countdown_left)
+	if secs < _last_countdown:
+		_last_countdown = secs
+		countdown_tick.emit(secs)
+
+
+func _finish_countdown() -> void:
+	_phase = Phase.PLAYING
+	_last_countdown = 0
+	countdown_tick.emit(0)   # "BAŞLA"
+	time_changed.emit(_last_secs)
+
+
+func _tick_playing(commands: Array) -> void:
 	_time_left = maxf(0.0, _time_left - TICK)
+	var secs := ceili(_time_left - 1e-4)
+	if secs != _last_secs:
+		_last_secs = secs
+		time_changed.emit(secs)
 	for p: PlayerState in _players:
 		if not p.alive:
 			continue
@@ -167,13 +264,19 @@ func _tick(commands: Array) -> void:
 			continue
 		_apply_command(p, cmd)
 	_update_pass_ids()
+	_update_effects()
+	_collect_powerups()
 	_update_bombs()
 	_update_fire()
+	_update_sudden_death()
 	_check_fire_deaths()
+	_check_round_end()
 
 
 func _apply_command(p: PlayerState, cmd: PlayerCommand) -> void:
 	var dir := _single_axis(cmd.move)
+	if p.effects.has("hotfix"):
+		dir = -dir   # Hotfix: kontroller ters
 	if dir != Vector2i.ZERO:
 		var before := p.pos
 		p.facing = dir
@@ -182,6 +285,8 @@ func _apply_command(p: PlayerState, cmd: PlayerCommand) -> void:
 			player_moved.emit(p.id, p.pos, p.facing)
 	if cmd.place_bomb:
 		_try_place_bomb(p)
+	if cmd.action and p.effects.has("deploy"):
+		_remote_detonate(p)
 
 
 func _single_axis(v: Vector2i) -> Vector2i:
@@ -208,6 +313,9 @@ func _move_player(p: PlayerState, dir: Vector2i, dist: float) -> void:
 		else:
 			lo = mid
 	p.pos += d * lo
+	# Push: bombaya yürüyerek çarpınca kaydır
+	if p.effects.has("push"):
+		_try_kick(p, dir)
 	# Köşe kaydırma: dik eksendeki sapma küçükse ve gerçek koridor boşsa hizaya kaydır
 	var perp := Vector2(0, 1) if dir.x != 0 else Vector2(1, 0)
 	var coord := p.pos.dot(perp)
@@ -274,6 +382,7 @@ func _try_place_bomb(p: PlayerState) -> void:
 	b.owner = p.id
 	b.fuse_left = config.fuse_seconds
 	b.range = int(p.stats["range"])
+	b.remote = p.effects.has("deploy")
 	for other: PlayerState in _players:
 		if other.alive and _overlaps_cell(other.pos, c):
 			b.pass_ids.append(other.id)
@@ -292,12 +401,81 @@ func _bomb_at(c: Vector2i) -> BombState:
 func _update_bombs() -> void:
 	var due: Array = []
 	for b: BombState in _bombs:
-		b.fuse_left -= TICK
+		if b.moving_dir != Vector2i.ZERO:
+			_move_bomb(b)
+		if not b.remote:
+			b.fuse_left -= TICK
 		if b.fuse_left <= 0.0:
 			due.append(b)
 	for b: BombState in due:
 		if _bombs.has(b):
 			_detonate(b)
+
+
+# --- Push (tekme)
+
+func _try_kick(p: PlayerState, dir: Vector2i) -> void:
+	var front := p.cell() + dir
+	var b := _bomb_at(front)
+	if b == null or b.moving_dir != Vector2i.ZERO or b.pass_ids.has(p.id):
+		return
+	if _bomb_blocked(front + dir, b):
+		return
+	b.moving_dir = dir
+	bomb_kicked.emit(b.id, dir)
+
+
+func _bomb_blocked(c: Vector2i, self_bomb: BombState) -> bool:
+	if tile_at(c) != Tile.EMPTY:
+		return true
+	var other := _bomb_at(c)
+	if other != null and other != self_bomb:
+		return true
+	for p: PlayerState in _players:
+		if p.alive and _overlaps_cell(p.pos, c):
+			return true
+	return false
+
+
+func _move_bomb(b: BombState) -> void:
+	var dir := b.moving_dir
+	var d := Vector2(dir)
+	var remaining := KICK_SPEED * TICK
+	var moved := false
+	while remaining > 1e-9:
+		var to_center := (Vector2(b.cell) - b.pos).dot(d)
+		if to_center > 1e-6:
+			var adv := minf(remaining, to_center)
+			b.pos += d * adv
+			remaining -= adv
+			moved = true
+			continue
+		# Hücre merkezinde: sonraki hücre boşsa ilerle, değilse dur
+		var nxt := b.cell + dir
+		if _bomb_blocked(nxt, b):
+			b.pos = Vector2(b.cell)
+			b.moving_dir = Vector2i.ZERO
+			bomb_stopped.emit(b.id, b.cell)
+			break
+		b.cell = nxt
+	if moved:
+		bomb_moved.emit(b.id, b.pos)
+
+
+# --- Deploy (uzaktan patlatma)
+
+func _remote_detonate(p: PlayerState) -> void:
+	for b: BombState in _bombs:
+		if b.owner == p.id and b.remote:
+			b.remote = false
+			b.fuse_left = 0.0
+
+
+func _release_remote_bombs(owner_id: int) -> void:
+	for b: BombState in _bombs:
+		if b.owner == owner_id and b.remote:
+			b.remote = false
+			b.fuse_left = 0.0
 
 
 func _blast_cells(b: BombState) -> Array:
@@ -316,6 +494,7 @@ func _blast_cells(b: BombState) -> Array:
 
 func _detonate(b: BombState) -> void:
 	_bombs.erase(b)
+	b.cell = Vector2i(roundi(b.pos.x), roundi(b.pos.y))
 	var owner_p: PlayerState = _players[b.owner]
 	owner_p.bombs_active = maxi(0, owner_p.bombs_active - 1)
 	var cells := _blast_cells(b)
@@ -326,11 +505,17 @@ func _detonate(b: BombState) -> void:
 		if tile_at(c) == Tile.CRATE:
 			_tiles[c.y * W + c.x] = Tile.EMPTY
 			destroyed.append(c)
+		if _powerups.has(c):
+			var kind: String = _powerups[c]
+			_powerups.erase(c)
+			powerup_destroyed.emit(c, kind)
 		var other := _bomb_at(c)
 		if other != null:
+			other.remote = false
 			other.fuse_left = minf(other.fuse_left, CHAIN_DELAY)
 	for c: Vector2i in destroyed:
 		crate_destroyed.emit(c)
+		_maybe_drop_powerup(c)
 
 
 func _update_fire() -> void:
@@ -345,13 +530,147 @@ func _check_fire_deaths() -> void:
 		if not p.alive:
 			continue
 		var c := p.cell()
-		if _fire.has(c):
-			_eliminate(p, _fire[c]["owner"])
+		if not _fire.has(c) or p.grace > 0.0:
+			continue
+		if p.effects.has("firewall"):
+			p.effects.erase("firewall")
+			p.grace = SHIELD_GRACE
+			shield_consumed.emit(p.id)
+			continue
+		_eliminate(p, _fire[c]["owner"])
 
 
 func _eliminate(p: PlayerState, by_id: int) -> void:
 	p.alive = false
+	_release_remote_bombs(p.id)
 	player_eliminated.emit(p.id, p.cell(), by_id)
+
+
+# ---------------------------------------------------------------- güçlendirmeler
+
+func _maybe_drop_powerup(cell: Vector2i) -> void:
+	if rng.randf() >= config.powerup_drop_chance:
+		return
+	var total := 0
+	for k in POWERUPS:
+		total += int(config.powerup_weights.get(k, 0))
+	if total <= 0:
+		return
+	var roll := rng.randi_range(1, total)
+	for k: String in POWERUPS:
+		roll -= int(config.powerup_weights.get(k, 0))
+		if roll <= 0:
+			_powerups[cell] = k
+			powerup_spawned.emit(cell, k)
+			return
+
+
+func _collect_powerups() -> void:
+	for p: PlayerState in _players:
+		if not p.alive:
+			continue
+		var c := p.cell()
+		if _powerups.has(c):
+			var kind: String = _powerups[c]
+			_powerups.erase(c)
+			_apply_powerup(p, kind)
+			powerup_collected.emit(c, kind, p.id)
+			player_powered.emit(p.id, kind)
+
+
+func _apply_powerup(p: PlayerState, kind: String) -> void:
+	match kind:
+		"range":
+			p.stats["range"] = mini(MAX_RANGE, int(p.stats["range"]) + 1)
+		"batch":
+			p.stats["max_bombs"] = mini(MAX_BOMBS, int(p.stats["max_bombs"]) + 1)
+		"cache":
+			p.stats["speed"] = minf(MAX_SPEED, float(p.stats["speed"]) + SPEED_PER_CACHE)
+		"push":
+			p.effects["push"] = true
+		"firewall":
+			p.effects["firewall"] = true
+		"deploy":
+			p.effects["deploy"] = DEPLOY_TIME
+		"hotfix":
+			p.effects["hotfix"] = HOTFIX_TIME
+
+
+func _update_effects() -> void:
+	for p: PlayerState in _players:
+		if p.grace > 0.0:
+			p.grace = maxf(0.0, p.grace - TICK)
+		if not p.alive:
+			continue
+		for k in ["deploy", "hotfix"]:
+			if not p.effects.has(k):
+				continue
+			p.effects[k] = float(p.effects[k]) - TICK
+			if p.effects[k] <= 0.0:
+				p.effects.erase(k)
+				if k == "deploy":
+					_release_remote_bombs(p.id)   # sürenin sonunda hepsi patlar
+				player_effect_ended.emit(p.id, k)
+
+
+# ---------------------------------------------------------------- sudden death, tur ve maç
+
+func _update_sudden_death() -> void:
+	if not _sudden and _time_left <= config.sudden_death_at:
+		_sudden = true
+		sudden_death_started.emit()
+	if not _sudden:
+		return
+	_sudden_timer += TICK
+	while _sudden_timer >= SUDDEN_INTERVAL - 1e-9 and _sudden_idx < _sudden_order.size():
+		var c: Vector2i = _sudden_order[_sudden_idx]
+		_sudden_idx += 1
+		var t := tile_at(c)
+		if t == Tile.WALL or t == Tile.SERVER:
+			continue   # kırılmaz blok / zaten sunucu: beklemeden sıradaki
+		_sudden_timer -= SUDDEN_INTERVAL
+		_drop_server(c)
+	if _sudden_idx >= _sudden_order.size():
+		_sudden_timer = 0.0
+
+
+func _drop_server(c: Vector2i) -> void:
+	var b := _bomb_at(c)
+	if b != null:
+		_detonate(b)   # altındaki bomba patlar
+	if _powerups.has(c):
+		var kind: String = _powerups[c]
+		_powerups.erase(c)
+		powerup_destroyed.emit(c, kind)
+	_tiles[c.y * W + c.x] = Tile.SERVER
+	server_dropped.emit(c)
+	for p: PlayerState in _players:
+		if p.alive and p.cell() == c:
+			_eliminate(p, -1)   # firewall sunucuyu emmez
+
+
+func _check_round_end() -> void:
+	if _phase != Phase.PLAYING:
+		return
+	var alive: Array = []
+	for p: PlayerState in _players:
+		if p.alive:
+			alive.append(p.id)
+	if alive.size() <= 1:
+		_end_round(alive[0] if alive.size() == 1 else -1)
+	elif _time_left <= 0.0:
+		_end_round(-1)
+
+
+func _end_round(winner_id: int) -> void:
+	_phase = Phase.ROUND_OVER
+	if winner_id >= 0:
+		(_players[winner_id] as PlayerState).wins += 1
+	round_ended.emit(winner_id)
+	if winner_id >= 0 and (_players[winner_id] as PlayerState).wins >= config.wins_to_match:
+		_phase = Phase.MATCH_OVER
+		_match_winner = winner_id
+		match_ended.emit(winner_id)
 
 
 # ---------------------------------------------------------------- okuma
@@ -362,8 +681,8 @@ func tile_at(cell: Vector2i) -> int:
 	return _tiles[cell.y * W + cell.x]
 
 
-func powerup_at(_cell: Vector2i) -> String:
-	return ""
+func powerup_at(cell: Vector2i) -> String:
+	return _powerups.get(cell, "")
 
 
 func bombs() -> Array:
@@ -383,15 +702,28 @@ func time_left() -> float:
 
 
 func is_sudden_death() -> bool:
-	return false
+	return _sudden
 
 
 func round_index() -> int:
 	return _round
 
 
+func phase() -> int:
+	return _phase
+
+
+func countdown_left() -> float:
+	return _countdown_left
+
+
+func match_winner() -> int:
+	return _match_winner
+
+
 ## W*H: hücre başına "ateşe kalan saniye" (şu an yanıyorsa 0), güvenliyse INF.
-## Bomba zincirleri hesaba katılır.
+## Bomba zincirleri hesaba katılır. Uzaktan (deploy) bombalar kendiliğinden patlamaz: INF fitil sayılır
+## ama menzilleri yine de tehlikeli bölge olarak işaretlenir (en kötü durum: 0.5 sn).
 func danger_map() -> PackedFloat32Array:
 	var out := PackedFloat32Array()
 	out.resize(W * H)
@@ -402,7 +734,7 @@ func danger_map() -> PackedFloat32Array:
 	var t: Dictionary = {}
 	var blast: Dictionary = {}
 	for b: BombState in _bombs:
-		t[b] = b.fuse_left
+		t[b] = 0.5 if b.remote else b.fuse_left
 		blast[b] = _blast_cells(b)
 	var changed := true
 	while changed:
