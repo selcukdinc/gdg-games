@@ -16,4 +16,4 @@ func _process(delta: float) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if (event is InputEventMouseButton or event is InputEventKey) and event.pressed:
-		label.text = "Hazır! (T-02 denemesi) " + str(Engine.get_frames_per_second()) + " FPS"
+		get_tree().change_scene_to_file("res://scenes/match.tscn")

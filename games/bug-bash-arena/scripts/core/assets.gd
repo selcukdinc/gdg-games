@@ -31,6 +31,7 @@ func vfx(key: String) -> Node3D:
 	# Sessiz yer tutucu: play()/stop() arayüzünü sağlar, hiçbir şey göstermez.
 	var n := _VfxStub.new()
 	n.name = key
+	n.key = key
 	return n
 
 
@@ -125,15 +126,35 @@ func _greybox_arena(key: String) -> Node3D:
 	root.add_child(env)
 	var rig := Marker3D.new()
 	rig.name = "CameraRig"
-	rig.position = Vector3(0, 11, 8)
-	rig.rotation_degrees = Vector3(-55, 0, 0)
+	rig.position = Vector3(0, 13.4, 7.2)
+	rig.rotation_degrees = Vector3(-62, 0, 0)
 	root.add_child(rig)
 	return root
 
 
+## Greybox efekt: yalnızca patlama görünür (turuncu kutular), diğerleri sessizce kendini temizler.
 class _VfxStub extends Node3D:
-	func play(_ctx: Dictionary) -> void:
-		pass
+	var key := ""
+
+	func play(ctx: Dictionary) -> void:
+		if key == "vfx_explosion":
+			for p: Vector3 in ctx.get("cells", []):
+				var mi := MeshInstance3D.new()
+				var bm := BoxMesh.new()
+				bm.size = Vector3(0.9, 0.5, 0.9)
+				mi.mesh = bm
+				var mat := StandardMaterial3D.new()
+				mat.albedo_color = Color(1.0, 0.45, 0.1)
+				mat.emission_enabled = true
+				mat.emission = Color(1.0, 0.4, 0.05)
+				mi.material_override = mat
+				mi.position = p + Vector3(0, 0.25, 0)
+				add_child(mi)
+			get_tree().create_timer(0.5).timeout.connect(queue_free)
+		elif key == "vfx_fuse" or key == "vfx_shield":
+			pass   # sürekli efekt: stop() çağrılana kadar (görünmez)
+		else:
+			queue_free()
 
 	func stop() -> void:
 		queue_free()
