@@ -1,0 +1,13 @@
+# Godot
+.godot/
+**/.godot/
+# Export çıktıları (CI üretir, commit'lenmez)
+build/
+site/games/*/
+!site/games/.gitkeep
+# Araçlar
+node_modules/
+.wrangler/
+.DS_Store
+.nodeterm/
+*.zip

@@ -1,0 +1,43 @@
+; Sahibi: Opus (şef). Değişiklik için şefe sor. Godot 4.7.2-stable (ADR-0001)
+
+config_version=5
+
+[application]
+
+config/name="Bug Bash Arena"
+config/description="GDG temalı 3D bomba arena parti oyunu"
+config/version="0.1.0"
+run/main_scene="res://scenes/boot.tscn"
+config/features=PackedStringArray("4.7", "GL Compatibility")
+boot_splash/bg_color=Color(0.07, 0.08, 0.11, 1)
+boot_splash/show_image=false
+
+[autoload]
+
+Settings="*res://scripts/core/settings.gd"
+Assets="*res://scripts/core/assets.gd"
+InputRouter="*res://scripts/core/input_router.gd"
+Audio="*res://scripts/core/audio.gd"
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[input_devices]
+
+pointing/emulate_touch_from_mouse=false
+
+[physics]
+
+common/physics_ticks_per_second=60
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/vram_compression/import_s3tc_bptc=false
+textures/vram_compression/import_etc2_astc=false
+anti_aliasing/quality/msaa_3d=1

@@ -1,0 +1,783 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GDG on Campus Selçuk University — Oyunlar</title>
+  <link rel="icon" type="image/png" href="gdg-logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --blue:   #4285F4;
+      --red:    #EA4335;
+      --yellow: #F9AB00;
+      --green:  #34A853;
+      --gray:   #5F6368;
+      --white:  #FFFFFF;
+      --surface:#F8F9FA;
+      --text:   #202124;
+      --muted:  #5F6368;
+      --radius: 12px;
+      --sh:  0 2px 8px rgba(0,0,0,.12), 0 1px 3px rgba(0,0,0,.08);
+      --shh: 0 8px 28px rgba(0,0,0,.18), 0 4px 10px rgba(0,0,0,.1);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: 'Roboto', sans-serif;
+      background: var(--white);
+      color: var(--text);
+      line-height: 1.6;
+      padding-bottom: 0;
+    }
+
+    /* ── HEADER ── */
+    header {
+      position: sticky; top: 0; z-index: 200;
+      background: rgba(255,255,255,.96);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid #E8EAED;
+      box-shadow: 0 1px 4px rgba(0,0,0,.07);
+    }
+    .header-inner {
+      max-width: 1200px; margin: 0 auto; padding: 0 24px;
+      height: 64px; display: flex; align-items: center;
+      justify-content: space-between; gap: 16px;
+    }
+    .logo { display: flex; align-items: center; gap: 10px; text-decoration: none; flex-shrink: 0; }
+    .logo-bracket { font-family: 'Press Start 2P', monospace; font-size: 17px; letter-spacing: -2px; line-height: 1; }
+    .lb { color: var(--blue); }
+    .lr { color: var(--red); }
+    .ly { color: var(--yellow); }
+    .lg { color: var(--green); }
+    .logo-text { display: flex; flex-direction: column; line-height: 1.25; }
+    .logo-text .lt1 { font-weight: 700; font-size: 14px; color: var(--text); }
+    .logo-text .lt2 { font-size: 11px; color: var(--muted); }
+    nav { display: flex; gap: 4px; }
+    nav a {
+      text-decoration: none; color: var(--muted); font-size: 14px; font-weight: 500;
+      padding: 8px 14px; border-radius: 20px; transition: background .2s, color .2s;
+    }
+    nav a:hover { background: var(--surface); color: var(--blue); }
+    nav a:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 20px; }
+
+    /* ── HERO ── */
+    #hero {
+      position: relative; min-height: 82vh;
+      display: flex; align-items: center; justify-content: center;
+      text-align: center; padding: 80px 24px;
+    }
+    #page-bg { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
+    .hc { position: absolute; border-radius: 50%; opacity: .10; animation: drift 20s ease-in-out infinite alternate; }
+    .hc:nth-child(1){ width:440px;height:440px;background:var(--blue);top:-100px;right:-80px;animation-delay:0s; }
+    .hc:nth-child(2){ width:320px;height:320px;background:var(--red);bottom:-60px;left:-60px;animation-delay:-5s; }
+    .hc:nth-child(3){ width:210px;height:210px;background:var(--yellow);top:55%;left:62%;animation-delay:-10s; }
+    .hc:nth-child(4){ width:160px;height:160px;background:var(--green);top:18%;left:8%;animation-delay:-15s; }
+    @keyframes drift { to { transform: translate(20px,15px) scale(1.05); } }
+
+    .hero-content { position: relative; z-index: 1; max-width: 720px; }
+    .press-start-line {
+      font-family: 'Press Start 2P', monospace; font-size: 11px;
+      color: var(--gray); margin-bottom: 28px; display: block; letter-spacing: 1px;
+    }
+    .blink { animation: blink 1s step-end infinite; }
+    @keyframes blink { 50% { opacity: 0; } }
+    h1 { font-size: clamp(32px, 6vw, 62px); font-weight: 700; line-height: 1.1; margin-bottom: 22px; }
+    .c-b { color: var(--blue); }
+    .c-r { color: var(--red); }
+    .c-y { color: var(--yellow); }
+    .c-g { color: var(--green); }
+    .hero-desc { font-size: 18px; color: var(--muted); margin-bottom: 36px; max-width: 520px; margin-left: auto; margin-right: auto; }
+    .btn-primary {
+      display: inline-block; background: var(--blue); color: var(--white);
+      text-decoration: none; padding: 14px 30px; border-radius: 26px;
+      font-size: 16px; font-weight: 600; letter-spacing: .3px;
+      box-shadow: 0 2px 10px rgba(66,133,244,.4);
+      transition: transform .2s, box-shadow .2s;
+    }
+    .btn-primary:hover { transform: translateY(-3px); box-shadow: 0 6px 20px rgba(66,133,244,.5); }
+    .btn-primary:focus-visible { outline: 3px solid var(--yellow); outline-offset: 3px; }
+
+    /* ── GAMES ── */
+    #oyunlar { padding: 80px 24px; }
+    .section-inner { max-width: 1200px; margin: 0 auto; }
+    .section-title { font-size: clamp(24px, 4vw, 36px); font-weight: 700; margin-bottom: 6px; }
+    .section-sub { color: var(--muted); font-size: 16px; margin-bottom: 28px; }
+
+    .filter-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 32px; }
+    .chip {
+      border: 2px solid #DADCE0; background: var(--white); color: var(--muted);
+      border-radius: 20px; padding: 6px 18px; font-size: 14px; font-weight: 500;
+      cursor: pointer; transition: all .2s; font-family: inherit;
+    }
+    .chip:hover { border-color: var(--blue); color: var(--blue); }
+    .chip.active { background: var(--blue); border-color: var(--blue); color: var(--white); }
+    .chip:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+
+    .games-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 24px; }
+    .game-card {
+      background: var(--white); border-radius: var(--radius);
+      box-shadow: var(--sh); overflow: hidden; cursor: pointer;
+      transition: transform .25s ease, box-shadow .25s ease;
+      display: flex; flex-direction: column;
+      border-top: 5px solid var(--accent, var(--blue));
+      text-decoration: none; color: inherit;
+    }
+    .game-card:hover { transform: translateY(-7px); box-shadow: var(--shh); }
+    .game-card:focus-visible { outline: 3px solid var(--accent, var(--blue)); outline-offset: 2px; }
+    .card-cover {
+      height: 158px; display: flex; align-items: center; justify-content: center;
+      font-size: 68px; overflow: hidden;
+      background: var(--accent-light, #f0f4ff);
+    }
+    .card-cover img { width: 100%; height: 100%; object-fit: cover; }
+    .card-body { padding: 20px; flex: 1; display: flex; flex-direction: column; }
+    .card-cat {
+      display: inline-block; font-size: 11px; font-weight: 700;
+      text-transform: uppercase; letter-spacing: .6px;
+      color: var(--accent, var(--blue));
+      background: var(--accent-chip, rgba(66,133,244,.12));
+      padding: 3px 9px; border-radius: 4px; margin-bottom: 10px;
+    }
+    .card-title { font-size: 18px; font-weight: 700; margin-bottom: 8px; }
+    .card-desc { font-size: 14px; color: var(--muted); flex: 1; margin-bottom: 18px; }
+    .card-cta {
+      font-size: 14px; font-weight: 700; color: var(--accent, var(--blue));
+      display: inline-flex; align-items: center; gap: 4px; transition: gap .2s;
+    }
+    .game-card:hover .card-cta { gap: 9px; }
+    .no-results { grid-column: 1/-1; text-align: center; padding: 60px; color: var(--muted); font-size: 16px; }
+
+    /* ── ABOUT ── */
+    #hakkimizda { padding: 80px 24px; }
+    .about-grid { max-width: 1200px; margin: 0 auto; display: grid; grid-template-columns: 1fr 1fr; gap: 64px; align-items: center; }
+    .about-text h2 { font-size: clamp(24px, 4vw, 36px); font-weight: 700; margin-bottom: 18px; line-height: 1.2; }
+    .about-text p { color: var(--muted); font-size: 16px; margin-bottom: 12px; }
+    .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .stat-card { background: var(--surface); border-radius: var(--radius); padding: 28px; text-align: center; }
+    .stat-num { font-size: 42px; font-weight: 700; line-height: 1; margin-bottom: 8px; }
+    .stat-lbl { font-size: 14px; color: var(--muted); font-weight: 500; }
+
+    /* ── FOOTER — koyu, outline pill butonları ── */
+    footer {
+      background: #202124;
+      color: rgba(255,255,255,.45);
+      padding: 52px 24px 148px;
+      text-align: center;
+    }
+    .footer-inner { max-width: 1200px; margin: 0 auto; }
+    .footer-socials { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-bottom: 22px; }
+    .footer-socials a {
+      color: rgba(255,255,255,.7);
+      text-decoration: none;
+      font-size: 13px; font-weight: 500;
+      padding: 8px 22px;
+      border-radius: 999px;
+      border: 1.5px solid rgba(255,255,255,.22);
+      transition: color .2s, border-color .2s, background .2s;
+      letter-spacing: .2px;
+    }
+    .footer-socials a:hover { color: #fff; border-color: rgba(255,255,255,.55); background: rgba(255,255,255,.09); }
+    .footer-socials a:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+    .footer-copy { font-size: 12px; }
+    .footer-copy .heart { color: var(--blue); }
+
+    /* ── DİNO 1 — KOŞAN MASKOT ── */
+    #dino-wrapper { position: fixed; bottom: 0; z-index: 1000; pointer-events: none; user-select: none; transition: transform 0.2s ease; transform-origin: bottom left; }
+    #dino-hit {
+      pointer-events: auto; cursor: pointer;
+      position: relative; display: inline-block; line-height: 0;
+    }
+    #dino-hit::before { content: ''; position: absolute; inset: -16px -16px 0; cursor: pointer; }
+    #dino-hit:focus, #dino-hit:focus-visible { outline: none; }
+
+    #bubble {
+      position: absolute;
+      bottom: calc(100% + 12px); left: 50%;
+      transform: translateX(-50%);
+      background: var(--white); border: 2px solid #BDBDBD;
+      border-radius: 10px; padding: 10px 14px;
+      font-family: 'Press Start 2P', monospace; font-size: 0.9rem;
+      color: var(--text); white-space: pre-wrap; overflow-wrap: break-word;
+      text-align: center; pointer-events: none;
+      opacity: 0; transition: opacity .2s;
+      box-shadow: var(--sh); line-height: 1.7;
+      max-width: 260px; min-width: 100px;
+    }
+    #bubble::after {
+      content: ''; position: absolute; top: 100%; left: 50%;
+      transform: translateX(-50%);
+      border: 8px solid transparent; border-top-color: #BDBDBD;
+    }
+    #bubble.show { opacity: 1; }
+    #dino-svg {
+      display: block; width: 110px; height: 110px;
+      image-rendering: pixelated;
+      /* hafif beyaz kontur — koyu footer üzerinde siluet kaybolmasın */
+      filter: drop-shadow(0 0 2px rgba(255,255,255,.28));
+    }
+
+    /* ── DİNO 2 — SABİT TANITIM MASKOTU ── */
+    #d2wrap {
+      position: absolute; top: 24px; right: 32px;
+      z-index: 2; pointer-events: none;
+    }
+    #d2hit {
+      pointer-events: auto; cursor: pointer;
+      position: relative; display: inline-block;
+    }
+    #d2hit::before { content: ''; position: absolute; inset: -14px; cursor: pointer; }
+    #d2hit:focus, #d2hit:focus-visible { outline: none; }
+    #d2frame {
+      width: 100px; height: 100px;
+      border-radius: 50%;
+      background: var(--white);
+      border: 1.5px solid #E8EAED;
+      box-shadow: 0 2px 12px rgba(0,0,0,.10), 0 1px 4px rgba(0,0,0,.06);
+      display: flex; align-items: center; justify-content: center;
+      overflow: hidden;
+    }
+    #d2svg {
+      width: 66px; height: 66px;
+      display: block;
+      transform: scaleX(-1);
+      image-rendering: pixelated;
+    }
+
+    /* Dino 2 konuşma balonu — sağ üst konumda, balonun sola açılması için */
+    #d2bubble {
+      position: absolute;
+      top: 0; right: calc(100% + 12px);
+      background: var(--white); border: 2px solid #BDBDBD;
+      border-radius: 10px; padding: 10px 13px;
+      font-family: 'Press Start 2P', monospace; font-size: 0.78rem;
+      color: var(--text); white-space: pre-wrap; overflow-wrap: break-word;
+      text-align: center; pointer-events: none;
+      opacity: 0; transition: opacity .2s;
+      box-shadow: var(--sh); line-height: 1.7;
+      max-width: 220px; min-width: 90px;
+      z-index: 3;
+    }
+    /* Ok: balonun sağ kenarından dinoya doğru işaret eder */
+    #d2bubble::after {
+      content: ''; position: absolute; top: 16px; left: 100%;
+      border: 8px solid transparent; border-left-color: #BDBDBD;
+    }
+    #d2bubble.show { opacity: 1; }
+
+    /* ── RESPONSIVE ── */
+    @media (max-width: 768px) {
+      nav { display: none; }
+      .about-grid { grid-template-columns: 1fr; gap: 40px; }
+    }
+    /* Dino 2'yi çok küçük ekranlarda gizle */
+    @media (max-width: 540px) {
+      #d2wrap { display: none; }
+    }
+    @media (max-width: 480px) {
+      .press-start-line { font-size: 8px; }
+      .stats-grid { grid-template-columns: 1fr 1fr; }
+      #bubble { font-size: 0.72rem; max-width: 200px; padding: 8px 11px; }
+    }
+
+    /* ── REDUCED MOTION ── */
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      .blink, .hc { animation: none; }
+      .btn-primary:hover, .game-card:hover { transform: none; }
+    }
+  </style>
+</head>
+<body>
+
+<div id="page-bg" aria-hidden="true">
+  <div class="hc"></div><div class="hc"></div>
+  <div class="hc"></div><div class="hc"></div>
+</div>
+
+<!-- ════ HEADER ════ -->
+<header>
+  <div class="header-inner">
+    <a href="#" class="logo" aria-label="GDG on Campus Selçuk University - Ana Sayfa">
+      <img src="gdg-logo.png" alt="GDG logo" style="height:38px;width:auto;display:block;" aria-hidden="true">
+      <div class="logo-text">
+        <span class="lt1">GDG on Campus</span>
+        <span class="lt2">Selçuk University</span>
+      </div>
+    </a>
+    <nav aria-label="Ana navigasyon">
+      <a href="#oyunlar">Oyunlar</a>
+      <a href="#hakkimizda">Hakkımızda</a>
+      <a href="#iletisim">İletişim</a>
+    </nav>
+  </div>
+</header>
+
+<!-- ════ HERO ════ -->
+<section id="hero" aria-label="Tanıtım">
+  <div class="hero-content">
+    <span class="press-start-line">PRESS START <span class="blink">▮</span></span>
+    <h1>
+      <span class="c-b">G</span><span class="c-r">D</span><span class="c-y">G</span>
+      &nbsp;<span class="c-g">Oyun</span>&nbsp;Vitrini
+    </h1>
+    <p class="hero-desc">
+      Selçuk University GDG topluluğunun geliştirdiği oyunları keşfet, oyna ve ilham al.
+    </p>
+    <a href="#oyunlar" class="btn-primary">🎮 Oyunları Keşfet</a>
+  </div>
+  <!-- Dino 2 — tanıtım maskotu, normal sayfa akışında (hero içinde, scroll ile birlikte kayar) -->
+  <div id="d2wrap">
+    <div id="d2hit"
+         role="button" tabindex="0"
+         aria-label="GDG on Campus Selçuk tanıtım maskotu, bilgi almak için tıkla">
+      <div id="d2bubble"></div>
+      <div id="d2frame">
+        <svg id="d2svg" viewBox="0 0 22 22" shape-rendering="crispEdges"
+             xmlns="http://www.w3.org/2000/svg" aria-hidden="true"></svg>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ════ OYUNLAR ════ -->
+<section id="oyunlar" aria-labelledby="oyunlar-title">
+  <div class="section-inner">
+    <h2 class="section-title" id="oyunlar-title">Oyunlarımız</h2>
+    <p class="section-sub">Topluluğumuzun geliştirdiği tüm oyunlar</p>
+    <div class="filter-chips" id="filter-chips" role="group" aria-label="Kategori filtresi"></div>
+    <div class="games-grid" id="games-grid" role="list"></div>
+  </div>
+</section>
+
+<!-- ════ HAKKIMIZDA ════ -->
+<section id="hakkimizda" aria-labelledby="about-title">
+  <div class="about-grid">
+    <div class="about-text">
+      <h2 id="about-title">GDG on Campus<br><span class="c-b">Selçuk University</span></h2>
+      <p>
+        Google Developer Groups (GDG) topluluğunun üniversite kolu olarak, Selçuk University'ndeki
+        geliştiricileri bir araya getiriyoruz. Etkinlikler, atölyeler ve ortak projelerle birlikte
+        öğreniyor ve üretiyoruz.
+      </p>
+      <p>
+        Bu vitrin, topluluğumuzun geliştirdiği oyunları sergiliyor. Her oyun, üyelerimizin
+        yaratıcılığının ve teknik becerilerinin bir yansımasıdır.
+      </p>
+    </div>
+    <div class="stats-grid">
+      <div class="stat-card"><div class="stat-num c-b" id="stat-games">0</div><div class="stat-lbl">Oyun</div></div>
+      <div class="stat-card"><div class="stat-num c-r">50+</div><div class="stat-lbl">Üye</div></div>
+      <div class="stat-card"><div class="stat-num c-y">12+</div><div class="stat-lbl">Etkinlik</div></div>
+      <div class="stat-card"><div class="stat-num c-g">3+</div><div class="stat-lbl">Yıl</div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ════ FOOTER ════ -->
+<footer id="iletisim" aria-label="İletişim ve sosyal medya">
+  <div class="footer-inner">
+    <nav class="footer-socials" aria-label="Sosyal medya">
+      <a href="https://www.instagram.com/gdgoncampusselcuk?utm_source=ig_web_button_share_sheet&igsh=ZDNlZDc0MzIxNw==" target="_blank" rel="noopener">Instagram</a>
+      <a href="https://www.linkedin.com/company/gdgoncampusselcuk/posts/?feedView=all" target="_blank" rel="noopener">LinkedIn</a>
+      <a href="https://chat.whatsapp.com/DO48TEx0GTXLlqchv6ptdX" target="_blank" rel="noopener">WhatsApp</a>
+      <a href="https://x.com/gdgoncampusslck" target="_blank" rel="noopener">X / Twitter</a>
+    </nav>
+    <p class="footer-copy">
+      © 2026 GDG on Campus Selçuk University. Sevgiyle yapıldı.
+      <span class="heart">💙</span>
+    </p>
+  </div>
+</footer>
+
+<!-- ════ DİNO 1 — KOŞAN MASKOT ════ -->
+<div id="dino-wrapper">
+  <div id="dino-hit"
+       role="button" tabindex="0"
+       aria-label="Dino — GDG on Campus Selçuk maskotu, zıplatmak için tıkla veya Space/Enter'a bas">
+    <div id="bubble" role="status" aria-live="polite"></div>
+    <svg id="dino-svg" viewBox="0 0 22 22" shape-rendering="crispEdges"
+         xmlns="http://www.w3.org/2000/svg" aria-hidden="true"></svg>
+  </div>
+</div>
+
+
+<script>
+'use strict';
+
+// ════════════════════════════════════════════════════════
+// OYUN VERİLERİ
+// Yeni oyun: GAMES dizisine { title, desc, category,
+// emoji, url, accent, image? } objesi ekle, başka değişiklik gerekmez.
+// ════════════════════════════════════════════════════════
+const GAMES = [
+  {
+    title: 'Hafıza Kartı',
+    desc: 'İki oyunculu kart eşleştirme yarışması! Adını gir, sırayla kartları çevir ve en çok eşleştirmeyi yapan kazansın.',
+    category: 'Bulmaca', emoji: '🧠',
+    url: 'https://tkara0.github.io/gdg-hafiza-karti/',
+    accent: '#4285F4', image: ''
+  },
+  {
+    title: 'GDG Hibrit Çark',
+    desc: 'Şeffaf kutu temasıyla hazırlanmış interaktif çark çevirme deneyimi. Ekrana dokun ve görevini tamamla!',
+    category: 'İnteraktif', emoji: '🎡',
+    url: 'https://silasah1n.github.io/cark_cevirme/',
+    accent: '#F9AB00', image: ''
+  },
+  {
+    title: 'Fastest Coder',
+    desc: 'Zamana karşı yaz! Kelimeleri olabildiğince hızlı tamamla, rakiplerini geç ve skor tablosunun zirvesine çık.',
+    category: 'Hız', emoji: '⌨️',
+    url: 'https://silasah1n.github.io/hizli_kelime_oyunu/',
+    accent: '#34A853', image: ''
+  },
+  {
+    title: 'GDG Tabu',
+    desc: 'Yasaklı kelimeleri kullanmadan takımına sözcüğü anlat! Ipucu zekânı ve takım uyumunu test et.',
+    category: 'Parti', emoji: '🤐',
+    url: 'https://tkara0.github.io/GDG-Tabu/',
+    accent: '#673AB7', image: ''
+  },
+  {
+    title: 'Kehanet Postası',
+    desc: 'Kameranın karşısına geç, kendini eski bir gazetenin büyülü fotoğrafında gör ve hareketli GIF olarak indir!',
+    category: 'Eğlence', emoji: '📰',
+    url: 'https://tkara0.github.io/gdg-gazete/',
+    accent: '#FBBC04', image: ''
+  },
+  {
+    title: 'Google 2048',
+    desc: 'Klasik 2048\'i Google temasıyla keşfet! Karoları kaydır, birleştir ve 2048\'e ulaş.',
+    category: 'Bulmaca', emoji: '🔢',
+    url: 'https://ardasimsekcs.github.io/Google-2048/',
+    accent: '#34A853', image: ''
+  }
+];
+
+// ─── Yardımcı ────────────────────────────────────────────────
+function hex2rgba(hex, a) {
+  const r = parseInt(hex.slice(1,3),16),
+        g = parseInt(hex.slice(3,5),16),
+        b = parseInt(hex.slice(5,7),16);
+  return `rgba(${r},${g},${b},${a})`;
+}
+
+// ─── Oyun kartları ───────────────────────────────────────────
+let activeFilter = 'Tümü';
+function renderGames(filter) {
+  const grid = document.getElementById('games-grid');
+  const list = filter === 'Tümü' ? GAMES : GAMES.filter(g => g.category === filter);
+  if (!list.length) { grid.innerHTML = '<div class="no-results">Bu kategoride henüz oyun yok. 🎮</div>'; return; }
+  grid.innerHTML = list.map(g => `
+    <a class="game-card" href="${g.url}" target="_blank" rel="noopener noreferrer"
+       role="listitem" aria-label="${g.title} oyununu oyna"
+       style="--accent:${g.accent};--accent-light:${hex2rgba(g.accent,.09)};--accent-chip:${hex2rgba(g.accent,.13)}">
+      <div class="card-cover">
+        ${g.image ? `<img src="${g.image}" alt="${g.title} kapak" loading="lazy">` : `<span aria-hidden="true">${g.emoji}</span>`}
+      </div>
+      <div class="card-body">
+        <span class="card-cat">${g.category}</span>
+        <div class="card-title">${g.title}</div>
+        <div class="card-desc">${g.desc}</div>
+        <span class="card-cta" aria-hidden="true">Oyna →</span>
+      </div>
+    </a>`).join('');
+}
+
+function renderFilters() {
+  const cats = ['Tümü', ...new Set(GAMES.map(g => g.category))];
+  const wrap = document.getElementById('filter-chips');
+  wrap.innerHTML = cats.map(c =>
+    `<button class="chip${c===activeFilter?' active':''}" data-cat="${c}" aria-pressed="${c===activeFilter}">${c}</button>`
+  ).join('');
+  wrap.querySelectorAll('.chip').forEach(btn => {
+    btn.addEventListener('click', () => {
+      activeFilter = btn.dataset.cat;
+      wrap.querySelectorAll('.chip').forEach(b => {
+        b.classList.toggle('active', b===btn);
+        b.setAttribute('aria-pressed', String(b===btn));
+      });
+      renderGames(activeFilter);
+    });
+  });
+}
+
+document.getElementById('stat-games').textContent = GAMES.length;
+renderFilters();
+renderGames('Tümü');
+
+// ════════════════════════════════════════════════════════
+// DİNO — paylaşılan piksel haritası
+// X=gövde, o=göz, .=boş  |  viewBox 0 0 22 22
+// ════════════════════════════════════════════════════════
+const BODY = [
+  '..............XXXXXXXX',
+  '.............XXoXXXXXX',
+  '.............XXXXXXXXX',
+  '.............XXXXXXXXX',
+  '.............XXXXXXXXX',
+  '.............XXXXX....',
+  '.............XXXXXXXX.',
+  'X...........XXXX......',
+  'X..........XXXXX......',
+  'XX........XXXXXXX.X...',
+  'XXX......XXXXXXXXXX...',
+  'XXXX....XXXXXXXXXX....',
+  'XXXXXXXXXXXXXXXXXX....',
+  '.XXXXXXXXXXXXXXXXX....',
+  '..XXXXXXXXXXXXXXX.....',
+  '...XXXXXXXXXXXXXX.....',
+  '....XXXXXXXXXXXX......',
+  '.....XXXXXXXXXX.......',
+  '......XXXXXXXX........',
+];
+const LEGS_A = ['......XX...XX.........','......XX...XX.........','......XXX..XXX........'];
+const LEGS_B = ['......XX...XX.........','......XX..............','......XXX..XX.........'];
+
+const DINO_COL = '#5F6368';
+const EYE_COL  = '#FFFFFF';
+const SVG_NS   = 'http://www.w3.org/2000/svg';
+
+function buildFromMap(svgEl, rows) {
+  while (svgEl.firstChild) svgEl.removeChild(svgEl.firstChild);
+  rows.forEach((row, ry) => {
+    [...row].forEach((ch, cx) => {
+      if (ch === '.') return;
+      const r = document.createElementNS(SVG_NS, 'rect');
+      r.setAttribute('x', cx); r.setAttribute('y', ry);
+      r.setAttribute('width', 1); r.setAttribute('height', 1);
+      r.setAttribute('fill', ch === 'o' ? EYE_COL : DINO_COL);
+      svgEl.appendChild(r);
+    });
+  });
+}
+
+// ─────────────────────────────────────────────────────────────
+// DİNO 1 — KOŞAN MASKOT
+// ─────────────────────────────────────────────────────────────
+const wrapper = document.getElementById('dino-wrapper');
+const hitEl   = document.getElementById('dino-hit');
+const bubble  = document.getElementById('bubble');
+const svgEl   = document.getElementById('dino-svg');
+
+const SPEED      = 2;
+const JUMP_FORCE = 14;
+const GRAVITY    = 0.60;
+const LEG_EVERY  = 6;
+const noMotion   = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+let px = -60, dir = 1, py = 0, jumpV = 0, jumping = false,
+    legFrame = 0, legPhase = 0;
+
+function doJump() { if (jumping) return; jumping = true; jumpV = JUMP_FORCE; }
+
+// Konuşma balonu — Dino 1
+const INTRO_MSG = 'Selamlar!\nBen Dino 🦖\nGDG on Campus\nSelçuk Üni.\nmaskotuyum!';
+const MSGS = [
+  'rawr! 🦖',
+  'Merhaba! 👋',
+  'Oyunlara göz\nattın mı? 👀',
+  'Press start,\nhadi! 🎮',
+  'Beep boop 🤖',
+  'İnternet gitse de\nben koşmaya\ndevam ederim',
+  'GDG on Campus\nSelçuk burada! 💙',
+  'Bugün yeni bir\nşey öğrendin mi?',
+  'Tıkla, birlikte\nzıplayalım!',
+  'Topluluğa katılmayı\nunutma 🚀',
+  'Kodlamaya devam! 💻',
+  "Konya'dan\nselamlar! ☀️"
+];
+
+const SHOW_INTRO = 4000, SHOW_NORM = 2000, WAIT_MIN = 5000, WAIT_MAX = 9000;
+let bubShow = null, bubWait = null, lastTrig = 0;
+
+function rndWait() { return WAIT_MIN + Math.floor(Math.random() * (WAIT_MAX - WAIT_MIN)); }
+
+function scheduleAutoTalk() {
+  clearTimeout(bubWait);
+  bubWait = setTimeout(() => showBubble(false), rndWait());
+}
+
+function showBubble(forceIntro) {
+  clearTimeout(bubShow); clearTimeout(bubWait);
+  const useIntro = forceIntro || Math.random() < 0.18;
+  bubble.textContent = useIntro ? INTRO_MSG : MSGS[Math.floor(Math.random() * MSGS.length)];
+  bubble.classList.add('show');
+  bubShow = setTimeout(() => {
+    bubble.classList.remove('show');
+    scheduleAutoTalk();
+  }, useIntro ? SHOW_INTRO : SHOW_NORM);
+}
+
+function onD1Activate() {
+  const now = Date.now();
+  if (now - lastTrig < 300) return;
+  lastTrig = now;
+  if (!noMotion) doJump();
+  showBubble(false);
+}
+
+hitEl.addEventListener('pointerdown', onD1Activate);
+hitEl.addEventListener('click', onD1Activate);
+hitEl.addEventListener('keydown', e => {
+  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onD1Activate(); }
+});
+
+function buildDino(legs) { buildFromMap(svgEl, [...BODY, ...legs]); }
+buildDino(LEGS_A);
+setTimeout(() => showBubble(true), 1700);
+
+// ── Scroll: dino & engel boyut ölçeği ────────────────────────
+let dinoScale = 1;
+window.addEventListener('scroll', () => {
+  dinoScale = Math.max(0.65, 1 - window.scrollY / 900);
+  wrapper.style.transform = 'scale(' + dinoScale + ')';
+  if (obstacleEl) obstacleEl.style.transform = 'scale(' + dinoScale + ')';
+}, { passive: true });
+
+// ── Engel sistemi ─────────────────────────────────────────────
+const OBSTACLE_SPEED = 2;
+const JUMP_THRESHOLD = 90;
+const CACTUS_W       = 40;
+const CACTUS_H       = 60;
+const CACTUS_MAP = [
+  '..XX....',
+  '.XXX....',
+  'XXXX....',
+  '.XXX....',
+  '.XXX....',
+  '.XXXXXX.',
+  '.XXX..X.',
+  '.XXX..X.',
+  '..XX..X.',
+  '......X.',
+  '......X.',
+  '......XX',
+];
+
+let obstacleEl    = null;
+let obstacleX     = 0;
+let obstacleDir   = 0;
+let obstacleTimer = null;
+
+function clearObstacle() {
+  if (obstacleEl) { obstacleEl.remove(); obstacleEl = null; }
+}
+
+function scheduleObstacle() {
+  clearTimeout(obstacleTimer);
+  obstacleTimer = setTimeout(spawnObstacle, 3000 + Math.floor(Math.random() * 5000));
+}
+
+function spawnObstacle() {
+  if (obstacleEl) return;
+  const vw = window.innerWidth;
+  obstacleDir = -dir;
+  obstacleX   = dir === 1 ? vw : -CACTUS_W;
+
+  const wrap = document.createElement('div');
+  wrap.style.cssText = 'position:fixed;bottom:0;z-index:999;pointer-events:none;user-select:none;transform-origin:bottom left;';
+  wrap.style.left      = obstacleX + 'px';
+  wrap.style.transform = 'scale(' + dinoScale + ')';
+
+  const cSvg = document.createElementNS(SVG_NS, 'svg');
+  cSvg.setAttribute('viewBox', '0 0 8 12');
+  cSvg.setAttribute('shape-rendering', 'crispEdges');
+  cSvg.setAttribute('width', CACTUS_W);
+  cSvg.setAttribute('height', CACTUS_H);
+  cSvg.style.cssText = 'display:block;image-rendering:pixelated;';
+  buildFromMap(cSvg, CACTUS_MAP);
+  wrap.appendChild(cSvg);
+  document.body.appendChild(wrap);
+  obstacleEl = wrap;
+}
+
+if (noMotion) {
+  wrapper.style.left = '20px';
+  wrapper.style.bottom = '0px';
+} else {
+  scheduleObstacle();
+  (function tick() {
+    if (jumping || py > 0) {
+      py += jumpV; jumpV -= GRAVITY;
+      if (py <= 0) { py = 0; jumpV = 0; jumping = false; }
+    }
+
+    if (++legFrame >= LEG_EVERY) {
+      legFrame = 0; legPhase ^= 1;
+      buildDino(legPhase ? LEGS_B : LEGS_A);
+    }
+
+    px += dir * SPEED;
+    const sw = 110, vw = window.innerWidth;
+    const prevDir = dir;
+    if (dir === 1 && px + sw >= vw) { dir = -1; px = vw - sw; }
+    else if (dir === -1 && px <= 0)  { dir =  1; px = 0; }
+    if (dir !== prevDir) { clearObstacle(); clearTimeout(obstacleTimer); scheduleObstacle(); }
+
+    if (obstacleEl) {
+      obstacleX += obstacleDir * OBSTACLE_SPEED;
+      obstacleEl.style.left = obstacleX + 'px';
+      const dist = dir === 1
+        ? obstacleX - (px + sw)
+        : px - (obstacleX + CACTUS_W);
+      if (!jumping && dist >= 0 && dist < JUMP_THRESHOLD) doJump();
+      if ((obstacleDir === -1 && obstacleX + CACTUS_W < 0) ||
+          (obstacleDir ===  1 && obstacleX > vw)) {
+        clearObstacle();
+        scheduleObstacle();
+      }
+    }
+
+    wrapper.style.left   = px + 'px';
+    wrapper.style.bottom = py + 'px';
+    svgEl.style.transform = dir === -1 ? 'scaleX(-1)' : '';
+
+    requestAnimationFrame(tick);
+  })();
+}
+
+// ─────────────────────────────────────────────────────────────
+// DİNO 2 — SABİT TANITIM MASKOTU
+// Sadece BODY (bacaksız, statik portre). Otomatik konuşma yok —
+// sadece tıklama/Enter/Space ile konuşma balonu açılır ve 4.5s sonra kapanır.
+// ─────────────────────────────────────────────────────────────
+const d2hit    = document.getElementById('d2hit');
+const d2bubble = document.getElementById('d2bubble');
+const d2svg    = document.getElementById('d2svg');
+
+buildFromMap(d2svg, BODY);
+
+const D2_MSGS = [
+  'Merhaba! Ben GDG on\nCampus Selçuk Üni.\ntanıtım maskotuyum.',
+  "Google Developer\nGroups'un üniversite\nkolu olarak buradayız.",
+  'Etkinliklerimize ve\natölyelerimize\nherkes katılabilir!',
+  'Yazılım, donanım,\ntasarım — birlikte\nüretiyoruz.',
+  'Bizi sosyal medyadan\ntakip etmeyi\nunutma 💙'
+];
+
+let d2idx = 0, d2timer = null, d2trig = 0;
+
+function onD2Activate() {
+  const now = Date.now();
+  if (now - d2trig < 300) return;
+  d2trig = now;
+  d2bubble.textContent = D2_MSGS[d2idx % D2_MSGS.length];
+  d2idx++;
+  d2bubble.classList.add('show');
+  clearTimeout(d2timer);
+  d2timer = setTimeout(() => d2bubble.classList.remove('show'), 4500);
+}
+
+d2hit.addEventListener('pointerdown', onD2Activate);
+d2hit.addEventListener('click', onD2Activate);
+d2hit.addEventListener('keydown', e => {
+  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onD2Activate(); }
+});
+</script>
+</body>
+</html>
