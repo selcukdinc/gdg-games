@@ -1,0 +1,368 @@
+/* GEÇİCİ — Talha'nın <style> içeriğinin birebir kopyası + modal/panel minimum kuralları (T-14).
+   Neon T-16'da bu dosyayı kendi tasarımıyla değiştirecek. Yeni görsel üretilmedi. */
+
+/* ── Yerel yazı tipleri (Google Fonts'a runtime isteği yok) ── */
+@font-face { font-family: 'Press Start 2P'; font-style: normal; font-weight: 400; font-display: swap;
+  src: url('../fonts/press-start-2p-latin-ext-400.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'Press Start 2P'; font-style: normal; font-weight: 400; font-display: swap;
+  src: url('../fonts/press-start-2p-latin-400.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Roboto'; font-style: normal; font-weight: 400; font-display: swap;
+  src: url('../fonts/roboto-latin-ext-400.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'Roboto'; font-style: normal; font-weight: 400; font-display: swap;
+  src: url('../fonts/roboto-latin-400.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Roboto'; font-style: normal; font-weight: 500; font-display: swap;
+  src: url('../fonts/roboto-latin-ext-500.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'Roboto'; font-style: normal; font-weight: 500; font-display: swap;
+  src: url('../fonts/roboto-latin-500.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Roboto'; font-style: normal; font-weight: 700; font-display: swap;
+  src: url('../fonts/roboto-latin-ext-700.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'Roboto'; font-style: normal; font-weight: 700; font-display: swap;
+  src: url('../fonts/roboto-latin-700.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+
+/* ── Talha'nın stilleri (birebir) ── */
+:root {
+  --blue:   #4285F4;
+  --red:    #EA4335;
+  --yellow: #F9AB00;
+  --green:  #34A853;
+  --gray:   #5F6368;
+  --white:  #FFFFFF;
+  --surface:#F8F9FA;
+  --text:   #202124;
+  --muted:  #5F6368;
+  --radius: 12px;
+  --sh:  0 2px 8px rgba(0,0,0,.12), 0 1px 3px rgba(0,0,0,.08);
+  --shh: 0 8px 28px rgba(0,0,0,.18), 0 4px 10px rgba(0,0,0,.1);
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; }
+body {
+  font-family: 'Roboto', sans-serif;
+  background: var(--white);
+  color: var(--text);
+  line-height: 1.6;
+  padding-bottom: 0;
+}
+
+/* ── HEADER ── */
+header {
+  position: sticky; top: 0; z-index: 200;
+  background: rgba(255,255,255,.96);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid #E8EAED;
+  box-shadow: 0 1px 4px rgba(0,0,0,.07);
+}
+.header-inner {
+  max-width: 1200px; margin: 0 auto; padding: 0 24px;
+  height: 64px; display: flex; align-items: center;
+  justify-content: space-between; gap: 16px;
+}
+.logo { display: flex; align-items: center; gap: 10px; text-decoration: none; flex-shrink: 0; }
+.logo-bracket { font-family: 'Press Start 2P', monospace; font-size: 17px; letter-spacing: -2px; line-height: 1; }
+.lb { color: var(--blue); }
+.lr { color: var(--red); }
+.ly { color: var(--yellow); }
+.lg { color: var(--green); }
+.logo-text { display: flex; flex-direction: column; line-height: 1.25; }
+.logo-text .lt1 { font-weight: 700; font-size: 14px; color: var(--text); }
+.logo-text .lt2 { font-size: 11px; color: var(--muted); }
+nav { display: flex; gap: 4px; }
+nav a {
+  text-decoration: none; color: var(--muted); font-size: 14px; font-weight: 500;
+  padding: 8px 14px; border-radius: 20px; transition: background .2s, color .2s;
+}
+nav a:hover { background: var(--surface); color: var(--blue); }
+nav a:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 20px; }
+
+/* ── HERO ── */
+#hero {
+  position: relative; min-height: 82vh;
+  display: flex; align-items: center; justify-content: center;
+  text-align: center; padding: 80px 24px;
+}
+#page-bg { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
+.hc { position: absolute; border-radius: 50%; opacity: .10; animation: drift 20s ease-in-out infinite alternate; }
+.hc:nth-child(1){ width:440px;height:440px;background:var(--blue);top:-100px;right:-80px;animation-delay:0s; }
+.hc:nth-child(2){ width:320px;height:320px;background:var(--red);bottom:-60px;left:-60px;animation-delay:-5s; }
+.hc:nth-child(3){ width:210px;height:210px;background:var(--yellow);top:55%;left:62%;animation-delay:-10s; }
+.hc:nth-child(4){ width:160px;height:160px;background:var(--green);top:18%;left:8%;animation-delay:-15s; }
+@keyframes drift { to { transform: translate(20px,15px) scale(1.05); } }
+
+.hero-content { position: relative; z-index: 1; max-width: 720px; }
+.press-start-line {
+  font-family: 'Press Start 2P', monospace; font-size: 11px;
+  color: var(--gray); margin-bottom: 28px; display: block; letter-spacing: 1px;
+}
+.blink { animation: blink 1s step-end infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+h1 { font-size: clamp(32px, 6vw, 62px); font-weight: 700; line-height: 1.1; margin-bottom: 22px; }
+.c-b { color: var(--blue); }
+.c-r { color: var(--red); }
+.c-y { color: var(--yellow); }
+.c-g { color: var(--green); }
+.hero-desc { font-size: 18px; color: var(--muted); margin-bottom: 36px; max-width: 520px; margin-left: auto; margin-right: auto; }
+.btn-primary {
+  display: inline-block; background: var(--blue); color: var(--white);
+  text-decoration: none; padding: 14px 30px; border-radius: 26px;
+  font-size: 16px; font-weight: 600; letter-spacing: .3px;
+  box-shadow: 0 2px 10px rgba(66,133,244,.4);
+  transition: transform .2s, box-shadow .2s;
+}
+.btn-primary:hover { transform: translateY(-3px); box-shadow: 0 6px 20px rgba(66,133,244,.5); }
+.btn-primary:focus-visible { outline: 3px solid var(--yellow); outline-offset: 3px; }
+
+/* ── GAMES ── */
+#oyunlar { padding: 80px 24px; }
+.section-inner { max-width: 1200px; margin: 0 auto; }
+.section-title { font-size: clamp(24px, 4vw, 36px); font-weight: 700; margin-bottom: 6px; }
+.section-sub { color: var(--muted); font-size: 16px; margin-bottom: 28px; }
+
+.filter-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 32px; }
+.chip {
+  border: 2px solid #DADCE0; background: var(--white); color: var(--muted);
+  border-radius: 20px; padding: 6px 18px; font-size: 14px; font-weight: 500;
+  cursor: pointer; transition: all .2s; font-family: inherit;
+}
+.chip:hover { border-color: var(--blue); color: var(--blue); }
+.chip.active { background: var(--blue); border-color: var(--blue); color: var(--white); }
+.chip:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+
+.games-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 24px; }
+.game-card {
+  background: var(--white); border-radius: var(--radius);
+  box-shadow: var(--sh); overflow: hidden; cursor: pointer;
+  transition: transform .25s ease, box-shadow .25s ease;
+  display: flex; flex-direction: column;
+  border-top: 5px solid var(--accent, var(--blue));
+  text-decoration: none; color: inherit;
+}
+.game-card:hover { transform: translateY(-7px); box-shadow: var(--shh); }
+.game-card:focus-visible { outline: 3px solid var(--accent, var(--blue)); outline-offset: 2px; }
+.card-cover {
+  height: 158px; display: flex; align-items: center; justify-content: center;
+  font-size: 68px; overflow: hidden;
+  background: var(--accent-light, #f0f4ff);
+}
+.card-cover img { width: 100%; height: 100%; object-fit: cover; }
+.card-body { padding: 20px; flex: 1; display: flex; flex-direction: column; }
+.card-cat {
+  display: inline-block; font-size: 11px; font-weight: 700;
+  text-transform: uppercase; letter-spacing: .6px;
+  color: var(--accent, var(--blue));
+  background: var(--accent-chip, rgba(66,133,244,.12));
+  padding: 3px 9px; border-radius: 4px; margin-bottom: 10px;
+}
+.card-title { font-size: 18px; font-weight: 700; margin-bottom: 8px; }
+.card-desc { font-size: 14px; color: var(--muted); flex: 1; margin-bottom: 18px; }
+.card-cta {
+  font-size: 14px; font-weight: 700; color: var(--accent, var(--blue));
+  display: inline-flex; align-items: center; gap: 4px; transition: gap .2s;
+}
+.game-card:hover .card-cta { gap: 9px; }
+.no-results { grid-column: 1/-1; text-align: center; padding: 60px; color: var(--muted); font-size: 16px; }
+
+/* ── ABOUT ── */
+#hakkimizda { padding: 80px 24px; }
+.about-grid { max-width: 1200px; margin: 0 auto; display: grid; grid-template-columns: 1fr 1fr; gap: 64px; align-items: center; }
+.about-text h2 { font-size: clamp(24px, 4vw, 36px); font-weight: 700; margin-bottom: 18px; line-height: 1.2; }
+.about-text p { color: var(--muted); font-size: 16px; margin-bottom: 12px; }
+.stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.stat-card { background: var(--surface); border-radius: var(--radius); padding: 28px; text-align: center; }
+.stat-num { font-size: 42px; font-weight: 700; line-height: 1; margin-bottom: 8px; }
+.stat-lbl { font-size: 14px; color: var(--muted); font-weight: 500; }
+
+/* ── FOOTER — koyu, outline pill butonları ── */
+footer {
+  background: #202124;
+  color: rgba(255,255,255,.45);
+  padding: 52px 24px 148px;
+  text-align: center;
+}
+.footer-inner { max-width: 1200px; margin: 0 auto; }
+.footer-socials { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-bottom: 22px; }
+.footer-socials a {
+  color: rgba(255,255,255,.7);
+  text-decoration: none;
+  font-size: 13px; font-weight: 500;
+  padding: 8px 22px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255,255,255,.22);
+  transition: color .2s, border-color .2s, background .2s;
+  letter-spacing: .2px;
+}
+.footer-socials a:hover { color: #fff; border-color: rgba(255,255,255,.55); background: rgba(255,255,255,.09); }
+.footer-socials a:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+.footer-copy { font-size: 12px; }
+.footer-copy .heart { color: var(--blue); }
+
+/* ── DİNO 1 — KOŞAN MASKOT ── */
+#dino-wrapper { position: fixed; bottom: 0; z-index: 1000; pointer-events: none; user-select: none; transition: transform 0.2s ease; transform-origin: bottom left; }
+#dino-hit {
+  pointer-events: auto; cursor: pointer;
+  position: relative; display: inline-block; line-height: 0;
+}
+#dino-hit::before { content: ''; position: absolute; inset: -16px -16px 0; cursor: pointer; }
+#dino-hit:focus, #dino-hit:focus-visible { outline: none; }
+
+#bubble {
+  position: absolute;
+  bottom: calc(100% + 12px); left: 50%;
+  transform: translateX(-50%);
+  background: var(--white); border: 2px solid #BDBDBD;
+  border-radius: 10px; padding: 10px 14px;
+  font-family: 'Press Start 2P', monospace; font-size: 0.9rem;
+  color: var(--text); white-space: pre-wrap; overflow-wrap: break-word;
+  text-align: center; pointer-events: none;
+  opacity: 0; transition: opacity .2s;
+  box-shadow: var(--sh); line-height: 1.7;
+  max-width: 260px; min-width: 100px;
+}
+#bubble::after {
+  content: ''; position: absolute; top: 100%; left: 50%;
+  transform: translateX(-50%);
+  border: 8px solid transparent; border-top-color: #BDBDBD;
+}
+#bubble.show { opacity: 1; }
+#dino-svg {
+  display: block; width: 110px; height: 110px;
+  image-rendering: pixelated;
+  /* hafif beyaz kontur — koyu footer üzerinde siluet kaybolmasın */
+  filter: drop-shadow(0 0 2px rgba(255,255,255,.28));
+}
+
+/* ── DİNO 2 — SABİT TANITIM MASKOTU ── */
+#d2wrap {
+  position: absolute; top: 24px; right: 32px;
+  z-index: 2; pointer-events: none;
+}
+#d2hit {
+  pointer-events: auto; cursor: pointer;
+  position: relative; display: inline-block;
+}
+#d2hit::before { content: ''; position: absolute; inset: -14px; cursor: pointer; }
+#d2hit:focus, #d2hit:focus-visible { outline: none; }
+#d2frame {
+  width: 100px; height: 100px;
+  border-radius: 50%;
+  background: var(--white);
+  border: 1.5px solid #E8EAED;
+  box-shadow: 0 2px 12px rgba(0,0,0,.10), 0 1px 4px rgba(0,0,0,.06);
+  display: flex; align-items: center; justify-content: center;
+  overflow: hidden;
+}
+#d2svg {
+  width: 66px; height: 66px;
+  display: block;
+  transform: scaleX(-1);
+  image-rendering: pixelated;
+}
+
+/* Dino 2 konuşma balonu — sağ üst konumda, balonun sola açılması için */
+#d2bubble {
+  position: absolute;
+  top: 0; right: calc(100% + 12px);
+  background: var(--white); border: 2px solid #BDBDBD;
+  border-radius: 10px; padding: 10px 13px;
+  font-family: 'Press Start 2P', monospace; font-size: 0.78rem;
+  color: var(--text); white-space: pre-wrap; overflow-wrap: break-word;
+  text-align: center; pointer-events: none;
+  opacity: 0; transition: opacity .2s;
+  box-shadow: var(--sh); line-height: 1.7;
+  max-width: 220px; min-width: 90px;
+  z-index: 3;
+}
+/* Ok: balonun sağ kenarından dinoya doğru işaret eder */
+#d2bubble::after {
+  content: ''; position: absolute; top: 16px; left: 100%;
+  border: 8px solid transparent; border-left-color: #BDBDBD;
+}
+#d2bubble.show { opacity: 1; }
+
+/* ── RESPONSIVE ── */
+@media (max-width: 768px) {
+  nav { display: none; }
+  .about-grid { grid-template-columns: 1fr; gap: 40px; }
+}
+/* Dino 2'yi çok küçük ekranlarda gizle */
+@media (max-width: 540px) {
+  #d2wrap { display: none; }
+}
+@media (max-width: 480px) {
+  .press-start-line { font-size: 8px; }
+  .stats-grid { grid-template-columns: 1fr 1fr; }
+  #bubble { font-size: 0.72rem; max-width: 200px; padding: 8px 11px; }
+}
+
+/* ── REDUCED MOTION ── */
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .blink, .hc { animation: none; }
+  .btn-primary:hover, .game-card:hover { transform: none; }
+}
+
+/* ── T-14: modal / "Sitene ekle" paneli (minimum) ── */
+.game-card { font: inherit; text-align: left; }
+.card-meta { font-size: 12px; color: var(--muted); margin-bottom: 14px; }
+dialog.modal {
+  border: 0; border-radius: var(--radius); padding: 0; color: var(--text); background: var(--white);
+  width: min(680px, calc(100vw - 24px)); max-height: calc(100vh - 24px); box-shadow: var(--shh);
+  border-top: 5px solid var(--accent, var(--blue)); overflow: auto;
+}
+dialog.modal::backdrop { background: rgba(32,33,36,.6); }
+.modal-inner { padding: 24px; }
+.modal-close {
+  float: right; border: 0; background: var(--surface); color: var(--text); width: 36px; height: 36px;
+  border-radius: 50%; font-size: 20px; line-height: 1; cursor: pointer; margin: -4px -4px 8px 12px;
+}
+.modal-close:hover { background: #E8EAED; }
+.modal h2 { font-size: 24px; line-height: 1.2; margin-bottom: 4px; }
+.modal h3 { font-size: 15px; margin: 18px 0 6px; }
+.modal p, .modal li { font-size: 15px; color: var(--muted); }
+.modal ul { padding-left: 20px; }
+.modal .card-cat { margin-bottom: 8px; }
+.modal-facts { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.modal-facts span { background: var(--surface); border-radius: 20px; padding: 4px 12px; font-size: 13px; color: var(--text); }
+.modal-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+.btn-secondary {
+  display: inline-block; background: var(--white); color: var(--blue); border: 2px solid var(--blue);
+  text-decoration: none; padding: 12px 24px; border-radius: 26px; font: inherit; font-size: 16px;
+  font-weight: 600; cursor: pointer;
+}
+.btn-secondary:hover { background: var(--surface); }
+.btn-secondary:focus-visible, .modal-close:focus-visible, .copy-btn:focus-visible,
+.modal a:focus-visible { outline: 3px solid var(--yellow); outline-offset: 3px; }
+button.btn-primary { border: 0; font-family: inherit; cursor: pointer; }
+.embed-block { margin-top: 8px; }
+.embed-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 14px 0 6px; }
+.embed-head h3 { margin: 0; }
+.copy-btn {
+  border: 2px solid #DADCE0; background: var(--white); color: var(--text); border-radius: 20px;
+  padding: 4px 14px; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; flex-shrink: 0;
+}
+.copy-btn:hover { border-color: var(--blue); color: var(--blue); }
+.code-box {
+  background: #202124; color: #E8EAED; border-radius: 8px; padding: 12px 14px; font-size: 13px; line-height: 1.5;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere;
+  user-select: all;
+}
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.footer-note { margin-top: 6px; }
+.chip, .btn-primary, .btn-secondary { min-height: 40px; }
+.footer-copy { color: rgba(255,255,255,.6); }
+body.modal-open { overflow: hidden; }
+@media (max-width: 480px) {
+  .modal-inner { padding: 18px; }
+  .modal-actions > * { flex: 1 1 100%; text-align: center; }
+  #hero { padding: 56px 16px; }
+  #oyunlar, #hakkimizda { padding: 56px 16px; }
+  .header-inner { padding: 0 16px; }
+}
