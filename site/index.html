@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GDG on Campus Selçuk University — Oyunlar</title>
+  <meta name="description" content="GDG on Campus Selçuk University topluluk projesi için yapılmış oyun vitrini. Oyunları tarayıcıda oyna, kendi sitene ekle.">
+  <link rel="icon" type="image/png" href="assets/img/gdg-logo.png">
+  <link rel="stylesheet" href="assets/css/site.css">
+</head>
+<body>
+
+<div id="page-bg" aria-hidden="true">
+  <div class="hc"></div><div class="hc"></div>
+  <div class="hc"></div><div class="hc"></div>
+</div>
+
+<!-- ════ HEADER ════ -->
+<header>
+  <div class="header-inner">
+    <a href="#" class="logo" aria-label="GDG on Campus Selçuk University - Ana Sayfa">
+      <img src="assets/img/gdg-logo.png" alt="" style="height:38px;width:auto;display:block;" aria-hidden="true">
+      <div class="logo-text">
+        <span class="lt1">GDG on Campus</span>
+        <span class="lt2">Selçuk University</span>
+      </div>
+    </a>
+    <nav aria-label="Ana navigasyon" id="main-nav">
+      <a href="#oyunlar">Oyunlar</a>
+      <a href="#hakkimizda">Hakkımızda</a>
+      <a href="#iletisim">İletişim</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<!-- ════ HERO ════ -->
+<section id="hero" aria-label="Tanıtım">
+  <div class="hero-content">
+    <span class="press-start-line"><span data-i18n="hero.eyebrow">PRESS START</span> <span class="blink">▮</span></span>
+    <h1 id="hero-title">
+      <span class="c-b">G</span><span class="c-r">D</span><span class="c-y">G</span>
+      &nbsp;<span class="c-g">Oyun</span>&nbsp;Vitrini
+    </h1>
+    <p class="hero-desc" data-i18n="hero.description">
+      Selçuk University GDG topluluğunun geliştirdiği oyunları keşfet, oyna ve ilham al.
+    </p>
+    <a href="#oyunlar" class="btn-primary" data-i18n="hero.cta">🎮 Oyunları Keşfet</a>
+  </div>
+</section>
+
+<!-- ════ OYUNLAR ════ -->
+<section id="oyunlar" aria-labelledby="oyunlar-title">
+  <div class="section-inner">
+    <h2 class="section-title" id="oyunlar-title" data-i18n="games.heading">Oyunlarımız</h2>
+    <p class="section-sub" data-i18n="games.subheading">Topluluğumuzun geliştirdiği tüm oyunlar</p>
+    <div class="filter-chips" id="filter-chips" role="group" aria-label="Kategori filtresi"></div>
+    <div class="games-grid" id="games-grid" role="list">
+      <div class="no-results">Oyunlar yükleniyor…</div>
+    </div>
+    <noscript><p class="section-sub">Oyun listesi için JavaScript gerekir.</p></noscript>
+  </div>
+</section>
+
+<!-- ════ HAKKIMIZDA ════ -->
+<section id="hakkimizda" aria-labelledby="about-title">
+  <div class="about-grid">
+    <div class="about-text">
+      <h2 id="about-title"><span data-i18n="about.heading">GDG on Campus</span><br><span class="c-b" data-i18n="about.heading_accent">Selçuk University</span></h2>
+      <div id="about-paras">
+        <p>Selçuk'un oyun atölyesiyiz. GDG on Campus Selçuk University topluluğu için tarayıcıda, kurulum gerektirmeden açılan oyunlar yapıyoruz.</p>
+        <p>Bu vitrinde topluluğumuzun oyunlarını bulabilir, oynayabilir ve kendi sitenize ekleyebilirsiniz.</p>
+      </div>
+    </div>
+    <div class="stats-grid">
+      <div class="stat-card"><div class="stat-num c-b" id="stat-games">0</div><div class="stat-lbl" data-i18n="stats.games">Oyun</div></div>
+      <div class="stat-card"><div class="stat-num c-r" id="stat-members">50+</div><div class="stat-lbl" data-i18n="stats.members">Üye</div></div>
+      <div class="stat-card"><div class="stat-num c-y" id="stat-events">12+</div><div class="stat-lbl" data-i18n="stats.events">Etkinlik</div></div>
+      <div class="stat-card"><div class="stat-num c-g" id="stat-years">3+</div><div class="stat-lbl" data-i18n="stats.years">Yıl</div></div>
+    </div>
+  </div>
+</section>
+</main>
+
+<!-- ════ FOOTER ════ -->
+<footer id="iletisim" aria-label="İletişim ve sosyal medya">
+  <div class="footer-inner">
+    <nav class="footer-socials" aria-label="Sosyal medya">
+      <a href="https://www.instagram.com/gdgoncampusselcuk?utm_source=ig_web_button_share_sheet&amp;igsh=ZDNlZDc0MzIxNw==" target="_blank" rel="noopener">Instagram</a>
+      <a href="https://www.linkedin.com/company/gdgoncampusselcuk/posts/?feedView=all" target="_blank" rel="noopener">LinkedIn</a>
+      <a href="https://chat.whatsapp.com/DO48TEx0GTXLlqchv6ptdX" target="_blank" rel="noopener">WhatsApp</a>
+      <a href="https://x.com/gdgoncampusslck" target="_blank" rel="noopener">X / Twitter</a>
+    </nav>
+    <p class="footer-copy" data-i18n="footer.description">© 2026 GDG on Campus Selçuk University. Sevgiyle yapıldı. 💙</p>
+    <p class="footer-copy footer-note" data-i18n="footer.disclaimer">GDG on Campus Selçuk University topluluk projesi için yapıldı; resmi GDG sitesi değildir.</p>
+  </div>
+</footer>
+
+<!-- ════ OYUN DETAY MODALI ════ -->
+<dialog class="modal" id="game-modal" aria-labelledby="modal-title">
+  <div class="modal-inner" id="modal-body"></div>
+</dialog>
+
+<!-- ════ "BU OYUNU SİTENE EKLE" PANELİ ════ -->
+<dialog class="modal" id="embed-panel" aria-labelledby="embed-title">
+  <div class="modal-inner" id="embed-body"></div>
+</dialog>
+
+<script src="assets/js/app.js"></script>
+</body>
+</html>
