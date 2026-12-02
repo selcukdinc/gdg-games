@@ -81,6 +81,7 @@ func _ready() -> void:
 	add_child(fx)
 	fx.setup(self, state, camera)
 	Audio.bind_state(state)
+	PerfProbe.attach(state)
 	overlay = MatchOverlay.new()
 	overlay.name = "Overlay"
 	add_child(overlay)

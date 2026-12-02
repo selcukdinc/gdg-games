@@ -21,18 +21,24 @@ const POWERUP_COLORS := {
 func model(key: String) -> Node3D:
 	var path := MODEL_DIR + key + ".glb"
 	if ResourceLoader.exists(path):
+		var t0 := Time.get_ticks_usec()
 		var res := load(path)
 		if res is PackedScene:
-			return res.instantiate() as Node3D
+			var inst := res.instantiate() as Node3D
+			PerfProbe.span("model:" + key, t0)
+			return inst
 	return _greybox_model(key)
 
 
 func vfx(key: String) -> Node3D:
 	var path := VFX_DIR + key + ".tscn"
 	if ResourceLoader.exists(path):
+		var t0 := Time.get_ticks_usec()
 		var res := load(path)
 		if res is PackedScene:
-			return res.instantiate() as Node3D
+			var inst := res.instantiate() as Node3D
+			PerfProbe.span("vfx:" + key, t0)
+			return inst
 	# Sessiz yer tutucu: play()/stop() arayüzünü sağlar, hiçbir şey göstermez.
 	var n := _VfxStub.new()
 	n.name = key

@@ -32,7 +32,11 @@ import urllib.parse
 # Sayfaya erken enjekte edilir: rAF kare zamanları + saniyelik heap örneği.
 SAMPLER_JS = """
 (() => {
-  const P = window.__perf = { frames: [], heap: [], on: false };
+  const P = window.__perf = { frames: [], heap: [], heapT: [], longtasks: [], on: false };
+  try {
+    new PerformanceObserver(list => { for (const e of list.getEntries()) if (P.on) P.longtasks.push([e.startTime, e.duration]); })
+      .observe({ entryTypes: ['longtask'] });
+  } catch (e) {}
   let last = 0;
   function tick(t) {
     if (P.on) P.frames.push(t);
@@ -40,8 +44,8 @@ SAMPLER_JS = """
   }
   requestAnimationFrame(tick);
   setInterval(() => {
-    if (P.on && performance.memory) P.heap.push(performance.memory.usedJSHeapSize);
-  }, 1000);
+    if (P.on && performance.memory) { P.heap.push(performance.memory.usedJSHeapSize); P.heapT.push(performance.now()); }
+  }, 250);
 })();
 """
 
@@ -92,6 +96,26 @@ def summarize_frames(frames):
     }
 
 
+def correlate(data, long_ms, pad_ms=60.0):
+    """Her uzun kareyi (>= long_ms) çakışan oyun olaylarına, longtask'a ve JS heap düşüşüne (GC) eşler."""
+    frames, events = data["frames"], data["events"]
+    out = []
+    heap_pairs = list(zip(data["heapT"], data["heap"]))
+    for k in range(1, len(frames)):
+        dt = frames[k] - frames[k - 1]
+        if dt < long_ms:
+            continue
+        lo, hi = frames[k - 1] - pad_ms, frames[k] + pad_ms
+        evs = [e for e in events if lo <= e["t"] <= hi]
+        lts = [[round(s - frames[0]), round(d)] for s, d in data["longtasks"] if s + d >= frames[k - 1] and s <= frames[k]]
+        gc = any(h0 - h1 > 4 * 1024 * 1024 for (t0, h0), (t1, h1) in zip(heap_pairs, heap_pairs[1:])
+                 if t1 >= frames[k - 1] and t0 <= frames[k])
+        out.append({"t_s": round((frames[k - 1] - frames[0]) / 1000.0, 2), "ms": round(dt),
+                    "events": [(e["e"] + (f" [{e['d']:.0f} ms]" if "d" in e else "")) for e in evs][:12],
+                    "longtask_ms": lts, "heap_drop_gt4MiB": gc})
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description="Web performans ölçümü (Playwright, Chromium).")
     ap.add_argument("--root", default="http://localhost:8000/", help="vitrin kök URL'si")
@@ -103,6 +127,10 @@ def main():
                     help="slot 1'i Klavye 1 bırak (1 insan + 3 bot); varsayılan 4 bot")
     ap.add_argument("--level", choices=["easy", "medium", "hard"], default="medium",
                     help="bot zorluğu (Kolay botlar çok bomba koyar: zincir patlama stresi için)")
+    ap.add_argument("--probe", action="store_true",
+                    help="URL'ye ?perf=1 ekler: oyundaki PerfProbe olayları (window.__perfEvents) toplanır ve uzun karelerle eşleştirilir")
+    ap.add_argument("--warm", default="", help="deney: oyun içi ön ısıtma (?warm=audio) ile ilk-kullanım takılmasını A/B ölç (--probe ile)")
+    ap.add_argument("--long-ms", type=float, default=100.0, help="uzun kare eşiği (ms)")
     ap.add_argument("--width", type=int, default=1280)
     ap.add_argument("--height", type=int, default=720)
     ap.add_argument("--start-text", default="Oynamak için tıkla")
@@ -119,6 +147,8 @@ def main():
         return 2
 
     url = join(join(args.root, "games/"), args.game + "/")
+    if args.probe:
+        url += "?perf=1" + (f"&warm={args.warm}" if args.warm else "")
     if args.screenshots:
         os.makedirs(args.screenshots, exist_ok=True)
 
@@ -198,7 +228,8 @@ def main():
         page.wait_for_timeout((args.seconds - half) * 1000)
         shot(page, "7_match_end")
         page.evaluate("window.__perf.on = false")
-        data = page.evaluate("({frames: window.__perf.frames, heap: window.__perf.heap})")
+        data = page.evaluate("({frames: window.__perf.frames, heap: window.__perf.heap, heapT: window.__perf.heapT,"
+                             " longtasks: window.__perf.longtasks, events: window.__perfEvents || []})")
         mem = page.evaluate(
             "(() => { try { const m = window.Module && window.Module.HEAPU8; return m ? m.length : 0 } catch (e) { return 0 } })()")
         browser.close()
@@ -213,6 +244,8 @@ def main():
     result["wasm_memory_mib"] = round(mem / (1024 * 1024), 1) if mem else None
     noisy = [(t, x) for t, x in console_lines if not any(s in x for s in IGNORED_CONSOLE)]
     result["console"] = [f"{t}: {x[:200]}" for t, x in noisy]
+    result["events_total"] = len(data["events"])
+    result["long_frames"] = correlate(data, args.long_ms)
 
     print(f"URL: {url}  ({'gerçek GPU' if args.headed else 'SwiftShader (yazılım GL)'}, {args.width}x{args.height})")
     print(f"Açılış (indirme hariç): {result['boot_ms']} ms")
@@ -227,6 +260,13 @@ def main():
     print(f"Konsol hata/uyarı: {len(noisy)}")
     for line in result["console"][:20]:
         print("  " + line)
+
+    if args.probe:
+        print(f"Probe olayı: {result['events_total']}; uzun kare (>= {args.long_ms:.0f} ms): {len(result['long_frames'])}")
+        for lf in result["long_frames"]:
+            print(f"  t={lf['t_s']:>6} sn  {lf['ms']:>5} ms  longtask={lf['longtask_ms']}  gc={lf['heap_drop_gt4MiB']}")
+            for e in lf["events"]:
+                print(f"        · {e}")
 
     if args.json:
         os.makedirs(os.path.dirname(os.path.abspath(args.json)), exist_ok=True)
