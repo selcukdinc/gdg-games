@@ -68,11 +68,13 @@ func _stream(key: String, loop := false) -> AudioStream:
 		return _cache[id]
 	var path := DIR + key + ".ogg"
 	var s: AudioStream = null
+	var t0 := Time.get_ticks_usec()
 	if ResourceLoader.exists(path):
 		s = load(path) as AudioStream
 		if s is AudioStreamOggVorbis:
 			s = s.duplicate()
 			s.loop = loop
+	PerfProbe.span("audio_load:" + id, t0)
 	_cache[id] = s
 	return s
 
@@ -85,6 +87,7 @@ func sfx(key: String, volume_offset_db := 0.0) -> void:
 	var s := _stream(key)
 	if s == null:
 		return
+	PerfProbe.mark("sfx:" + key)
 	var p := _voices[_next_voice]
 	_next_voice = (_next_voice + 1) % SFX_VOICES
 	p.stream = s

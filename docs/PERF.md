@@ -46,12 +46,58 @@ Akış: açılış → "Oynamak için tıkla" → menü → Botlara karşı → 
 1. **Patlama takılmaları (en önemli):** `assets/vfx/vfx_explosion.gd`, `vfx_crate_break.gd`, `vfx_fuse.gd` her patlamada koddan yeni `StandardMaterial3D`/`ShaderMaterial`, mesh, `CPUParticles3D` ve `OmniLight3D` oluşturuyor. Compatibility (WebGL2) renderer'da yeni materyal/ışık sayısı değişimi shader derlemesini tetikleyip yüzlerce ms'lik takılma üretebilir. **Doğrulanmış değil (profil çıkarmadım).** Öneri: materyalleri/mesh'leri bir kez oluşturup paylaş (statik önbellek), oyun açılışında "ısındırma" (tüm VFX tiplerini görünmez bir kez çiz), `OmniLight3D`'yi havuzla (hep aynı sayıda ışık sahnede dursun, yalnızca enerjisi değişsin). Hızlı doğrulama: "Az efekt" açıkken (ışık kapalı) aynı Kolay-bot senaryosunu tekrar ölç.
 2. Sudden death ve yoğun anlarda 1,9 sn'lik tek takılma (Orta, 100 sn): aynı sınıf neden olabilir.
 
-## 3. Tekrarlama
+## 3. Takılma analizi (T-32b)
+Taban: main + #52 (T-21d statik önbellek, OmniLight kaldırıldı, `prewarm()` bağlı). `perf_web.py --headed --probe --level easy`, M1.
+Yöntem: oyunda `scripts/core/perf_probe.gd` (yalnızca web + URL'de `?perf=1`; aksi halde hiçbir şey yapmaz; autoload değil, `ArenaView._ready` içinde tek satır `PerfProbe.attach(state)`). `window.__perfEvents`'e GameState sinyallerini, `Audio.sfx/_stream`, `Assets.model/vfx` çağrılarını (süreleriyle) ve >80 ms karelerde önceki karenin `TIME_PROCESS / TIME_PHYSICS_PROCESS / render-CPU` değerlerini yazar. `perf_web.py` her uzun kareyi (≥100 ms) çakışan olaylara, `longtask`'a ve JS heap düşüşüne (GC) eşler. Ham: `build/perf/probe*.json`.
+
+### Bulgu: ilk-kullanım takılmaları, maç başına tekrarlanabilir
+5 koşunun hepsinde (60 sn, 4 Kolay bot) ilk 12 saniyede aynı kalıp:
+| Olay (ilk kez) | Takılma | Koşulardaki görülme |
+|---|---:|---|
+| İlk `bomb_placed` (bmb_commit + vfx_fuse + sfx) | 450–520 ms | 3/5 (diğerlerinde ilk bomba ölçüm penceresi öncesinde) |
+| İlk `explosion_started` + `crate_destroyed` | 650–900 ms | 5/5 |
+| Hemen ardından (~0,8 sn sonra, kesintisiz) ikinci takılma | 430–830 ms | 5/5; bu karede Godot'nun kendi `process` süresi 775–870 ms |
+| İlk `powerup_spawned` (pwr_*.glb + vfx_powerup_spawn) | 150–180 ms | 3/5 |
+| İlk eleme / tur sonu (vfx_eliminate, vfx_confetti) | 130–220 ms | 2/5 |
+Toplam: maçın ilk saniyelerinde ≈ 2–3 sn'lik donma; sonra temiz. Ortalama 5,0 kare ≥ 100 ms / koşu (2,6 kare ≥ 400 ms), FPS ort 57,8.
+
+### Hipotezler
+| Hipotez | Sonuç | Kanıt |
+|---|---|---|
+| Model yükleme (pwr_*.glb, bmb_commit) | **Yükleme maliyeti çürütüldü** | `Assets.model` `load()+instantiate()` 2–3 ms (ölçüldü); ilk *çizim* maliyeti aşağıda |
+| İlk ses akışı çözme | **Çürütüldü** | `_stream()` yükleme 2–3 ms; tüm sfx'leri -80 dB'de önceden çalan deneyde (`warm=audio`, 3 koşu) takılmalar aynen sürdü (ilk 12 sn: 2,7 kare/koşu, taban 3,2; ≥400 ms: 2,0 vs 2,6) |
+| GC | **Çürütüldü** | hiçbir uzun karede >4 MiB'lik JS heap düşüşü yok; heap 95–110 MiB sabit |
+| İlk eleme (ghost/shader) | **Kısmen doğrulandı** | eleme/tur sonu karesinde 130–220 ms; ama asıl yük patlama/bomba |
+| Sudden death kasası | **Doğrulanmadı** | 60 sn'lik koşularda sudden death'e girilmedi; 100 sn Orta koşusunda 1,9 sn'lik tek takılma görülmüştü (T-32), probe ile yeniden yakalanmadı |
+| **İlk çizimde GPU/sürücü tarafı derleme (shader/doku)** | **Büyük ölçüde doğrulandı** | takılmalar Godot'nun ölçtüğü `render_cpu` (3–5 ms) ve çoğunlukla `process` (10 ms) dışında kalıyor (stall tarayıcı/GPU sürücüsünde, ana iş parçacığında `longtask` olarak görünüyor); yalnızca yeni bir efekt/model *ilk kez ekranda çizilirken* oluşuyor; aşağıdaki deney bunu kesin gösteriyor |
+
+### Deney: `?perf=1&warm=draw` (geri sayımda her efekti/modeli gerçekten bir kez çiz)
+`PerfProbe._warm_draw()` maç kurulumunun 0,3 sn sonrası FxDirector işleyicilerini (explosion, crate_break, powerup_spawn, eliminate, round_ended→confetti) ve bomba + 7 `pwr_*` modelini arena ortasında çağırır (kamerada görünür).
+| Koşu (60 sn, 4 Kolay bot) | Taban (5 koşu) | `warm=draw` (5 koşu) |
+|---|---:|---:|
+| ortalama FPS | 57,8 | **58,9** |
+| ≥100 ms kare / koşu | 5,0 | **1,4** |
+| ≥400 ms kare / koşu | 2,6 | **0,8** |
+| ilk 12 sn'de ≥100 ms kare / koşu | 3,2 | **0,2** |
+| 0 uzun karelik koşu | 0/5 | **3/5** |
+→ İlk-kullanım takılmaları büyük ölçüde maç öncesine taşındı. **`prewarm()` (T-21d) bunu yapmıyor çünkü yalnızca nesne/materyal oluşturuyor; Compatibility renderer shader/dokuyu ilk *çizimde* derlediği için kaynaklar çizilmedikçe ısınmıyor.**
+Kalan: `warm=draw` ile bile 2/5 koşuda 350–950 ms'lik seyrek takılma sürdü (ör. 48. sn'de bir patlama 952 ms, 43. sn'de p3'ün bombası 401 ms): yeni bir materyal varyantı (farklı oyuncu rengi, farklı kol uzunluğu/şeffaflık durumu, başka bir pwr türü) ilk kez çiziliyor olabilir. Tek tek kanıtlanmadı.
+
+### Düzeltme önerisi (Sonnet/Opus için; kodu ben değiştirmedim, deney yalnızca PerfProbe'da)
+1. **Çizerek ısındırma** (`warm=draw`'ın kalıcı hali): maç sahnesi kurulunca ilk geri sayım karelerinde (veya "Tur 1" kartı arkasında opak bir `ColorRect` ile örtülüyken) FxDirector `PREWARM_KEYS`'in her birini ve `bmb_commit` + 7 `pwr_*` modelini **kamerada, görünür** bir kez 2–3 kare boyunca çiz, sonra `queue_free`. Şu anki `prewarm(parent)` yalnızca oluşturuyor, çizmiyor.
+2. Isındırmayı oyuncu başına renkler (4 `Assets.PLAYER_COLORS`) ve farklı patlama kol sayıları/şeffaflık değerleri için de kapsa (kalan seyrek takılmalar).
+3. Aynı kalıp menüden maça geçişte yapılırsa ilk maç çizimi "Oynamak için tıkla" ekranında ısınır; hedef: ilk 12 sn'de 0 kare ≥ 100 ms, ort ≥ 58 FPS.
+4. Not: ilk patlamadan ~0,8 sn sonra gelen ikinci takılmada Godot'nun kendi `process` süresi 775–870 ms; bu, `vfx_crate_break` yaşam süresi sonu temizliğine (0,82 sn `queue_free`) denk geliyor olabilir ama zaman damgası eşleşmesi (takılmalar kesintisiz art arda) kesin ayırt etmiyor. `warm=draw` ikisini birden ortadan kaldırdığı için ayrıca ele alınması gerekmeyebilir.
+
+## 4. Tekrarlama
+
 ```
 sh tools/build_site.sh                       # (GODOT_WEB_TEMPLATE=<zip> ile özel şablon)
 python3 tools/serve_subpath.py --dir build/site --port 8000 &
 python3 tools/perf_web.py --headed --seconds 60 --level medium --json build/perf/web.json --screenshots build/perf
 python3 tools/perf_web.py --headed --seconds 60 --level easy       # çok bomba / zincir patlama stresi
+python3 tools/perf_web.py --headed --probe --level easy             # uzun kare ↔ oyun olayı tablosu (T-32b)
+python3 tools/perf_web.py --headed --probe --warm draw --level easy # ısındırma deneyi (warm=audio de var)
 godot --headless --path games/bug-bash-arena -s tests/bot_sim.gd -- --matches 100 --players 4 --level 1 --seed 1000
 ```
 Sınırlar: tek makine (M1), tek tarayıcı (Chromium), 60 Hz ekran; Firefox/Safari ve düşük donanım ölçülmedi. Zincir patlama anı ayrı işaretlenemedi.
