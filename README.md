@@ -3,7 +3,7 @@
 GDG on Campus Selçuk University topluluğu için tarayıcıda kurulumsuz çalışan oyunların vitrini.
 
 - **Canlı adres:** https://games.selcukdinc.dev
-- **İlk oyun:** Bug Bash Arena (çalışma adı), Godot 4 ile yapılmış 3D bomba arena oyunu. 1 kişi botlara karşı, 2–4 kişi aynı bilgisayarda oynanır.
+- **İlk oyun:** Merge Conflict (slug: `bug-bash-arena`), Godot 4 ile yapılmış 3D bomba arena oyunu. 1 kişi botlara karşı, 2–4 kişi aynı bilgisayarda oynanır.
 
 > Bu proje GDG on Campus Selçuk University topluluk projesi için yapıldı; resmi GDG sitesi değildir.
 
