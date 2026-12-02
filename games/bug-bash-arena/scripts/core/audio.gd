@@ -81,6 +81,27 @@ func _stream(key: String, loop := false) -> AudioStream:
 
 # ---------------------------------------------------------------- çalma
 
+## Kalıcı ısındırma (T-32c): tüm sfx akışlarını -80 dB'de bir kez çalar. Ogg akışının ilk çalınışı (çözücü/oynatıcı
+## kurulumu) web'de 100 ms+ takılma yaratıyordu; geri sayım sırasında bedeli ödenir. `unlocked` gerektirmez.
+const WARM_SFX := [
+	"sfx_bomb_place", "sfx_crate_break", "sfx_eliminate", "sfx_explosion_a", "sfx_explosion_b", "sfx_go", "sfx_kick",
+	"sfx_match_win", "sfx_powerup_bad", "sfx_powerup_spawn", "sfx_round_win", "sfx_server_drop", "sfx_shield",
+]
+
+
+func prewarm() -> void:
+	for key in WARM_SFX:
+		var s := _stream(key)
+		if s == null:
+			continue
+		var p := AudioStreamPlayer.new()
+		p.stream = s
+		p.volume_db = -80.0
+		add_child(p)
+		p.play()
+		p.finished.connect(p.queue_free)
+
+
 func sfx(key: String, volume_offset_db := 0.0) -> void:
 	if not unlocked:
 		return

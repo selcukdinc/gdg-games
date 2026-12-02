@@ -89,6 +89,28 @@ Kalan: `warm=draw` ile bile 2/5 koşuda 350–950 ms'lik seyrek takılma sürdü
 3. Aynı kalıp menüden maça geçişte yapılırsa ilk maç çizimi "Oynamak için tıkla" ekranında ısınır; hedef: ilk 12 sn'de 0 kare ≥ 100 ms, ort ≥ 58 FPS.
 4. Not: ilk patlamadan ~0,8 sn sonra gelen ikinci takılmada Godot'nun kendi `process` süresi 775–870 ms; bu, `vfx_crate_break` yaşam süresi sonu temizliğine (0,82 sn `queue_free`) denk geliyor olabilir ama zaman damgası eşleşmesi (takılmalar kesintisiz art arda) kesin ayırt etmiyor. `warm=draw` ikisini birden ortadan kaldırdığı için ayrıca ele alınması gerekmeyebilir.
 
+## 3b. Kalıcı çizerek ısındırma (T-32c)
+
+`FxDirector.warm_draw()` (arena_view `_ready` → `fx.setup` sonrası tek çağrı) maç kurulurken, geri sayım sırasında çalışır; `Settings.reduced_fx`'ten bağımsız, her zaman açıktır:
+- Kamera frustum'u içinde, 3 kare boyunca (`frame_post_draw` beklenerek) GERÇEKTEN rasterize edilir: `bmb_commit` (+ fitil), 7 `pwr_*`, 4 oyuncu karakteri (animasyon klibi oynayarak), 4 blok türü, 3 patlama varyantı (1/5/9 hücre), crate_break, server_drop, powerup_spawn ×7, eliminate, confetti ×4 renk, shield.
+- Üstte opak bir örtü (`CanvasLayer` 200, arena zemin rengi) olduğundan oyuncu görmez; ardından holder ve örtü `queue_free` edilir. Neon'un statik `prewarm()` işlevleri korundu (kaynak oluşturur); çizim adımı onları kullanır.
+- `Audio.prewarm()`: tüm sfx akışları -80 dB'de bir kez çalınır (aşağıdaki bulgu).
+- `?perf=1&warm=off` A/B için çizerek ısındırmayı kapatır (yalnız ölçümde; normal oyunda kapatılamaz).
+Ekran görüntüleri (geri sayım, ısındırma sürerken): `docs/img/perf-countdown-warmup-a.png` (3), `-b.png` (2): artefakt yok.
+
+### Yeni materyal varyantı hipotezi: ÇÜRÜTÜLDÜ; kalan takılma ses
+Yalnız çizerek ısındırmayla (5 koşu, headed, Kolay, 60 sn) ort FPS 59,9 ve ≥100 ms kare 1/1/1/0/0'dı (koşu başına 0,6; ilk 12 sn'de 0,6): hedefin (≤0,5) hemen dışında. Üç kalan kare (184, 166, 117 ms; 6,7 / 4,95 / 10,2 sn) üçü de `explosion_started` + `crate_destroyed` ile ve `sfx_explosion_a/b` ilk çalışıyla çakışıyordu; Godot'nun ölçtüğü kare küçüktü (process 10,5 ms, render CPU 4,6 ms). Yeni oyuncu rengi/kol sayısı/pwr türü varyantı eklemek bunu değiştirmedi (patlama 1/5/9 hücre ve 4 renk zaten ısınıyordu), ilk patlama sesi ise çözülüp oynatıcıya ilk kez verilince takılıyordu. `warm=audio` ile birlikte çalışılınca 5 koşunun 5'inde 0 uzun kare → `Audio.prewarm()` kalıcı yapıldı. Bu yeni materyal varyantı değil, ses ilk-kullanım takılması; listeye "ilk sfx_explosion_*/diğer ses çalışı" olarak eklendi.
+
+| Koşu (60 sn, 4 Kolay bot, headed) | Taban | T-32c nihai (5 koşu) |
+|---|---:|---:|
+| ortalama FPS | 57,8 | **59,9** (59,9–60,0) |
+| ≥100 ms kare / koşu | 5,0 | **0,2** (0/1/0/0/0) |
+| ilk 12 sn'de ≥100 ms kare / koşu | 3,2 | **0,2** (tek kare 117 ms @5,4 sn) |
+| en kötü kare | – | 17–117 ms |
+| konsol hatası | 0 | 0 |
+
+Kabul: ilk 12 sn ≤0,5 ✔, toplam ≤1/koşu ✔, ort FPS ≥57 ✔; GUT + `GODOT_WEB_TEMPLATE=… sh tools/ci_local.sh` geçti. Arta kalan tek 117 ms kare (1/5 koşu) tanımlanmadı; ölçüm gürültüsü sınırında.
+
 ## 4. Tekrarlama
 
 ```
@@ -97,7 +119,7 @@ python3 tools/serve_subpath.py --dir build/site --port 8000 &
 python3 tools/perf_web.py --headed --seconds 60 --level medium --json build/perf/web.json --screenshots build/perf
 python3 tools/perf_web.py --headed --seconds 60 --level easy       # çok bomba / zincir patlama stresi
 python3 tools/perf_web.py --headed --probe --level easy             # uzun kare ↔ oyun olayı tablosu (T-32b)
-python3 tools/perf_web.py --headed --probe --warm draw --level easy # ısındırma deneyi (warm=audio de var)
+python3 tools/perf_web.py --headed --probe --warm off --level easy  # ısındırma kapalı taban (A/B)
 godot --headless --path games/bug-bash-arena -s tests/bot_sim.gd -- --matches 100 --players 4 --level 1 --seed 1000
 ```
 Sınırlar: tek makine (M1), tek tarayıcı (Chromium), 60 Hz ekran; Firefox/Safari ve düşük donanım ölçülmedi. Zincir patlama anı ayrı işaretlenemedi.
