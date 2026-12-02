@@ -77,6 +77,25 @@ func danger_map() -> PackedFloat32Array           # W*H; hücre başına "ateşe
 static func cell_to_world(p: Vector2) -> Vector3
 ```
 
+### 4.1 Uygulamada eklenen API (T-12/T-13/T-24, sözleşmeye işlendi)
+
+```gdscript
+enum Phase { COUNTDOWN, PLAYING, ROUND_OVER, MATCH_OVER }
+func phase() -> int                               # Phase
+func countdown_left() -> float                    # geri sayımda kalan sn
+func skip_countdown() -> void                     # testler / hızlı yeniden başlatma
+func match_winner() -> int                        # -1 = henüz yok
+func alpha() -> float                             # görsel interpolasyon: sonraki tick'e oran (0..1)
+func fire_cells() -> Array                        # Array[Vector2i], şu an yanan hücreler
+func danger_map_with_bomb(cell: Vector2i, bomb_range: int) -> PackedFloat32Array   # bot: "buraya bomba koysam"
+func blast_cells_at(cell: Vector2i, bomb_range: int) -> Array                      # merkez dahil
+func upcoming_servers(n: int) -> Array            # sudden death'te sıradaki n kasa hücresi
+```
+
+Ek alanlar: `PlayerState.prev_pos` (interpolasyon), `bombs_active`, `grace` (Firewall emdikten sonra aynı ateşe karşı
+kısa koruma, sn), `facing`; `BombState.pass_ids` (koyulduğu anda üstünden çıkabilecek oyuncular), `remote` (Deploy
+bombası, fitille patlamaz). Görsel katman bunları yalnızca okur.
+
 `MatchConfig`: `player_count (2..4)`, `wins_to_match = 3`, `round_seconds = 120.0`,
 `sudden_death_at = 30.0`, `fuse_seconds = 2.5`, `crate_fill = 0.70`, `powerup_drop_chance`,
 `powerup_weights: Dictionary`, `seed: int`, `arena: String`.
