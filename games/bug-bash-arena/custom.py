@@ -52,7 +52,6 @@ disable_physics_3d = "yes"            # CODE_CONTRACT §1: fizik motoru kullanı
 disable_navigation_2d = "yes"
 disable_navigation_3d = "yes"
 minizip = "no"
-brotli = "no"
 module_zip_enabled = "no"
 module_astcenc_enabled = "no"
 module_cvtt_enabled = "no"
@@ -60,3 +59,4 @@ module_etcpak_enabled = "no"
 module_betsy_enabled = "no"
 module_meshoptimizer_enabled = "no"
 module_msdfgen_enabled = "no"
+# brotli KAPATILMAZ: Godot gömülü varsayılan fontu WOFF2, açmak için brotli şart (kapalıyken tüm metin tofu kutu çıktı).
