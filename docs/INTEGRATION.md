@@ -42,7 +42,7 @@ GDG-Games/                 (sitenizin kök klasörü)
       └─ game.json         (kayıt kaynağı, sitede kullanılmaz)
 ```
 
-Kart kapak görseli (`thumb.webp`) bu zip'te **henüz yoktur**; T-31'de eklenecek. Şimdilik kart görseli yerine emoji gösterilir (bkz. Adım 3).
+Kart kapak görseli (`thumb.webp`) zip içinde yer alır; kart bu görseli gösterir.
 
 ### Adım 3: `GAMES` dizisine kayıt ekleyin
 
@@ -54,11 +54,11 @@ Kart kapak görseli (`thumb.webp`) bu zip'te **henüz yoktur**; T-31'de eklenece
   desc: 'Masa üstü bir arenada fitilli bombalarla bug kutularını ve rakiplerini patlat. 1 kişi botlara karşı ya da 2–4 kişi aynı bilgisayarda oynayabilir.',
   category: 'Parti', emoji: '💣',
   url: 'games/bug-bash-arena/',
-  accent: '#4285F4', image: ''
+  accent: '#4285F4', image: 'games/bug-bash-arena/thumb.webp'
 }
 ```
 
-`image` alanı şimdilik boş (`''`) bırakılmalıdır; kart emojiyi gösterir. `thumb.webp` zip'e eklendiğinde (T-31) `image: 'games/bug-bash-arena/thumb.webp'` yazarak kapak görselini etkinleştirin.
+`image` kart kapak görselinin yoludur. Zip açıldıktan sonra `games/bug-bash-arena/thumb.webp` bu yolda bulunur; yolu aynen kullanın.
 
 Kart, `url` alanına göre yeni sekmede oyunu açar. Bu yüzden `url` göreli yol olarak yeterlidir.
 
@@ -107,7 +107,7 @@ Oyunun `games/bug-bash-arena/game.json` kaydı ile sizin `GAMES` nesnenizin alan
 | `emoji` | `emoji` | Kapak görseli yoksa gösterilir |
 | `path` (`games/bug-bash-arena/`) | `url` | Göreli yol; zip'in açıldığı klasöre göre (kök) |
 | `accent` | `accent` | Kart rengi (`#4285F4`) |
-| `thumbnail` (`games/bug-bash-arena/thumb.webp`) | `image` | Kart kapak görseli; T-31'e kadar `''` |
+| `thumbnail` (`games/bug-bash-arena/thumb.webp`) | `image` | Kart kapak görseli |
 | `tagline`, `players`, `modes`, `engine`, `authors`, `tags`, `version`, `controls`, `lang`, `license` | — | Sizin kartınızda kullanılmaz; yalnızca bizim vitrin ve kayıt dosyalarında tutulur |
 
 Kontrol tablosu (oyun içi tuşlar): [docs/CONTROLS.md](CONTROLS.md).
@@ -115,14 +115,11 @@ Kontrol tablosu (oyun içi tuşlar): [docs/CONTROLS.md](CONTROLS.md).
 ## Oyunda ne görürsünüz
 
 - Oyun sayfası yüklenirken "Yükleniyor…" yazısı görünür; yükleme bitince "Oynamak için tıkla" düğmesi çıkar. Düğmeye tıkladıktan sonra oyunun açılış ekranı gelir: "Başlamak için tıkla / bir tuşa bas" (tarayıcı sesinin açılması için bir kez tıklamak veya tuşa basmak gerekir).
-- Oyun içindeki başlık, yeni sürüm yayınlanana kadar hâlâ "Bug Bash Arena" olabilir.
-
-Ekran görüntüleri T-31'de (Neon) eklenecek.
 
 ## Sık karşılaşılan sorunlar
 
 - **Kart görünüyor ama oyun açılmıyor:** Zip'i `games/` klasörünün **içine** değil, sitenizin **kök** klasörüne açtığınızdan emin olun. `games/games/` gibi çift bir klasör oluştuysa taşıyın. `url` değeri `games/bug-bash-arena/` olmalı.
-- **Kart kapak görseli yok, yalnızca emoji görünüyor:** Bu beklenen davranıştır (T-31'e kadar). `thumb.webp` zip'e eklendikten sonra `image` alanını doldurun.
+- **Kart kapak görseli yok, yalnızca emoji görünüyor:** Zip'te `games/bug-bash-arena/thumb.webp` var mı ve `image` yolu bununla birebir aynı mı kontrol edin.
 - **Release bağlantısı 404 veriyor:** İlk sürüm (v1.0.0) henüz yayınlanmamıştır; zip'i proje sahibinden isteyin.
 - **iframe boş veya gri:** Tarayıcı iframe'de klavye ve gamepad'e izin vermiyor olabilir; `allow="fullscreen; gamepad"` özniteliğinin olduğundan emin olun.
 - **Ok tuşlarında sayfa kayıyor:** Oyun ekranına bir kez tıklayın; oyun odağı kendi alır.
