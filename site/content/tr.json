@@ -1,0 +1,76 @@
+{
+  "site": {
+    "title": "GDG Oyun Vitrini",
+    "lang": "tr"
+  },
+  "header": {
+    "logo": "GDG on Campus Selçuk University",
+    "nav": [
+      { "label": "Oyunlar", "href": "#oyunlar" },
+      { "label": "Hakkımızda", "href": "#hakkimizda" },
+      { "label": "İletişim", "href": "#iletisim" }
+    ]
+  },
+  "hero": {
+    "eyebrow": "PRESS START ▮",
+    "title": "GDG Oyun Vitrini",
+    "description": "Selçuk University GDG topluluğunun geliştirdiği oyunları keşfet, oyna ve ilham al.",
+    "cta": "🎮 Oyunları Keşfet"
+  },
+  "games": {
+    "heading": "Oyunlarımız",
+    "subheading": "Topluluğumuzun geliştirdiği tüm oyunlar",
+    "filter_all": "Tümü",
+    "empty": "Bu kategoride henüz oyun yok. 🎮",
+    "play": "Oyna",
+    "add_to_site": "Bu oyunu sitene ekle"
+  },
+  "game_page": {
+    "back": "Geri",
+    "fullscreen": "Tam ekran",
+    "mobile_warning": "Bu oyun mobilde oynanamaz. Klavye veya gamepad gerekir."
+  },
+  "game_detail": {
+    "players": "Oyuncu",
+    "modes": "Mod",
+    "controls": "Kontroller",
+    "authors": "Yapımcı",
+    "version": "Sürüm",
+    "license": "Lisans",
+    "mode_labels": {
+      "bot": "Botlara karşı",
+      "local": "Yerel çok oyunculu"
+    }
+  },
+  "about": {
+    "heading": "GDG on Campus",
+    "heading_accent": "Selçuk University",
+    "paragraphs": [
+      "Selçuk'un oyun atölyesiyiz. GDG on Campus Selçuk University topluluğu için tarayıcıda, kurulum gerektirmeden açılan oyunlar yapıyoruz.",
+      "Bu vitrinde topluluğumuzun oyunlarını bulabilir, oynayabilir ve kendi sitenize ekleyebilirsiniz."
+    ]
+  },
+  "stats": {
+    "games": "Oyun",
+    "members": "Üye",
+    "events": "Etkinlik",
+    "years": "Yıl"
+  },
+  "footer": {
+    "description": "© 2026 GDG on Campus Selçuk University. Sevgiyle yapıldı. 💙",
+    "disclaimer": "GDG on Campus Selçuk University topluluk projesi için yapıldı; resmi GDG sitesi değildir."
+  },
+  "add_to_site_panel": {
+    "title": "Bu oyunu sitene ekle",
+    "intro": "Üç adımda kendi vitrininize ekleyin.",
+    "step1": "Oyun paketini (zip) indirin ve games/ klasörüne açın.",
+    "download": "Zip'i indir",
+    "step2": "Aşağıdaki games.json kaydını kendi oyun listenize ekleyin.",
+    "copy_json": "games.json kaydını kopyala",
+    "step3": "Commit ve push yapın.",
+    "iframe_heading": "Ya da oyunu iframe ile gömün",
+    "copy_iframe": "iframe kodunu kopyala",
+    "copied": "Kopyalandı ✓",
+    "close": "Kapat"
+  }
+}
