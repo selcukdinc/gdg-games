@@ -16,3 +16,9 @@ Durum: Kabul edildi (boyut kısmı T-05a ölçümüyle kesinleşecek) · 2026-12
   derlenip cache'lenir (T-05a, T-26).
 - Yol 2 (yedek): `.wasm` R2'de (`gdg-games-assets` bucket) barındırılır, kabuk oradan yükler.
 - Karar kuralı: özel şablon `.wasm` < 24 MiB ise Yol 1; değilse Yol 2.
+
+## Doğrulamalar ve notlar (Haiku review'u, PR #9)
+- `_headers` canlıda doğrulandı (2026-12-02): `/games/*` yanıtında `content-security-policy: frame-ancestors ...` geliyor.
+- `workers_dev: true` ve `preview_urls: true` **bilerek açık**: PR önizleme URL'leri (`pr-<no>-gdg-games.<hesap>.workers.dev`)
+  bunlara bağlı. Ana adres yine `games.selcukdinc.dev`.
+- Özel alan adı kullanıcının açık onayıyla şef tarafından `wrangler deploy` ile bağlandı (DNS kaydını Cloudflare otomatik açtı).
