@@ -1,0 +1,52 @@
+[
+  {
+    "slug": "bug-bash-arena",
+    "title": "Bug Bash Arena",
+    "tagline": "Bug'ları patlat, arenada son kalan ol.",
+    "desc": "Masa üstü bir arenada fitilli bombalarla bug kutularını ve rakiplerini patlat. 1 kişi botlara karşı ya da 2–4 kişi aynı bilgisayarda oynayabilir.",
+    "category": "Parti",
+    "emoji": "💣",
+    "accent": "#4285F4",
+    "thumbnail": "games/bug-bash-arena/thumb.webp",
+    "path": "games/bug-bash-arena/",
+    "players": "1-4",
+    "modes": [
+      "bot",
+      "local"
+    ],
+    "engine": "Godot 4",
+    "authors": [
+      "Selçuk Dinç"
+    ],
+    "tags": [
+      "3D",
+      "arena",
+      "party"
+    ],
+    "version": "1.0.0",
+    "controls": [
+      {
+        "player": 1,
+        "keys": "WASD + Boşluk",
+        "action": "E"
+      },
+      {
+        "player": 2,
+        "keys": "Ok tuşları + Enter",
+        "action": "Sağ Shift"
+      },
+      {
+        "player": 3,
+        "keys": "Gamepad sol çubuk / D-pad + A (bomba)",
+        "action": "B"
+      },
+      {
+        "player": 4,
+        "keys": "Gamepad sol çubuk / D-pad + A (bomba)",
+        "action": "B"
+      }
+    ],
+    "lang": "tr",
+    "license": "MIT"
+  }
+]
