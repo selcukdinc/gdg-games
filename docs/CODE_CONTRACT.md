@@ -1,4 +1,4 @@
-# CODE_CONTRACT — Bug Bash Arena kod sözleşmesi
+# CODE_CONTRACT — Merge Conflict (slug: bug-bash-arena) kod sözleşmesi
 
 Sahibi: Opus (şef). Arayüz dosyası: `games/bug-bash-arena/scripts/sim/game_state.gd` (imzalar burada sabit,
 gövdeyi Sonnet yazar). İmza değişikliği gerekiyorsa Sonnet şefe sorar.
@@ -25,6 +25,11 @@ gövdeyi Sonnet yazar). İmza değişikliği gerekiyorsa Sonnet şefe sorar.
 - Simülasyon sabit adımla ilerler: `TICK_RATE = 60` Hz. Görsel katman konumları ara değerler (interpolate).
 - Görsel katman `GameState`'i **yalnızca okur** ve sinyalleri dinler; durumu değiştirmez.
 
+- **Fizik motoru kullanılmaz.** Çarpışma ve hareket tamamen grid mantığıyla `GameState`'te çözülür
+  (CharacterBody3D, Area3D, RigidBody3D yok). Bu, özel web şablonunda fizik modüllerinin kapatılmasına izin verir.
+- `PlayerState` ve `BombState` (`scripts/sim/player_state.gd`, `bomb_state.gd`) `RefCounted` veri sınıflarıdır;
+  alanları §4'teki parantezlerdeki gibidir.
+
 ## 2. Koordinatlar
 
 - Hücre: `Vector2i(x, y)`, `x ∈ [0, 12]`, `y ∈ [0, 10]`. `(0,0)` sol üst (kuzey-batı).
@@ -37,7 +42,8 @@ gövdeyi Sonnet yazar). İmza değişikliği gerekiyorsa Sonnet şefe sorar.
 ```gdscript
 # scripts/sim/player_command.gd
 class_name PlayerCommand extends RefCounted
-var move: Vector2i = Vector2i.ZERO   # (-1|0|1, -1|0|1); çapraz gelirse son basılan eksen önceliklidir
+var move: Vector2i = Vector2i.ZERO   # tek eksen: (±1,0) veya (0,±1) ya da ZERO. Çapraz girişi InputRouter/BotBrain
+                                     # "son basılan eksen öncelikli" kuralıyla tek eksene indirger.
 var place_bomb: bool = false         # bu tick'te bomba koy (kenar tetiklemeli)
 var action: bool = false             # Deploy: uzaktan patlat (kenar tetiklemeli)
 ```

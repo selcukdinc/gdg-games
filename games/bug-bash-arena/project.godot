@@ -4,7 +4,7 @@ config_version=5
 
 [application]
 
-config/name="Bug Bash Arena"
+config/name="Merge Conflict"
 config/description="GDG temalı 3D bomba arena parti oyunu"
 config/version="0.1.0"
 run/main_scene="res://scenes/boot.tscn"
