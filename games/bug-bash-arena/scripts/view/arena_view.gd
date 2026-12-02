@@ -6,6 +6,10 @@ extends Node3D
 const PLAYER_MODELS := ["chr_blue", "chr_red", "chr_yellow", "chr_green"]
 ## Karakterlerin görsel ölçeği (hücreye göre küçük görünüyordu). T-30'da şef ayarlar.
 const CHAR_SCALE := 1.25
+## Kamera 53° aşağı bakar: alt sıradaki karakterler neredeyse tepeden (~68°), üst sıradakiler ~42° görünür ve
+## alttakiler "yüzüstü yatmış" durur. Karakterler kameraya doğru, bakış açısı bu referansı aşan kadar öne yatırılır.
+const TILT_REF_DEG := 45.0
+const TILT_MAX_DEG := 30.0
 ## Fitilin son bu kadar saniyesinde bomba nabzı hızlanır
 const FUSE_PANIC_SECONDS := 0.6
 const BLOCK_MODELS := {
@@ -33,6 +37,7 @@ var _anim_players: Dictionary = {}   # oyuncu kimliği -> AnimationPlayer (GLB'd
 var _anim_lock: Dictionary = {}      # oyuncu kimliği -> bu zamana (sn) kadar `place` gibi tek seferlik klip sürer
 var _elim_visible_until: Dictionary = {}   # oyuncu kimliği -> eleme klibi bitene kadar görünür kal
 var _winner_id := -1
+var _yaw: Dictionary = {}   # oyuncu kimliği -> mevcut yön açısı (rad)
 
 
 func _ready() -> void:
@@ -121,7 +126,8 @@ func _process(delta: float) -> void:
 		if p.alive:
 			n.position = GameState.cell_to_world(pos) + Vector3(0, bob, 0)
 			var target_yaw := atan2(float(p.facing.x), float(p.facing.y))
-			n.rotation.y = lerp_angle(n.rotation.y, target_yaw, minf(1.0, delta * 18.0))
+			_yaw[p.id] = lerp_angle(float(_yaw.get(p.id, 0.0)), target_yaw, minf(1.0, delta * 18.0))
+			n.quaternion = Quaternion(Vector3.RIGHT, -_camera_tilt(n.position)) * Quaternion(Vector3.UP, float(_yaw[p.id]))
 	for n: Node3D in _powerup_nodes.values():
 		n.rotation.y += delta * 2.0
 		n.position.y = 0.12 + 0.08 * sin(_time * 4.0)
@@ -163,6 +169,7 @@ func _on_round_started(_round: int) -> void:
 	_anim_lock.clear()
 	_elim_visible_until.clear()
 	_winner_id = -1
+	_yaw.clear()
 	for n in _powerup_nodes.values():
 		n.queue_free()
 	_powerup_nodes.clear()
@@ -257,6 +264,13 @@ func _on_player_bomb_anim(_bomb_id: int, _cell: Vector2i, owner_id: int, _fuse: 
 	if ap and ap.has_animation("place"):
 		ap.play("place")
 		_anim_lock[owner_id] = Time.get_ticks_msec() / 1000.0 + ap.get_animation("place").length
+
+
+## Karakterin kameraya doğru yatma açısı (rad): bakış yüksekliği referanstan dikse o kadar öne eğilir
+func _camera_tilt(at: Vector3) -> float:
+	var to_cam := camera.global_position - (at + Vector3(0, 0.5, 0))
+	var elevation := rad_to_deg(atan2(to_cam.y, absf(to_cam.z)))
+	return deg_to_rad(clampf(elevation - TILT_REF_DEG, 0.0, TILT_MAX_DEG))
 
 
 ## Hareket/duruş/kutlama kliplerini seçer; tek seferlik klipler (place) bitene kadar bozulmaz.

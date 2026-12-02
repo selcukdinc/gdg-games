@@ -72,3 +72,35 @@ func test_hud_uses_badges_and_stars() -> void:
 	await wait_physics_frames(3)
 	var rects := _view.hud.find_children("*", "TextureRect", true, false)
 	assert_gt(rects.size(), 4 * 3, "rozet + yıldız + ikonlar")
+
+
+func _skew(n: Node3D) -> float:
+	# Karakterin "yukarı" ekseninin dikeyden sapması (derece)
+	return rad_to_deg((n.global_transform.basis.y.normalized()).angle_to(Vector3.UP))
+
+
+func test_bottom_row_leans_toward_camera_top_row_upright() -> void:
+	await wait_physics_frames(3)
+	var top: Node3D = _view._player_nodes[0]      # (1,1)
+	var bottom: Node3D = _view._player_nodes[1]   # (11,9)
+	assert_lt(_skew(top), 3.0, "üst sıra dik")
+	assert_gt(_skew(bottom), 10.0, "alt sıra kameraya doğru yatık (tepeden görünüm telafisi)")
+	assert_lt(_skew(bottom), ArenaView.TILT_MAX_DEG + 1.0)
+
+
+func test_new_round_resets_poses_and_faces_camera_in_countdown() -> void:
+	await wait_physics_frames(2)
+	_view.state.skip_countdown()
+	_view.state._eliminate(_view.state.players()[3], -1)
+	await wait_seconds(0.9)
+	_view.state.start_round()
+	await wait_physics_frames(3)
+	assert_eq(_view.state.phase(), GameState.Phase.COUNTDOWN)
+	for p: PlayerState in _view.state.players():
+		var n: Node3D = _view._player_nodes[p.id]
+		assert_true(n.visible, "yeni turda herkes görünür")
+		assert_eq(_view._anim_players[p.id].current_animation, "idle", "eleme klibi sıfırlandı")
+		# yüz +Z (kameraya): yerel +Z ekseninin yatay bileşeni +Z'ye bakar
+		var fwd := n.global_transform.basis.z
+		assert_gt(fwd.z, 0.9, "geri sayımda +Z'ye bakar")
+		assert_almost_eq(n.global_transform.basis.get_scale().x, ArenaView.CHAR_SCALE, 0.001)
