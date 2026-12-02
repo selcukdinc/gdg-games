@@ -1,8 +1,8 @@
 # Merge Conflict'i kendi vitrinine ekleme
 
-> **Taslak.** Bu rehber T-33'te sıfırdan denenecek ve güncellenecek. Ekran görüntüleri Neon'un T-31 çıktısıyla eklenecek.
+> **Durum.** T-39'da bu rehberin Yol A'sı sıfırdan denendi (zip paketi, kök klasöre açma, `GAMES` kaydı, yerel sunucu, Playwright kontrolü). Bulunan pürüzler düzeltildi. Tam kabul provası T-33'te yapılacak.
 
-Bu rehber GDG on Campus Selçuk University vitrinine (Talha'nın sitesi) **Merge Conflict** oyununu eklemek için üç yol anlatır. En hızlısı Yol A'dır: kurulum gerektirmez ve üç adımdan oluşur. Süresi henüz ölçülmedi (T-33'te ölçülecek).
+Bu rehber GDG on Campus Selçuk University vitrinine (Talha'nın sitesi) **Merge Conflict** oyununu eklemek için üç yol anlatır. En hızlısı Yol A'dır: kurulum gerektirmez ve dört adımdan oluşur.
 
 ## Önce bilmeniz gerekenler
 
@@ -20,22 +20,29 @@ Oyun paketi şu adresten indirilebilir:
 
 https://github.com/selcukdinc/gdg-games/releases/latest/download/bug-bash-arena-web.zip
 
-### Adım 2: Zip'i `games/` klasörüne açın
+> **Not:** Bu bağlantı ilk sürüm (v1.0.0, T-34) yayınlanana kadar 404 verir. O zamana kadar zip'i proje sahibinden (Selçuk) isteyin.
 
-Zip'i sitenizin reposundaki `games/` klasörüne açın. Sonuçta şu yapı oluşur:
+Zip'in kök yapısı `games/bug-bash-arena/` klasörüdür; yani zip içinde doğrudan `games/` klasörü bulunur.
+
+### Adım 2: Zip'i sitenizin kök klasöründe açın
+
+Zip'i sitenizin reposunun **kök klasöründe** (`index.html`'in yanında) açın. **`games/` klasörünün içinde açmayın**: bu, `games/games/bug-bash-arena/` yapısı oluşturur ve oyun açılmaz.
+
+`games/` klasörünüz zaten varsa zip içindeki dosyalar onun içine eklenir; diğer oyunlarınız etkilenmez.
+
+Sonuçta şu yapı oluşur:
 
 ```
-GDG-Games/
+GDG-Games/                 (sitenizin kök klasörü)
 ├─ index.html
 └─ games/
    └─ bug-bash-arena/
       ├─ index.html        (oyunun web sürümü)
-      ├─ thumb.webp        (kart görseli)
-      ├─ game.json         (kayıt kaynağı, sitede kullanılmaz)
-      └─ ...               (oyun dosyaları)
+      ├─ index.js, index.wasm, index.pck, ...   (oyun dosyaları)
+      └─ game.json         (kayıt kaynağı, sitede kullanılmaz)
 ```
 
-`games/` klasörü yoksa oluşturun.
+Kart kapak görseli (`thumb.webp`) bu zip'te **henüz yoktur**; T-31'de eklenecek. Şimdilik kart görseli yerine emoji gösterilir (bkz. Adım 3).
 
 ### Adım 3: `GAMES` dizisine kayıt ekleyin
 
@@ -47,9 +54,11 @@ GDG-Games/
   desc: 'Masa üstü bir arenada fitilli bombalarla bug kutularını ve rakiplerini patlat. 1 kişi botlara karşı ya da 2–4 kişi aynı bilgisayarda oynayabilir.',
   category: 'Parti', emoji: '💣',
   url: 'games/bug-bash-arena/',
-  accent: '#4285F4', image: 'games/bug-bash-arena/thumb.webp'
+  accent: '#4285F4', image: ''
 }
 ```
+
+`image` alanı şimdilik boş (`''`) bırakılmalıdır; kart emojiyi gösterir. `thumb.webp` zip'e eklendiğinde (T-31) `image: 'games/bug-bash-arena/thumb.webp'` yazarak kapak görselini etkinleştirin.
 
 Kart, `url` alanına göre yeni sekmede oyunu açar. Bu yüzden `url` göreli yol olarak yeterlidir.
 
@@ -74,7 +83,7 @@ Dosya taşımak istemezseniz oyunu doğrudan `games.selcukdinc.dev` üzerinden g
         title="Merge Conflict"></iframe>
 ```
 
-Not: Bu yol, `games.selcukdinc.dev` yayında olduğunda ve oyun sayfasının iframe'e izin verdiği doğrulandığında kullanılabilir.
+Not: Bu yol, `games.selcukdinc.dev` yayında olduğunda ve oyun sayfasının iframe'e izin verdiği doğrulandığında kullanılabilir. Bu yol T-39 provasında **denenmedi**; T-33'te kontrol edilecek.
 
 ## Yol C: Fork
 
@@ -90,26 +99,28 @@ Oyunun `games/bug-bash-arena/game.json` kaydı ile sizin `GAMES` nesnenizin alan
 | `desc` | `desc` | İki cümle, Türkçe |
 | `category` | `category` | `Parti`; filtre düğmesi bu değere göre çalışır |
 | `emoji` | `emoji` | Kapak görseli yoksa gösterilir |
-| `path` (`games/bug-bash-arena/`) | `url` | Göreli yol; zip'in açıldığı klasöre göre |
+| `path` (`games/bug-bash-arena/`) | `url` | Göreli yol; zip'in açıldığı klasöre göre (kök) |
 | `accent` | `accent` | Kart rengi (`#4285F4`) |
-| `thumbnail` (`games/bug-bash-arena/thumb.webp`) | `image` | Kart kapak görseli |
+| `thumbnail` (`games/bug-bash-arena/thumb.webp`) | `image` | Kart kapak görseli; T-31'e kadar `''` |
 | `tagline`, `players`, `modes`, `engine`, `authors`, `tags`, `version`, `controls`, `lang`, `license` | — | Sizin kartınızda kullanılmaz; yalnızca bizim vitrin ve kayıt dosyalarında tutulur |
 
-## Ekran görüntüleri
+Kontrol tablosu (oyun içi tuşlar): [docs/CONTROLS.md](CONTROLS.md).
 
-Kart ve oyun görünümleri (Neon T-31 çıktısı):
+## Oyunda ne görürsünüz
 
-![Merge Conflict kartı](img/integration-01.png)
+- Oyun açıldığında "Başlamak için tıkla / bir tuşa bas" yazısı çıkar; oyunu başlatmak için ekrana tıklamanız veya bir tuşa basmanız gerekir.
+- Oyun içindeki başlık, yeni sürüm yayınlanana kadar hâlâ "Bug Bash Arena" olabilir.
 
-![Oyun içi görünüm](img/integration-02.png)
+Ekran görüntüleri T-31'de (Neon) eklenecek.
 
 ## Sık karşılaşılan sorunlar
 
-- **Kart görünüyor ama oyun açılmıyor:** Zip'i `games/` içine açtığınızdan ve klasör adının `bug-bash-arena` olduğundan emin olun. `url` değeri `games/bug-bash-arena/` olmalı.
-- **Kart kapak görseli yok, yalnızca emoji görünüyor:** `games/bug-bash-arena/thumb.webp` dosyası zip'te olmalı ve `image` yolu aynı olmalı.
+- **Kart görünüyor ama oyun açılmıyor:** Zip'i `games/` klasörünün **içine** değil, sitenizin **kök** klasörüne açtığınızdan emin olun. `games/games/` gibi çift bir klasör oluştuysa taşıyın. `url` değeri `games/bug-bash-arena/` olmalı.
+- **Kart kapak görseli yok, yalnızca emoji görünüyor:** Bu beklenen davranıştır (T-31'e kadar). `thumb.webp` zip'e eklendikten sonra `image` alanını doldurun.
+- **Release bağlantısı 404 veriyor:** İlk sürüm (v1.0.0) henüz yayınlanmamıştır; zip'i proje sahibinden isteyin.
 - **iframe boş veya gri:** Tarayıcı iframe'de klavye ve gamepad'e izin vermiyor olabilir; `allow="fullscreen; gamepad"` özniteliğinin olduğundan emin olun.
 - **Ok tuşlarında sayfa kayıyor:** Oyun ekranına bir kez tıklayın; oyun odağı kendi alır.
 
 ## Lisans ve krediler
 
-Oyun MIT lisanslıdır. Kullanılan ses ve müzik dosyaları CC0 lisanslıdır; kaynakları [CREDITS.md](../CREDITS.md) dosyasında listelenmiştir.
+Oyun MIT lisanslıdır. Kullanılan ses ve müzik dosyaları CC0 lisanslıdır; fontlar, Godot motoru ve diğer dış bileşenlerin lisansları [CREDITS.md](../CREDITS.md) dosyasında listelenmiştir.

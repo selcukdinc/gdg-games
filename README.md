@@ -4,6 +4,7 @@ GDG on Campus Selçuk University topluluğu için tarayıcıda kurulumsuz çalı
 
 - **Canlı adres:** https://games.selcukdinc.dev
 - **İlk oyun:** Merge Conflict (slug: `bug-bash-arena`), Godot 4 ile yapılmış 3D bomba arena oyunu. 1 kişi botlara karşı, 2–4 kişi aynı bilgisayarda oynanır.
+- **Kontroller:** [docs/CONTROLS.md](docs/CONTROLS.md) (klavye ve gamepad tablosu)
 
 > Bu proje GDG on Campus Selçuk University topluluk projesi için yapıldı; resmi GDG sitesi değildir.
 
@@ -45,7 +46,7 @@ Oyun sayfaları (`site/games/<slug>/`) yalnızca export edildikten sonra oluşur
 tools/export_web.sh
 ```
 
-> `tools/export_web.sh` henüz eklenmedi; Godot web export'u ile birlikte gelecek. Godot sürümü [ADR-0001](docs/adr/ADR-0001-godot-surumu-ve-dil.md) ile sabitlenmiştir.
+> Godot sürümü [ADR-0001](docs/adr/ADR-0001-godot-surumu-ve-dil.md) ile sabitlenmiştir. Export için `GODOT_WEB_TEMPLATE` ortam değişkeni gerekebilir; ayrıntılar `tools/export_web.sh` içindedir.
 
 Export çıktısının boyutunu kontrol etmek için:
 
@@ -77,4 +78,4 @@ Her script `--help` ile kullanımını gösterir.
 ## Lisans
 
 Bu repodaki kod ve belgeler [MIT Lisansı](LICENSE) altındadır.
-Oyun ses ve müzik lisansları `CREDITS.md` dosyasında listelenir (henüz eklenmedi).
+Ses, müzik, font, motor (Godot), test aracı ve görsel lisansları [CREDITS.md](CREDITS.md) dosyasında listelenir.
