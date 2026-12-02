@@ -56,6 +56,11 @@
     "events": "Etkinlik",
     "years": "Yıl"
   },
+  "stat_values": {
+    "members": "50+",
+    "events": "12+",
+    "years": "3+"
+  },
   "footer": {
     "description": "© 2026 GDG on Campus Selçuk University. Sevgiyle yapıldı. 💙",
     "disclaimer": "GDG on Campus Selçuk University topluluk projesi için yapıldı; resmi GDG sitesi değildir."
