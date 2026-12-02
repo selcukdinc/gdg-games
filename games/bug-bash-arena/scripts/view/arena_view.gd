@@ -80,6 +80,7 @@ func _ready() -> void:
 	fx.name = "FxDirector"
 	add_child(fx)
 	fx.setup(self, state, camera)
+	fx.warm_draw()   # çizerek ısındırma (T-32c): örtü altında, geri sayımla eşzamanlı
 	Audio.bind_state(state)
 	PerfProbe.attach(state)
 	overlay = MatchOverlay.new()

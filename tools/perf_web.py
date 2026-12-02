@@ -216,7 +216,11 @@ def main():
             kb.press("ArrowDown")
             page.wait_for_timeout(150)
         kb.press("Enter")            # Başla
-        page.wait_for_timeout(6000)  # sayım + tur girişi
+        page.wait_for_timeout(500)   # geri sayım + çizerek ısındırma sürerken (T-32c: artefakt kontrolü)
+        shot(page, "4b_countdown_a")
+        page.wait_for_timeout(1000)
+        shot(page, "4c_countdown_b")
+        page.wait_for_timeout(4500)  # sayım + tur girişi
         shot(page, "5_match_start")
 
         # Ölçüm

@@ -64,37 +64,11 @@ static func _warm_audio() -> void:
 	span("experiment_warm_audio n=%d" % n, t0)
 
 
-## DENEY (`?perf=1&warm=draw`): geri sayım sırasında her efekt/model türünü GERÇEKTEN ekranda bir kez çizer
-## (FxDirector işleyicileri + bomba modeli). İlk-çizim (shader/doku) maliyetini maç öncesine taşıyıp taşımadığını ölçer.
-static func _warm_draw() -> void:
-	var tree := Engine.get_main_loop() as SceneTree
-	await tree.create_timer(0.3).timeout
-	var t0 := Time.get_ticks_usec()
-	var view := tree.root.find_child("*ArenaView*", true, false)
-	if view == null:
-		for c in tree.root.get_children():
-			if c is ArenaView:
-				view = c
-		if view == null and tree.current_scene:
-			view = tree.current_scene.find_child("*", true, false)
-	var fx := tree.root.find_child("FxDirector", true, false)
-	if fx == null or view == null:
-		mark("experiment_warm_draw FAILED fx=%s view=%s" % [fx, view])
-		return
-	var cell := Vector2i(6, 5)
-	var cells: Array = [cell, Vector2i(7, 5), Vector2i(5, 5), Vector2i(6, 4), Vector2i(6, 6)]
-	fx.call("_on_explosion_started", -1, cell, cells)
-	fx.call("_on_crate_destroyed", Vector2i(8, 5))
-	fx.call("_on_powerup_spawned", Vector2i(4, 5), "range")
-	fx.call("_on_player_eliminated", 0, Vector2i(6, 3), 1)
-	fx.call("_on_round_ended", 0)
-	for key in ["bmb_commit", "pwr_range", "pwr_batch", "pwr_cache", "pwr_push", "pwr_firewall", "pwr_deploy", "pwr_hotfix"]:
-		var m := Assets.model(key)
-		if m:
-			view.add_child(m)
-			m.global_position = GameState.cell_to_world(Vector2(6, 5)) + Vector3(0, 1.5, 0)
-			tree.create_timer(0.6).timeout.connect(m.queue_free)
-	span("experiment_warm_draw", t0)
+## A/B ölçüm: `?perf=1&warm=off` kalıcı çizerek ısındırmayı (FxDirector.warm_draw) kapatır; normal oyunda her zaman açık.
+static func skip_warm() -> bool:
+	if not _checked:
+		_check()
+	return enabled and _param("warm").contains("off")
 
 
 ## Maç sahnesi kurulurken bir kez çağrılır: GameState sinyallerini zaman damgasıyla kaydeder.
@@ -107,8 +81,6 @@ static func attach(state: GameState) -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	if not tree.node_removed.is_connected(_on_node_removed):
 		tree.node_removed.connect(_on_node_removed)
-	if _param("warm").contains("draw"):
-		_warm_draw()
 	if _param("warm").contains("audio"):
 		_warm_audio()
 	if _sampler == null or not is_instance_valid(_sampler):

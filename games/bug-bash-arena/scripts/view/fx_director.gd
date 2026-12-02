@@ -49,6 +49,91 @@ func _prewarm() -> void:
 			script.call("prewarm", _view)
 
 
+## Çizerek ısındırma (T-32c). Compatibility/WebGL renderer shader/dokuyu İLK ÇİZİMDE derler; `prewarm()` yalnızca kaynak
+## oluşturduğundan ilk bomba/patlama/güçlendirme/eleme anlarında 150–900 ms'lik takılmalar kalıyordu (docs/PERF.md §3).
+## Burada her efekt, model ve oyuncu rengi arena ortasında GERÇEKTEN 3 kare çizilir; üstte opak bir örtü olduğundan
+## oyuncu görmez. `Settings.reduced_fx`'ten bağımsızdır (her zaman tam varyant derlenir). Maç kurulurken bir kez çağrılır.
+const WARM_FRAMES := 3
+const WARM_COVER := Color(0.05, 0.06, 0.09)   # menü zemin rengi: geçiş fark edilmez
+const WARM_POWERUPS := ["range", "batch", "cache", "push", "firewall", "deploy", "hotfix"]
+const WARM_BLOCKS := ["blk_wall", "blk_border", "blk_bug", "blk_server"]
+
+
+func warm_draw() -> void:
+	if _view == null or PerfProbe.skip_warm():
+		return
+	var t0 := Time.get_ticks_usec()
+	Audio.prewarm()
+	var cover := CanvasLayer.new()
+	cover.layer = 200
+	var rect := ColorRect.new()
+	rect.color = WARM_COVER
+	rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cover.add_child(rect)
+	add_child(cover)
+	var holder := Node3D.new()
+	holder.name = "WarmDraw"
+	_view.add_child(holder)
+
+	var row := [0]   # lambda ilkel değerleri kopyalar; dizi ile paylaş
+	var place := func(node: Node3D) -> void:
+		node.position = GameState.cell_to_world(Vector2(3 + row[0] % 7, 3 + row[0] / 7))
+		holder.add_child(node)
+		row[0] += 1
+	# Modeller: bomba (+fitil efekti), 7 güçlendirme, 4 oyuncu (renk başına ayrı materyal; klipler), 4 blok türü
+	var bomb := Assets.model("bmb_commit")
+	place.call(bomb)
+	var tip := bomb.find_child("FuseTip", true, false) as Node3D
+	if tip:
+		_spawn_warm("vfx_fuse", {"center": tip.global_position}, tip)
+	for kind: String in WARM_POWERUPS:
+		place.call(Assets.model("pwr_" + kind))
+	for model_key: String in ArenaView.PLAYER_MODELS:
+		var m := Assets.model(model_key)
+		m.scale = Vector3.ONE * ArenaView.CHAR_SCALE
+		place.call(m)
+		var ap := m.find_child("AnimationPlayer", true, false) as AnimationPlayer
+		if ap:
+			for clip in ["walk", "place", "eliminated", "win"]:
+				if ap.has_animation(clip):
+					ap.play(clip)
+					break
+	for block_key: String in WARM_BLOCKS:
+		place.call(Assets.model(block_key))
+	# Efektler: gerçek oyundaki çağrılarla aynı ctx; renk/tür/boyut varyantlarının hepsi
+	var mid := GameState.cell_to_world(Vector2(6, 5))
+	for arms in [[Vector2(0, 0)], [Vector2(0, 0), Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1)],
+			[Vector2(0, 0), Vector2(1, 0), Vector2(2, 0), Vector2(-1, 0), Vector2(-2, 0), Vector2(0, 1), Vector2(0, 2), Vector2(0, -1), Vector2(0, -2)]]:
+		var world_cells: Array[Vector3] = []
+		for a: Vector2 in arms:
+			world_cells.append(mid + Vector3(a.x, 0.0, a.y))
+		_spawn_warm("vfx_explosion", {"cells": world_cells, "center": mid})
+	_spawn_warm("vfx_crate_break", {"center": mid + Vector3(1, 0, 1)})
+	_spawn_warm("vfx_server_drop", {"center": mid + Vector3(-1, 0, 1)})
+	for kind: String in WARM_POWERUPS:
+		_spawn_warm("vfx_powerup_spawn", {"center": mid + Vector3(0, 0, -1), "kind": kind})
+	for model_key: String in ArenaView.PLAYER_MODELS:
+		var color: Color = Assets.PLAYER_COLORS.get(model_key, Color.WHITE)
+		_spawn_warm("vfx_eliminate", {"center": mid + Vector3(-1, 0, -1), "color": color})
+		_spawn_warm("vfx_confetti", {"center": Vector3(0, 3, 0), "color": color})
+	_spawn_warm("vfx_shield", {"center": mid, "color": Color("#4285F4")})
+
+	for i in WARM_FRAMES:
+		await RenderingServer.frame_post_draw
+	holder.queue_free()
+	cover.queue_free()
+	PerfProbe.span("warm_draw", t0)
+
+
+func _spawn_warm(key: String, ctx: Dictionary, parent: Node = null) -> void:
+	var v := Assets.vfx(key)
+	ctx["reduced"] = false
+	(parent if parent else _view.get_node_or_null("WarmDraw")).add_child(v)
+	if v.has_method("play"):
+		v.call("play", ctx)
+
+
 func _reduced() -> bool:
 	return Settings.reduced_fx
 
