@@ -65,7 +65,7 @@ func _header(col: Control, text: String, sub := "") -> void:
 func _main_screen() -> void:
 	_clear("main", Callable())
 	var col := UiKit.column(_content)
-	col.add_child(UiKit.title("MERGE CONFLICT", 72))
+	col.add_child(UiKit.logo("MERGE CONFLICT"))
 	var sub := UiKit.text("GDG Games · bomba arenası", 22, Color(0.6, 0.65, 0.75))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(sub)
@@ -100,9 +100,16 @@ func _slots_screen() -> void:
 	_header(col, "Oyuncular", "Sol/sağ ile değiştir · Gamepad seçiliyken düğmeye A'ya bas")
 	for i in 4:
 		var row := UiKit.CycleRow.new("Slot %d · %s" % [i + 1, SLOT_NAMES[i]], SLOT_OPTIONS, 0)
-		row.custom_minimum_size = Vector2(620, 58)
+		row.custom_minimum_size = Vector2(560, 58)
 		row.changed.connect(_on_slot_changed.bind(i))
-		col.add_child(row)
+		var holder := HBoxContainer.new()
+		holder.add_theme_constant_override("separation", 10)
+		var badge := UiKit.badge(i, 48)
+		if badge:
+			holder.add_child(badge)
+		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		holder.add_child(row)
+		col.add_child(holder)
 		_slot_rows.append(row)
 	var arena_keys: Array = MatchSetup.ARENAS.keys()
 	var arena_row := UiKit.CycleRow.new("Arena", MatchSetup.ARENAS.values(), maxi(0, arena_keys.find(MatchSetup.arena)))
