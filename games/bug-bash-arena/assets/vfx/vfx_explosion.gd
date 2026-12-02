@@ -1,9 +1,12 @@
-## Tek seferlik efekt: + şeklinde ateş çizgisi/alev billboard'ları, pofuduk duman ve kısa flaş.
+## Tek seferlik efekt (T-21b revizyonu):
+## Merkezden kollara akan/uzayan turuncu->kırmızı alev şeritleri (0.5 sn),
+## beyaz-sarı çekirdek, kol uçlarında kıvrılan alev dili ve koyu duman bulutu (1.0 sn).
 ## ASSET_SPEC §6: play(ctx) -> queue_free(). Performans: efekt başına <= 200 partikül.
 extends Node3D
 
-const TEX_FLAME := preload("res://assets/vfx/tex/spr_flame.png")
+const TEX_STREAK := preload("res://assets/vfx/tex/spr_flame_streak.png")
 const TEX_GLOW := preload("res://assets/vfx/tex/spr_glow.png")
+const SHADER_RIBBON := preload("res://assets/vfx/flame_ribbon.gdshader")
 const MAX_ACTIVE_LIGHTS := 2
 
 static var _active_lights := 0
@@ -16,110 +19,153 @@ func play(ctx: Dictionary) -> void:
 	if cells.is_empty():
 		cells = [center]
 
-	# Paylaşımlı alev materyali (Compatibility: unshaded + additive)
-	var flame_mat := StandardMaterial3D.new()
-	flame_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	flame_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD if not reduced else BaseMaterial3D.BLEND_MODE_MIX
-	flame_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	flame_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	flame_mat.albedo_texture = TEX_FLAME
-	flame_mat.albedo_color = Color("#FFCA28") if reduced else Color("#FFFFFF")
-
-	var beam_mat := StandardMaterial3D.new()
-	beam_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	beam_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	beam_mat.albedo_color = Color(1.0, 0.55, 0.08, 0.85)
-
-	var flame_quad := QuadMesh.new()
-	flame_quad.size = Vector2(1.05, 1.05)
-	flame_quad.material = flame_mat
-
-	var beam_box := BoxMesh.new()
-	beam_box.size = Vector3(0.86, 0.28, 0.86)
-	beam_box.material = beam_mat
-
-	var anim_nodes: Array[Node3D] = []
+	# 1) 4 yön kolunun uzunluğunu (+X, -X, +Z, -Z) ctx.cells'ten hesapla
+	var arm_dirs := [
+		Vector3(1, 0, 0),
+		Vector3(-1, 0, 0),
+		Vector3(0, 0, 1),
+		Vector3(0, 0, -1),
+	]
+	var arm_lens := [0.0, 0.0, 0.0, 0.0]
 	for p_var in cells:
-		var p: Vector3 = p_var
-		var holder := Node3D.new()
-		holder.position = p + Vector3(0.0, 0.36, 0.0)
-		holder.scale = Vector3.ONE * 0.2
-		add_child(holder)
+		var d: Vector3 = p_var - center
+		if d.x > 0.25 and absf(d.z) < 0.45:
+			arm_lens[0] = maxf(arm_lens[0], d.x)
+		elif d.x < -0.25 and absf(d.z) < 0.45:
+			arm_lens[1] = maxf(arm_lens[1], -d.x)
+		elif d.z > 0.25 and absf(d.x) < 0.45:
+			arm_lens[2] = maxf(arm_lens[2], d.z)
+		elif d.z < -0.25 and absf(d.x) < 0.45:
+			arm_lens[3] = maxf(arm_lens[3], -d.z)
 
-		var beam := MeshInstance3D.new()
-		beam.mesh = beam_box
-		holder.add_child(beam)
+	# 2) Paylaşımlı alev şeridi shader materyali (turuncu -> kırmızı, u=0 merkez -> u=1 kıvrılan uç)
+	var ribbon_mat := ShaderMaterial.new()
+	ribbon_mat.shader = SHADER_RIBBON
+	ribbon_mat.set_shader_parameter("flame_tex", TEX_STREAK)
+	ribbon_mat.set_shader_parameter("flow_speed", 0.0 if reduced else 2.8)
+	ribbon_mat.set_shader_parameter("dissolve", 0.0)
+	ribbon_mat.set_shader_parameter("intensity", 1.05 if reduced else 1.30)
 
-		var fb := MeshInstance3D.new()
-		fb.mesh = flame_quad
-		fb.position.y = 0.14
-		holder.add_child(fb)
+	var arm_pivots: Array[Node3D] = []
+	for i in range(4):
+		var dist: float = arm_lens[i]
+		if dist <= 0.05:
+			continue
+		var total_len := dist + 0.62  # kıvrılan alev dili son hücre ucunu sarar
+		var dir: Vector3 = arm_dirs[i]
+		var pivot := Node3D.new()
+		pivot.position = center + Vector3(0.0, 0.36, 0.0)
+		pivot.rotation.y = atan2(-dir.z, dir.x)
+		pivot.scale = Vector3(0.12, 0.85, 0.85)
+		add_child(pivot)
 
-		anim_nodes.append(holder)
+		# Yatay (üstten kamerada geniş görünen) + dikey çapraz şerit
+		var q_horiz := QuadMesh.new()
+		q_horiz.size = Vector2(total_len, 1.38)
+		q_horiz.material = ribbon_mat
+		var mh := MeshInstance3D.new()
+		mh.mesh = q_horiz
+		mh.position = Vector3(total_len * 0.5, 0.0, 0.0)
+		mh.rotation_degrees.x = -90.0
+		pivot.add_child(mh)
 
-	# Alev ölçek animasyonu (hızlı açılış -> kısa bekleme -> sönüş)
-	var tw := create_tween()
-	tw.set_parallel(true)
-	for n in anim_nodes:
-		tw.tween_property(n, "scale", Vector3.ONE * (0.95 if reduced else 1.12), 0.06).set_trans(Tween.TRANS_BACK)
-	tw.chain().set_parallel(true)
-	for n in anim_nodes:
-		tw.tween_property(n, "scale", Vector3.ONE * 0.02, 0.26).set_delay(0.18).set_trans(Tween.TRANS_QUAD)
-	tw.chain().tween_callback(func():
-		for n in anim_nodes:
-			if is_instance_valid(n):
-				n.visible = false
+		var q_vert := QuadMesh.new()
+		q_vert.size = Vector2(total_len, 1.15)
+		q_vert.material = ribbon_mat
+		var mv := MeshInstance3D.new()
+		mv.mesh = q_vert
+		mv.position = Vector3(total_len * 0.5, 0.14, 0.0)
+		pivot.add_child(mv)
+
+		arm_pivots.append(pivot)
+
+	# Alev şeritleri merkezden dışa hızla uzar, 0.50 sn içinde eriyerek söner
+	var rtw := create_tween()
+	rtw.set_parallel(true)
+	for piv in arm_pivots:
+		rtw.tween_property(piv, "scale", Vector3(1.0, 1.0, 1.0), 0.09).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
+	rtw.tween_method(func(v: float):
+		ribbon_mat.set_shader_parameter("dissolve", v)
+	, 0.0, 1.0, 0.36).set_delay(0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	rtw.chain().tween_callback(func():
+		for piv in arm_pivots:
+			if is_instance_valid(piv):
+				piv.visible = false
 	)
 
-	# Kısa çekirdek ışık parlaması + gölgesiz OmniLight3D (en fazla 2 eşzamanlı, <= 0.15 sn; reduced'da kapalı)
-	if not reduced:
-		if _active_lights < MAX_ACTIVE_LIGHTS:
-			_active_lights += 1
-			var flash := OmniLight3D.new()
-			flash.position = center + Vector3(0.0, 0.8, 0.0)
-			flash.light_color = Color("#FFAE38")
-			flash.light_energy = 2.6
-			flash.omni_range = 5.5
-			flash.shadow_enabled = false
-			add_child(flash)
-			var ltw := create_tween()
-			ltw.tween_property(flash, "light_energy", 0.0, 0.14)
-			ltw.tween_callback(func():
-				_active_lights = maxi(0, _active_lights - 1)
-				if is_instance_valid(flash):
-					flash.queue_free()
-			)
+	# 3) Merkez beyaz-sarı çekirdek + dış turuncu-kırmızı halesi (0.45 sn)
+	var core_outer := MeshInstance3D.new()
+	var oq := QuadMesh.new()
+	oq.size = Vector2(1.85, 1.85)
+	var omat := StandardMaterial3D.new()
+	omat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	omat.blend_mode = BaseMaterial3D.BLEND_MODE_MIX if reduced else BaseMaterial3D.BLEND_MODE_ADD
+	omat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	omat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	omat.albedo_texture = TEX_GLOW
+	omat.albedo_color = Color("#FF4D00")
+	oq.material = omat
+	core_outer.mesh = oq
+	core_outer.position = center + Vector3(0.0, 0.45, 0.0)
+	add_child(core_outer)
 
-		var core := MeshInstance3D.new()
-		var cq := QuadMesh.new()
-		cq.size = Vector2(2.1, 2.1)
-		var cmat := StandardMaterial3D.new()
-		cmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		cmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-		cmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		cmat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-		cmat.albedo_texture = TEX_GLOW
-		cmat.albedo_color = Color("#FFF7D6")
-		cq.material = cmat
-		core.mesh = cq
-		core.position = center + Vector3(0.0, 0.55, 0.0)
-		add_child(core)
-		var ctw := create_tween()
-		ctw.tween_property(core, "scale", Vector3.ONE * 1.4, 0.06)
-		ctw.tween_property(core, "scale", Vector3.ONE * 0.01, 0.12)
-		ctw.tween_callback(core.queue_free)
+	var core_inner := MeshInstance3D.new()
+	var iq := QuadMesh.new()
+	iq.size = Vector2(1.15, 1.15)
+	var imat := StandardMaterial3D.new()
+	imat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	imat.blend_mode = BaseMaterial3D.BLEND_MODE_MIX if reduced else BaseMaterial3D.BLEND_MODE_ADD
+	imat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	imat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	imat.albedo_texture = TEX_GLOW
+	imat.albedo_color = Color("#FFF7D6")
+	iq.material = imat
+	core_inner.mesh = iq
+	core_inner.position = center + Vector3(0.0, 0.50, 0.0)
+	add_child(core_inner)
 
-	# Pofuduk stilize duman bulutu (CPUParticles3D, toplam bütçe <= 48 normal / <= 18 reduced)
-	var max_total := 18 if reduced else 48
-	var sample_step := maxi(1, int(ceil(float(cells.size()) / 8.0)))
+	var ctw := create_tween()
+	ctw.set_parallel(true)
+	ctw.tween_property(core_outer, "scale", Vector3.ONE * 1.15, 0.08)
+	ctw.tween_property(core_inner, "scale", Vector3.ONE * 1.10, 0.07)
+	ctw.tween_property(omat, "albedo_color:a", 0.0, 0.36).set_delay(0.10)
+	ctw.tween_property(imat, "albedo_color:a", 0.0, 0.24).set_delay(0.08)
+	ctw.chain().tween_callback(func():
+		if is_instance_valid(core_outer):
+			core_outer.queue_free()
+		if is_instance_valid(core_inner):
+			core_inner.queue_free()
+	)
+
+	# 4) Kısa gölgesiz OmniLight3D flaşı (en fazla 2 eşzamanlı, <= 0.14 sn; reduced'da kapalı)
+	if not reduced and _active_lights < MAX_ACTIVE_LIGHTS:
+		_active_lights += 1
+		var flash := OmniLight3D.new()
+		flash.position = center + Vector3(0.0, 0.85, 0.0)
+		flash.light_color = Color("#FF7A1A")
+		flash.light_energy = 2.4
+		flash.omni_range = 5.2
+		flash.shadow_enabled = false
+		add_child(flash)
+		var ltw := create_tween()
+		ltw.tween_property(flash, "light_energy", 0.0, 0.14)
+		ltw.tween_callback(func():
+			_active_lights = maxi(0, _active_lights - 1)
+			if is_instance_valid(flash):
+				flash.queue_free()
+		)
+
+	# 5) Turuncu -> kırmızı -> koyu duman bulutu (ömür 1.0 sn; toplam <= 44 normal / <= 16 reduced)
+	var max_total := 16 if reduced else 44
+	var sample_step := maxi(1, int(ceil(float(cells.size()) / 7.0)))
 	var smoke_pts: Array[Vector3] = []
 	for i in range(0, cells.size(), sample_step):
 		smoke_pts.append(cells[i])
 	var per_pt := maxi(2, int(max_total / maxi(1, smoke_pts.size())))
 
 	var smoke_mesh := SphereMesh.new()
-	smoke_mesh.radius = 0.24
-	smoke_mesh.height = 0.48
+	smoke_mesh.radius = 0.26
+	smoke_mesh.height = 0.52
 	smoke_mesh.radial_segments = 8
 	smoke_mesh.rings = 4
 	var smat := StandardMaterial3D.new()
@@ -129,36 +175,37 @@ func play(ctx: Dictionary) -> void:
 	smoke_mesh.material = smat
 
 	var sgrad := Gradient.new()
-	sgrad.set_color(0, Color(0.95, 0.85, 0.72, 0.85))
-	sgrad.add_point(0.35, Color(0.84, 0.86, 0.88, 0.70))
-	sgrad.set_color(1, Color(0.55, 0.58, 0.62, 0.0))
+	sgrad.set_color(0, Color(1.0, 0.50, 0.12, 0.88))     # sıcak turuncu taban
+	sgrad.add_point(0.22, Color(0.88, 0.26, 0.14, 0.82)) # kırmızı-turuncu geçiş
+	sgrad.add_point(0.50, Color(0.32, 0.34, 0.38, 0.72)) # koyu duman
+	sgrad.set_color(1, Color(0.18, 0.20, 0.24, 0.0))     # sönen koyu duman
 
 	var scurve := Curve.new()
 	scurve.add_point(Vector2(0.0, 0.45))
-	scurve.add_point(Vector2(0.45, 1.15))
-	scurve.add_point(Vector2(1.0, 0.35))
+	scurve.add_point(Vector2(0.40, 1.18))
+	scurve.add_point(Vector2(1.0, 0.40))
 
 	for sp in smoke_pts:
 		var smoke := CPUParticles3D.new()
-		smoke.position = sp + Vector3(0.0, 0.3, 0.0)
+		smoke.position = sp + Vector3(0.0, 0.32, 0.0)
 		smoke.one_shot = true
-		smoke.explosiveness = 0.85
+		smoke.explosiveness = 0.82
 		smoke.amount = per_pt
-		smoke.lifetime = 0.95
+		smoke.lifetime = 1.0
 		smoke.randomness = 0.25
 		smoke.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
-		smoke.emission_sphere_radius = 0.25
+		smoke.emission_sphere_radius = 0.24
 		smoke.direction = Vector3(0.0, 1.0, 0.0)
-		smoke.spread = 55.0
-		smoke.initial_velocity_min = 0.8
-		smoke.initial_velocity_max = 1.9
-		smoke.gravity = Vector3(0.0, 0.4, 0.0)
-		smoke.damping_min = 1.2
-		smoke.damping_max = 1.8
+		smoke.spread = 52.0
+		smoke.initial_velocity_min = 0.9
+		smoke.initial_velocity_max = 2.0
+		smoke.gravity = Vector3(0.0, 0.45, 0.0)
+		smoke.damping_min = 1.3
+		smoke.damping_max = 1.9
 		smoke.mesh = smoke_mesh
 		smoke.color_ramp = sgrad
 		smoke.scale_amount_curve = scurve
 		smoke.emitting = true
 		add_child(smoke)
 
-	get_tree().create_timer(1.25).timeout.connect(queue_free)
+	get_tree().create_timer(1.30).timeout.connect(queue_free)
