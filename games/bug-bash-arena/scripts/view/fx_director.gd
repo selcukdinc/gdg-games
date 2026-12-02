@@ -6,6 +6,9 @@ extends Node
 const SHAKE_EXPLOSION := 0.35
 const SHAKE_DECAY := 2.5
 const SHAKE_MAX_OFFSET := 0.25
+## Maç kurulurken shader ısındırması (T-21d): Compatibility/WebGL'de ilk çizimdeki derleme takılmasını önler.
+const PREWARM_KEYS := ["vfx_explosion", "vfx_fuse", "vfx_crate_break", "vfx_powerup_spawn",
+	"vfx_eliminate", "vfx_confetti", "vfx_shield", "vfx_server_drop"]
 
 var _view: Node3D
 var _state: GameState
@@ -25,6 +28,25 @@ func setup(view: Node3D, state: GameState, camera: Camera3D) -> void:
 	state.powerup_spawned.connect(_on_powerup_spawned)
 	state.server_dropped.connect(_on_server_dropped)
 	state.round_ended.connect(_on_round_ended)
+	_prewarm()
+
+
+## Her vfx sahnesinin kök script'inde `static func prewarm(parent)` varsa çağırır; yoksa (greybox) atlar.
+func _prewarm() -> void:
+	for key: String in PREWARM_KEYS:
+		var path := "res://assets/vfx/%s.tscn" % key
+		if not ResourceLoader.exists(path):
+			continue
+		var scene := load(path) as PackedScene
+		if scene == null:
+			continue
+		var script: Script = null
+		var st := scene.get_state()
+		for i in st.get_node_property_count(0):
+			if st.get_node_property_name(0, i) == "script":
+				script = st.get_node_property_value(0, i)
+		if script and script.has_method("prewarm"):
+			script.call("prewarm", _view)
 
 
 func _reduced() -> bool:
