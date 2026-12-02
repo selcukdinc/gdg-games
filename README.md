@@ -30,7 +30,7 @@ site/                  statik vitrin (index.html, games.json, assets/)
 games/<slug>/          Godot projeleri (project.godot, scenes/, scripts/, assets/, game.json)
 tools/                 check_size.py, check_links.py, build_games_json.py, export_web.sh
 docs/                  ADR'ler, ASSET_SPEC.md, OWNERSHIP.md, CONTROLS.md
-.github/workflows/     CI (export, games.json üretimi, Cloudflare Pages yayını)
+.github/workflows/     GitHub Actions iş akışları (şu an kapalı; bkz. CI bölümü)
 ```
 
 Dosya sahipliği ve git akışı için [docs/OWNERSHIP.md](docs/OWNERSHIP.md) dosyasına bakın.
@@ -46,7 +46,7 @@ python3 -m http.server -d site
 
 Ardından tarayıcıda http://localhost:8000 adresini açın.
 
-Oyun sayfaları (`site/games/<slug>/`) yalnızca export edildikten sonra oluşur. Export, CI'da otomatik yapılır. Yerelde oyunu export etmek için:
+Oyun sayfaları (`site/games/<slug>/`) yalnızca export edildikten sonra oluşur. Export yerelde yapılır (GitHub Actions kapalıyken yerel araçlar esastır). Oyunu export etmek için:
 
 ```sh
 tools/export_web.sh
@@ -73,6 +73,14 @@ python3 tools/build_games_json.py
 ```
 
 Her script `--help` ile kullanımını gösterir.
+
+## CI
+
+GitHub Actions (`.github/workflows/`) şu an kapalıdır; fatura nedeniyle uzun süre kapalı kalacak. Workflow dosyaları silinmedi, Actions yeniden açıldığında kullanılabilir. Bu sürede kalıcı yol yerel araçlardır:
+
+- **Birleştirmeden önce:** `sh tools/ci_local.sh` (GUT testleri, export, games.json, boyut, link ve smoke testi; ilk hatada durur, sonunda özet yazar). Hızlı kontrol için `sh tools/ci_local.sh --quick` (yalnız testler, games.json ve mevcut build çıktısı üzerinde boyut ve link).
+- **Yayın (canlı vitrin):** `tools/deploy_local.sh --production`
+- **Sürüm:** `tools/package_release.sh` ile zip'leri üretin, ardından `gh release create vX.Y.Z build/*-web.zip --generate-notes` (ya da tek adımda `tools/package_release.sh --upload vX.Y.Z`).
 
 ## Teknik notlar
 
