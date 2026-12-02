@@ -1,1 +1,80 @@
-# gdg-games
+# GDG Games
+
+GDG on Campus Selçuk University topluluğu için tarayıcıda kurulumsuz çalışan oyunların vitrini.
+
+- **Canlı adres:** https://games.selcukdinc.dev
+- **İlk oyun:** Bug Bash Arena (çalışma adı), Godot 4 ile yapılmış 3D bomba arena oyunu. 1 kişi botlara karşı, 2–4 kişi aynı bilgisayarda oynanır.
+
+> Bu proje GDG on Campus Selçuk University topluluk projesi için yapıldı; resmi GDG sitesi değildir.
+
+## Ne var?
+
+- Statik vitrin sitesi (`site/`): build adımı ve framework yok. Oyun kartları `site/games.json` dosyasından üretilir.
+- Oyunlar (`games/<slug>/`): her oyun kendi Godot 4 projesidir ve kendi `game.json` kaydını taşır.
+- Araçlar (`tools/`): boyut kontrolü, link kontrolü ve `games.json` üretici.
+
+Yeni bir oyun eklemek için [CONTRIBUTING.md](CONTRIBUTING.md) dosyasına bakın.
+
+## Klasör yapısı
+
+```
+site/                  statik vitrin (index.html, games.json, assets/)
+  games/<slug>/        CI burada oyunun web export'unu yerleştirir (repoda commit edilmez)
+games/<slug>/          Godot projeleri (project.godot, scenes/, scripts/, assets/, game.json)
+tools/                 check_size.py, check_links.py, build_games_json.py, export_web.sh
+docs/                  ADR'ler, ASSET_SPEC.md, OWNERSHIP.md, CONTROLS.md
+.github/workflows/     CI (export, games.json üretimi, Cloudflare Pages yayını)
+```
+
+Dosya sahipliği ve git akışı için [docs/OWNERSHIP.md](docs/OWNERSHIP.md) dosyasına bakın.
+Oyun kontrolleri için [docs/CONTROLS.md](docs/CONTROLS.md) dosyasına bakın.
+
+## Yerelde çalıştırma
+
+Siteyi yerelde açmak için Python 3 yeterlidir:
+
+```sh
+python3 -m http.server -d site
+```
+
+Ardından tarayıcıda http://localhost:8000 adresini açın.
+
+Oyun sayfaları (`site/games/<slug>/`) yalnızca export edildikten sonra oluşur. Export, CI'da otomatik yapılır. Yerelde oyunu export etmek için:
+
+```sh
+tools/export_web.sh
+```
+
+> `tools/export_web.sh` henüz eklenmedi; Godot web export'u ile birlikte gelecek. Godot sürümü [ADR-0001](docs/adr/ADR-0001-godot-surumu-ve-dil.md) ile sabitlenmiştir.
+
+Export çıktısının boyutunu kontrol etmek için:
+
+```sh
+python3 tools/check_size.py site/games/bug-bash-arena
+```
+
+Site içindeki bağlantıları ve `games.json` yollarını kontrol etmek için:
+
+```sh
+python3 tools/check_links.py site
+```
+
+`site/games.json` dosyasını `games/*/game.json` kayıtlarından yeniden üretmek için:
+
+```sh
+python3 tools/build_games_json.py
+```
+
+Her script `--help` ile kullanımını gösterir.
+
+## Teknik notlar
+
+- Godot sürümü: 4.7.2 (stable). Renderer: Compatibility (WebGL 2). Dil: GDScript.
+- Web export tek iş parçacıklıdır (thread support kapalı); COOP/COEP başlıkları gerekmez.
+- Tüm yollar göreli yazılmıştır. Site `/`, `/GDG-Games/` veya `/games/` alt yollarında değişiklik yapılmadan çalışmalıdır.
+- Boyut sınırları: hiçbir dosya 25 MiB'ı geçemez, `.pck` 15 MiB'ın altında olmalı, toplam gzip boyutu 20 MiB'ın altında olmalı.
+
+## Lisans
+
+Bu repodaki kod ve belgeler [MIT Lisansı](LICENSE) altındadır.
+Oyun ses ve müzik lisansları `CREDITS.md` dosyasında listelenir (henüz eklenmedi).
