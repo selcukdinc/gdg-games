@@ -7,7 +7,51 @@ const THEME_PATH := "res://assets/ui/ui_theme.tres"
 const ACCENT := Color("#4285F4")
 const BG := Color(0.07, 0.08, 0.11, 0.92)
 
+const BADGES := ["badge_p1_blue", "badge_p2_red", "badge_p3_yellow", "badge_p4_green"]
+
 static var _theme: Theme
+
+
+static func tex(path: String) -> Texture2D:
+	return load(path) as Texture2D if ResourceLoader.exists(path) else null
+
+
+## Renk körü dostu aksesuarlı oyuncu rozeti (yoksa null)
+static func badge(player_id: int, size := 40) -> TextureRect:
+	var t := tex("res://assets/ui/%s.png" % BADGES[player_id])
+	if t == null:
+		return null
+	var r := TextureRect.new()
+	r.texture = t
+	r.custom_minimum_size = Vector2(size, size)
+	r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	r.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	return r
+
+
+static func icon(kind: String, size := 28) -> TextureRect:
+	var t := tex("res://assets/ui/icons/ico_%s.png" % kind)
+	if t == null:
+		return null
+	var r := TextureRect.new()
+	r.texture = t
+	r.custom_minimum_size = Vector2(size, size)
+	r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	r.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	return r
+
+
+## Ana menü logosu: görsel varsa TextureRect (oran korunur), yoksa yazı
+static func logo(fallback_text: String, height := 150) -> Control:
+	var t := tex("res://assets/ui/logo_merge_conflict.png")
+	if t == null:
+		return title(fallback_text, 72)
+	var r := TextureRect.new()
+	r.texture = t
+	r.custom_minimum_size = Vector2(0, height)
+	r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	r.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	return r
 
 
 static func theme() -> Theme:
@@ -58,6 +102,15 @@ static func _build_theme() -> Theme:
 	t.set_stylebox("grabber_area", "HSlider", fill)
 	t.set_stylebox("grabber_area_highlight", "HSlider", fill)
 	return t
+
+
+## Retro (Press Start 2P) başlık: yazı tipinde Türkçe harfler olmayabilir; yalnızca ASCII metinlerde kullan.
+static func retro(text: String, size := 28) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.theme_type_variation = &"RetroLabel"
+	l.add_theme_font_size_override("font_size", size)
+	return l
 
 
 static func title(text: String, size := 64) -> Label:

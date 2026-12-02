@@ -4,6 +4,10 @@ class_name ArenaView
 extends Node3D
 
 const PLAYER_MODELS := ["chr_blue", "chr_red", "chr_yellow", "chr_green"]
+## Karakterlerin görsel ölçeği (hücreye göre küçük görünüyordu). T-30'da şef ayarlar.
+const CHAR_SCALE := 1.25
+## Fitilin son bu kadar saniyesinde bomba nabzı hızlanır
+const FUSE_PANIC_SECONDS := 0.6
 const BLOCK_MODELS := {
 	GameState.Tile.WALL: "blk_wall", GameState.Tile.BORDER: "blk_border",
 	GameState.Tile.CRATE: "blk_bug", GameState.Tile.SERVER: "blk_server",
@@ -25,6 +29,10 @@ var _powerup_nodes: Dictionary = {}   # Vector2i -> Node3D
 var _match_over := false
 var hud: Hud
 var _time := 0.0
+var _anim_players: Dictionary = {}   # oyuncu kimliği -> AnimationPlayer (GLB'de klip yoksa yok)
+var _anim_lock: Dictionary = {}      # oyuncu kimliği -> bu zamana (sn) kadar `place` gibi tek seferlik klip sürer
+var _elim_visible_until: Dictionary = {}   # oyuncu kimliği -> eleme klibi bitene kadar görünür kal
+var _winner_id := -1
 
 
 func _ready() -> void:
@@ -52,6 +60,7 @@ func _ready() -> void:
 	state.explosion_started.connect(_on_explosion_started)
 	state.crate_destroyed.connect(_on_crate_destroyed)
 	state.player_eliminated.connect(_on_player_eliminated)
+	state.bomb_placed.connect(_on_player_bomb_anim)
 	state.powerup_spawned.connect(_on_powerup_spawned)
 	state.powerup_collected.connect(_on_powerup_removed)
 	state.powerup_destroyed.connect(_on_powerup_removed)
@@ -98,16 +107,21 @@ func _physics_process(delta: float) -> void:
 func _process(delta: float) -> void:
 	_time += delta
 	var f := Engine.get_physics_interpolation_fraction()
+	var now := Time.get_ticks_msec() / 1000.0
 	for p: PlayerState in state.players():
 		var n: Node3D = _player_nodes[p.id]
-		n.visible = p.alive
-		if not p.alive:
-			continue
-		var pos := p.prev_pos.lerp(p.pos, f)
+		n.visible = p.alive or now < float(_elim_visible_until.get(p.id, 0.0))
 		var moving := p.prev_pos != p.pos
-		n.position = GameState.cell_to_world(pos) + Vector3(0, absf(sin(_time * 14.0)) * 0.08 if moving else 0.0, 0)
-		var target_yaw := atan2(float(p.facing.x), float(p.facing.y))
-		n.rotation.y = lerp_angle(n.rotation.y, target_yaw, minf(1.0, delta * 18.0))
+		var pos := p.prev_pos.lerp(p.pos, f)
+		var bob := 0.0
+		if _anim_players.has(p.id):
+			_update_anim(p, moving, now)
+		elif moving:
+			bob = absf(sin(_time * 14.0)) * 0.08   # klip yok: prosedürel zıplama
+		if p.alive:
+			n.position = GameState.cell_to_world(pos) + Vector3(0, bob, 0)
+			var target_yaw := atan2(float(p.facing.x), float(p.facing.y))
+			n.rotation.y = lerp_angle(n.rotation.y, target_yaw, minf(1.0, delta * 18.0))
 	for n: Node3D in _powerup_nodes.values():
 		n.rotation.y += delta * 2.0
 		n.position.y = 0.12 + 0.08 * sin(_time * 4.0)
@@ -120,11 +134,17 @@ func _process(delta: float) -> void:
 		var urgency := 1.0 - clampf(b.fuse_left / maxf(0.01, state.config.fuse_seconds), 0.0, 1.0)
 		var body := bn.get_node_or_null("Body") as MeshInstance3D
 		if body:
-			var pulse := 1.0 + (0.08 + 0.12 * urgency) * sin(_time * (6.0 + 14.0 * urgency))
-			body.scale = Vector3.ONE * pulse
+			var panic := b.fuse_left <= FUSE_PANIC_SECONDS
+			var freq := 6.0 + 14.0 * urgency + (16.0 if panic else 0.0)
+			var amp := 0.08 + 0.12 * urgency + (0.08 if panic else 0.0)
+			body.scale = Vector3.ONE * (1.0 + amp * sin(_time * freq))
 			var mat := body.material_override as StandardMaterial3D
+			if mat == null:
+				mat = body.get_active_material(0) as StandardMaterial3D
 			if mat and mat.emission_enabled:
-				mat.emission_energy_multiplier = 0.2 + 2.5 * urgency * (0.5 + 0.5 * sin(_time * 20.0))
+				# Az efekt: yanıp sönme yok, sabit artış (ışık hassasiyeti)
+				var flicker := 1.0 if Settings.reduced_fx else (0.5 + 0.5 * sin(_time * (20.0 + (20.0 if panic else 0.0))))
+				mat.emission_energy_multiplier = 0.2 + (3.5 if panic else 2.5) * urgency * flicker
 
 
 # ---------------------------------------------------------------- kurulum
@@ -139,6 +159,10 @@ func _on_round_started(_round: int) -> void:
 	for n in _player_nodes:
 		n.queue_free()
 	_player_nodes.clear()
+	_anim_players.clear()
+	_anim_lock.clear()
+	_elim_visible_until.clear()
+	_winner_id = -1
 	for n in _powerup_nodes.values():
 		n.queue_free()
 	_powerup_nodes.clear()
@@ -154,8 +178,15 @@ func _on_round_started(_round: int) -> void:
 	for p: PlayerState in state.players():
 		var n := Assets.model(PLAYER_MODELS[p.id])
 		n.position = GameState.cell_to_world(p.pos)
+		n.scale = Vector3.ONE * CHAR_SCALE
 		add_child(n)
 		_player_nodes.append(n)
+		var ap := n.find_child("AnimationPlayer", true, false) as AnimationPlayer
+		if ap and ap.has_animation("idle") and ap.has_animation("walk"):
+			for clip in ["idle", "walk"]:
+				ap.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
+			_anim_players[p.id] = ap
+			ap.play("idle")
 
 
 func _on_bomb_placed(bomb_id: int, cell: Vector2i, _owner_id: int, _fuse: float) -> void:
@@ -203,12 +234,42 @@ func _on_server_dropped(cell: Vector2i) -> void:
 	_blocks[cell] = n
 
 
-func _on_round_ended(_winner_id: int) -> void:
+func _on_round_ended(winner_id: int) -> void:
+	_winner_id = winner_id
 	# Maç bitmediyse kısa bir bekleyişten sonra sonraki tur
 	await get_tree().create_timer(3.5, false).timeout
 	if not _match_over and is_inside_tree():
 		state.start_round()
 
 
-func _on_player_eliminated(_id: int, _cell: Vector2i, _by_id: int) -> void:
-	pass   # görünürlük _process'te alive'a bağlı; efekt FxDirector'da
+func _on_player_eliminated(id: int, _cell: Vector2i, _by_id: int) -> void:
+	# Düğüm hemen gizlenmez: `eliminated` klibi bitene kadar görünür (efekt FxDirector'da)
+	var ap: AnimationPlayer = _anim_players.get(id)
+	var secs := 0.6
+	if ap and ap.has_animation("eliminated"):
+		ap.play("eliminated")
+		secs = ap.get_animation("eliminated").length
+	_elim_visible_until[id] = Time.get_ticks_msec() / 1000.0 + secs
+
+
+func _on_player_bomb_anim(_bomb_id: int, _cell: Vector2i, owner_id: int, _fuse: float) -> void:
+	var ap: AnimationPlayer = _anim_players.get(owner_id)
+	if ap and ap.has_animation("place"):
+		ap.play("place")
+		_anim_lock[owner_id] = Time.get_ticks_msec() / 1000.0 + ap.get_animation("place").length
+
+
+## Hareket/duruş/kutlama kliplerini seçer; tek seferlik klipler (place) bitene kadar bozulmaz.
+func _update_anim(p: PlayerState, moving: bool, now: float) -> void:
+	var ap: AnimationPlayer = _anim_players[p.id]
+	if not p.alive:
+		return
+	var want := "idle"
+	if _winner_id == p.id and ap.has_animation("win"):
+		want = "win"
+	elif moving:
+		want = "walk"
+	if now < float(_anim_lock.get(p.id, 0.0)) and want != "win":
+		return
+	if ap.current_animation != want:
+		ap.play(want, 0.1)
