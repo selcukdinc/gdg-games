@@ -1,4 +1,4 @@
-# Bug Bash Arena — kontrol tablosu
+# Merge Conflict (slug: bug-bash-arena) — kontrol tablosu
 
 Oyun 2–4 oyuncuyu aynı bilgisayarda destekler. Boş slotlar isteğe bağlı olarak botla doldurulur.
 

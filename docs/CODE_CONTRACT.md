@@ -9,7 +9,7 @@ gövdeyi Sonnet yazar). İmza değişikliği gerekiyorsa Sonnet şefe sorar.
  Girdi cihazı (klavye/gamepad)      Bot AI (ai/)
           │                              │
           ▼                              ▼
-   InputSource ──────► PlayerCommand ◄── BotBrain        (aynı komut tipi: bot insanın yapamadığını yapamaz)
+   InputRouter ──────► PlayerCommand ◄── BotBrain        (aynı komut tipi: bot insanın yapamadığını yapamaz)
                           │
                           ▼
                  GameState.step(dt, commands)            (scripts/sim/  — saf mantık, Node değil, görsel yok)
