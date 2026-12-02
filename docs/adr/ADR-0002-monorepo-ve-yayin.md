@@ -14,3 +14,5 @@ Durum: Kabul edildi · 2026-12-02 · Opus
 https://tkara0.github.io/GDG-Games/ — tek `index.html`, CSS ve JS gömülü, Google Fonts (Press Start 2P, Roboto).
 Kopyası: `docs/reference/talha-site/`. Repo dışarıdan görünmüyor; kaynak yayınlanan sayfadan alındı.
 Bizim sitemizde yazı tipleri yerel (`site/assets/fonts/`), dış bağımlılık yok.
+
+> **Güncelleme:** Yayın hedefi ADR-0004 ile Cloudflare Workers statik varlıkları olarak değişti; görev belgesindeki `wrangler pages deploy` yerine `wrangler deploy` kullanılır.

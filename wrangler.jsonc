@@ -1,0 +1,9 @@
+// Sahibi: Opus. Yayın: Cloudflare Workers statik varlıkları (eski adıyla Pages). ADR-0004.
+{
+  "name": "gdg-games",
+  "compatibility_date": "2026-11-29",
+  "assets": { "directory": "./site", "html_handling": "auto-trailing-slash" },
+  "routes": [{ "pattern": "games.selcukdinc.dev", "custom_domain": true }],
+  "workers_dev": true,
+  "preview_urls": true
+}
