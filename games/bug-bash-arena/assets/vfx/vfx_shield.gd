@@ -1,35 +1,72 @@
-## Sürekli efekt: Firewall kalkanı — oyuncuyu saran yarı saydam altıgen/fasetli Fresnel kabuk.
-## ASSET_SPEC §6: play(ctx), stop() -> queue_free(). Compatibility (WebGL 2) uyumlu.
+## Sürekli efekt (T-21d): Firewall kalkanı — fasetli yarı saydam Fresnel kabuk.
+## Paylaşılan statik önbellek + instance uniform + prewarm(). ASSET_SPEC §6: play(ctx), stop().
 extends Node3D
 
 const SHADER := preload("res://assets/vfx/shield_fresnel.gdshader")
 
+static var _initialized := false
+static var _shell_mesh: SphereMesh
+static var _mat_cache: Dictionary = {}
+
 var _shell: MeshInstance3D
-var _mat: ShaderMaterial
 var _stopping := false
 var _reduced := false
 
 
+static func _ensure_cache() -> void:
+	if _initialized:
+		return
+	_initialized = true
+	_shell_mesh = SphereMesh.new()
+	_shell_mesh.radius = 0.64
+	_shell_mesh.height = 1.28
+	_shell_mesh.radial_segments = 8
+	_shell_mesh.rings = 4
+
+
+static func _get_mat(col: Color) -> ShaderMaterial:
+	var c := col.lerp(Color("#8AB4F8"), 0.35)
+	var key := c.to_html(false)
+	if not _mat_cache.has(key):
+		var m := ShaderMaterial.new()
+		m.shader = SHADER
+		m.set_shader_parameter("shield_color", c)
+		m.set_shader_parameter("rim_power", 2.2)
+		_mat_cache[key] = m
+	return _mat_cache[key]
+
+
+static func prewarm(parent: Node3D) -> void:
+	_ensure_cache()
+	if parent == null or not parent.is_inside_tree():
+		return
+	var holder := Node3D.new()
+	holder.position = Vector3(0.0, 0.5, 0.0)
+	holder.scale = Vector3.ONE * 0.001
+	parent.add_child(holder)
+
+	var mi := MeshInstance3D.new()
+	mi.mesh = _shell_mesh
+	mi.material_override = _get_mat(Color("#4285F4"))
+	mi.set_instance_shader_parameter("alpha_mult", 0.85)
+	mi.set_instance_shader_parameter("pulse_speed", 3.0)
+	holder.add_child(mi)
+
+	parent.get_tree().create_timer(0.08).timeout.connect(holder.queue_free)
+
+
 func play(ctx: Dictionary) -> void:
+	_ensure_cache()
 	var col: Color = ctx.get("color", Color("#4285F4"))
 	_reduced = bool(ctx.get("reduced", false))
 
 	_shell = MeshInstance3D.new()
-	var sm := SphereMesh.new()
-	sm.radius = 0.64
-	sm.height = 1.28
-	sm.radial_segments = 8
-	sm.rings = 4
-	_shell.mesh = sm
+	_shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_shell.mesh = _shell_mesh
+	_shell.material_override = _get_mat(col)
 	_shell.position.y = 0.56
-
-	_mat = ShaderMaterial.new()
-	_mat.shader = SHADER
-	_mat.set_shader_parameter("shield_color", col.lerp(Color("#8AB4F8"), 0.35))
-	_mat.set_shader_parameter("rim_power", 2.2)
-	_mat.set_shader_parameter("alpha_mult", 0.65 if _reduced else 0.90)
-	_mat.set_shader_parameter("pulse_speed", 0.0 if _reduced else 3.2)
-	_shell.material_override = _mat
+	_shell.set_instance_shader_parameter("alpha_mult", 0.65 if _reduced else 0.90)
+	_shell.set_instance_shader_parameter("pulse_speed", 0.0 if _reduced else 3.2)
 	add_child(_shell)
 
 	_shell.scale = Vector3.ONE * 0.2
@@ -53,7 +90,7 @@ func stop() -> void:
 	tw.set_parallel(true)
 	tw.tween_property(_shell, "scale", Vector3.ONE * 1.35, 0.20)
 	tw.tween_method(func(v: float):
-		if _mat:
-			_mat.set_shader_parameter("alpha_mult", v)
+		if is_instance_valid(_shell):
+			_shell.set_instance_shader_parameter("alpha_mult", v)
 	, 0.85, 0.0, 0.20)
 	tw.chain().tween_callback(queue_free)
