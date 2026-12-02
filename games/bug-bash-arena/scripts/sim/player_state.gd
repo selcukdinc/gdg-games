@@ -13,6 +13,8 @@ var bombs_active: int = 0
 var stats: Dictionary = {"speed": 4.0, "range": 1, "max_bombs": 1}
 ## effects: etki adı -> kalan süre (sn) ya da true (süresiz). T-13: firewall, deploy, hotfix, push
 var effects: Dictionary = {}
+## Firewall bir patlamayı emdikten sonra aynı ateşe karşı kısa koruma (sn)
+var grace: float = 0.0
 
 
 func cell() -> Vector2i:
