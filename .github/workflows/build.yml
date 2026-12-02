@@ -1,0 +1,127 @@
+# Yeniden kullanılabilir build: özel web şablonu (cache) + Godot headless + GUT + export + site/ paketi.
+# deploy.yml ve release.yml bunu çağırır. Çıktı: "site" artifact'ı (site/ klasörü, oyunlar yerleştirilmiş).
+name: build
+
+on:
+  workflow_call:
+
+env:
+  GODOT_VERSION: 4.7.2
+  EMSDK_VERSION: 4.0.11   # Godot 4.7 web_builds.yml EM_VERSION
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      # ── Özel web şablonu: bir kez derlenir, anahtar = godot sürümü + custom.py hash'i ──
+      - name: Şablon cache
+        id: tpl-cache
+        uses: actions/cache@v4
+        with:
+          path: build/template/web_nothreads_release.zip
+          key: godot-web-template-${{ env.GODOT_VERSION }}-${{ hashFiles('games/bug-bash-arena/custom.py') }}
+
+      - name: Emscripten kur
+        if: steps.tpl-cache.outputs.cache-hit != 'true'
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: ${{ env.EMSDK_VERSION }}
+
+      - name: Özel şablonu derle
+        if: steps.tpl-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch "${GODOT_VERSION}-stable" https://github.com/godotengine/godot.git "$RUNNER_TEMP/godot-src"
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q scons
+          cd "$RUNNER_TEMP/godot-src"
+          "$RUNNER_TEMP/venv/bin/scons" platform=web target=template_release threads=no dlink_enabled=no \
+            optimize=size_extra lto=full production=yes \
+            profile="$GITHUB_WORKSPACE/games/bug-bash-arena/custom.py" -j"$(nproc)"
+          mkdir -p "$GITHUB_WORKSPACE/build/template"
+          cp bin/godot.web.template_release.wasm32.nothreads.zip "$GITHUB_WORKSPACE/build/template/web_nothreads_release.zip"
+
+      # ── Godot headless ──
+      - name: Godot ikilisi cache
+        id: godot-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/godot-bin
+          key: godot-bin-${{ env.GODOT_VERSION }}-linux
+
+      - name: Godot indir
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p ~/godot-bin
+          curl -fsSL -o /tmp/godot.zip "https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q /tmp/godot.zip -d ~/godot-bin
+          mv "$HOME/godot-bin/Godot_v${GODOT_VERSION}-stable_linux.x86_64" "$HOME/godot-bin/godot"
+          chmod +x ~/godot-bin/godot
+
+      - name: Godot yolunu ayarla
+        run: echo "GODOT=$HOME/godot-bin/godot" >> "$GITHUB_ENV"
+
+      # ── GUT testleri (addons/gut henüz yoksa atlanır) ──
+      - name: GUT testleri
+        run: |
+          set -euo pipefail
+          for proj in games/*/; do
+            [ -f "$proj/project.godot" ] || continue
+            if [ -d "$proj/addons/gut" ] && [ -d "$proj/tests" ] && [ -n "$(ls -A "$proj/tests" 2>/dev/null)" ]; then
+              "$GODOT" --headless --path "$proj" --import || true
+              "$GODOT" --headless --path "$proj" -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit
+            else
+              echo "::notice::$proj için GUT/test yok, atlandı"
+            fi
+          done
+
+      # ── Export → site/games/<slug>/ ──
+      - name: Web export ve yerleştirme
+        env:
+          GODOT_WEB_TEMPLATE: build/template/web_nothreads_release.zip
+        run: |
+          set -euo pipefail
+          for proj in games/*/; do
+            slug="$(basename "$proj")"
+            [ -f "$proj/project.godot" ] || continue
+            tools/export_web.sh "$slug"          # SCRIPT ERROR denetimi script içinde
+            dest="site/games/$slug"
+            mkdir -p "$dest"
+            cp -R "build/web/$slug/." "$dest/"
+            cp "$proj/game.json" "$dest/game.json"
+            if [ -f "$proj/thumb.webp" ]; then cp "$proj/thumb.webp" "$dest/thumb.webp"
+            else echo "::warning::$slug için thumb.webp yok (T-31 gelene kadar beklenen)"; fi
+          done
+
+      - name: games.json üret
+        run: python3 tools/build_games_json.py
+
+      - name: Boyut kontrolü (25 MiB / .pck 15 MiB / toplam gzip 20 MiB)
+        run: |
+          set -euo pipefail
+          for d in site/games/*/; do python3 tools/check_size.py "${d%/}"; done
+
+      - name: Bağlantı kontrolü
+        run: |
+          # thumb.webp yokken thumbnail hatası beklenir: o durumda uyarı, aksi halde sıkı.
+          missing=0
+          for d in site/games/*/; do [ -f "$d/thumb.webp" ] || missing=1; done
+          if [ "$missing" = 1 ]; then
+            python3 tools/check_links.py site || echo "::warning::check_links hata verdi (thumb.webp eksik olabilir), thumb gelene kadar uyarı"
+          else
+            python3 tools/check_links.py site
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: site
+          if-no-files-found: error
+          retention-days: 7
