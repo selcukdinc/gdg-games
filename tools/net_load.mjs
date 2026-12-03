@@ -22,7 +22,8 @@ const BASE = (args.url || "http://127.0.0.1:8787").replace(/\/$/, "");
 const N = parseInt(args.lobbies || "2", 10);
 const SECONDS = parseFloat(args.seconds || "60");
 const JSON_OUT = args.json;
-const INPUT_DELAY = parseInt(args["input-delay"] || "2", 10); // sunucunun start.input_delay değeri 2; ileri değerleri denemek için
+const INPUT_DELAY_OVERRIDE = args["input-delay"] ? parseInt(args["input-delay"], 10) : null; // yoksa sunucunun start.input_delay değeri kullanılır (T-58b)
+const serverDelays = [];
 const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const ORIGIN = BASE.startsWith("https://games.selcukdinc.dev") ? "https://games.selcukdinc.dev" : "";
 
@@ -125,6 +126,8 @@ class Client {
       case "start":
         if (!this.seenStart) {
           this.seenStart = true;
+          this.inputDelay = INPUT_DELAY_OVERRIDE ?? m.input_delay ?? 2;
+          serverDelays.push(m.input_delay);
           this.humanSlots = m.slots.filter((s) => s.kind === "human").map((s) => s.slot);
           if (this.startSentAt) stats.start_ms.push(now() - this.startSentAt);
           if (this.onStart) this.onStart();
@@ -146,7 +149,7 @@ class Client {
           }
         }
         // gerçek istemci gibi: görülen kare f ise f + input_delay'e giriş yolla (20 in/sn)
-        this.send({ t: "in", f: m.f + INPUT_DELAY, c: [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]] });
+        this.send({ t: "in", f: m.f + this.inputDelay, c: [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]] });
         break;
       }
       case "err":
@@ -202,7 +205,7 @@ async function main() {
     base: BASE,
     version: h.version,
     lobbies: N,
-    input_delay: INPUT_DELAY,
+    input_delay: INPUT_DELAY_OVERRIDE ?? { server_start_values: [...new Set(serverDelays)] },
     ws: clients.length,
     seconds: r1(elapsed),
     create_ms: { p50: r1(pct(stats.create_ms, 50)), p95: r1(pct(stats.create_ms, 95)), max: r1(Math.max(...stats.create_ms)) },

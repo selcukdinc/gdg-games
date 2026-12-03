@@ -27,6 +27,21 @@ için `in{f: fr.f + input_delay}` yollar (≈20 in/sn; gerçek istemcinin simül
 | 3 | %10,9 | %4,9 | ~90 |
 | 4 | %6,7 | %4,7 | 89–99 |
 
+## Sonra: uyarlamalı input_delay (#77/#78) canlıda, N=5 (T-58b)
+
+Aynı araç, canlı `games.selcukdinc.dev`, 5 lobi (10 WS) × 60 sn; istemci `in.f = fr.f + start.input_delay` kullanır (sunucunun gönderdiği değer; `--input-delay` verilmedikçe). Sunucu 4 koşunun hepsinde `input_delay = 3` seçti (ölçülen ping 88–95 ms → `ceil((rtt+40)/50)` = 3).
+
+| N=5 canlı | input_delay | Geç (null) girdi | `fr` aralığı p50 / p95 / p99 / maks (ms) | Ping p50 / p95 (ms) | Kopma |
+|---|---:|---:|---|---|---:|
+| **önce** (T-58, 60 sn) | 2 | **%27,5** | 49,9 / 63,7 / 93,3 / 174 | 93 / 110 | 0 |
+| sonra, koşu 2 | 3 | %7,6 | 50,0 / 63,3 / 91,2 / 178 | 93 / 120 | 0 |
+| sonra, koşu 3 | 3 | %6,3 | 49,9 / 65,1 / 92,6 / 311 | 95 / 120 | 0 |
+| sonra, koşu 4 | 3 | **%4,3** | 50,0 / 65,3 / 85,0 / 181 | 89 / 100 | 0 |
+| **sonra ort. (3 koşu)** | 3 | **%6,0** | | | 0 |
+
+Koşu 1 (ölçüm dışı): 16,7. sn'de 10 bağlantının hepsi aynı anda `1006` ile koptu (aynı anda hepsi → istemci tarafı ağ kesintisi gibi görünüyor; sunucu nedeni kanıtlanmadı); o koşuda kapanmadan önce geç girdi %18,7 idi, ama süre 17 sn olduğundan tabloya alınmadı.
+**Sonuç:** geç girdi %27,5 → ≈%6 (tek denemede 4,9 beklenen civarı); T-58'deki "3 kare" tahminiyle (%4,9–11) uyumlu. Bu ağda (RTT ~90 ms) sunucu 3'ü seçiyor; 4+ yalnızca RTT > 110 ms'de devreye girer, o durum ölçülmedi (yüksek gecikmeli istemci denenmedi). Kalan ~%4–8 ağ takılmalarından (arada p99 ~90 ms, maks 180–310 ms) gelen kısa kümeler olarak yorumlanıyor, kümelenme doğrulanmadı.
+
 ## Yorum
 
 - **Sunucu 50 ms kare bütçesini tutuyor.** Canlıda `fr` aralığı p50 = 50,0 ms, 20 kare/sn/istemci; 20 WS'e kadar (10 lobi) p99 ≈ 90 ms, kopma yok, hata yok; yük arttıkça belirgin bozulma yok (N=2→10 aynı). Yerel `wrangler dev`'de p50 ~52 ms (zamanlayıcı yükü) normal. Lobi oluşturma canlıda ~400 ms (TLS + DO oluşturma), start'a süre ~110–160 ms.
