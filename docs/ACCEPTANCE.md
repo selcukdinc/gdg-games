@@ -131,6 +131,50 @@ python3 tools/smoke_web.py --root http://localhost:8000/ \
 - **Tür:** YARI. Dosya varlığı ve ses listesi karşılaştırması OTO; lisans teyidi ELLE (kullanıcı).
 - **Ölçüt:** `CREDITS.md` ↔ `assets/audio/*.ogg` birebir; README'de "Bug Bash Arena" (eski ad) yok; kullanıcı MIT'yi yazılı onaylamış.
 
+## v1.1 maddeleri (T-57)
+
+Bu maddeler v1.1 kapsamındaki çevrimiçi ve UI işlerini doğrular. Sayısal ölçütler, `docs/ROADMAP_v1_1.md` ve `docs/NETWORK.md` ile uyumludur.
+
+### 17. Çevrimiçi lobi üç türde açılır: açık, parolalı, özel.
+- **Adımlar:** Üç lobi oluştur: açık (`public`, `listed: true`), parolalı (`public` + `password`), özel (`private`, `listed: false`). `GET /api/lobbies` çıktısını kontrol et. Parolalı lobiye parolasız ya da yanlış parolayla katılmayı dene.
+- **Tür:** YARI. API denetimi OTO (`tools/net_e2e.py`, `curl`); UI'da türlerin görünümü ELLE.
+- **Ölçüt:** Listede yalnız `listed: true` lobiler görünür (özel lobi listede yok). Yanlış veya eksik parola ile parolalı lobiye girilemez.
+
+### 18. Davet linki kopyalanır ve yeni sekmede "Davet ile Katıl" ekranını açar.
+- **Adımlar:** Ev sahibi "Davet linkini kopyala" ile linki alır. Linki yeni sekmede aç. Ekranın başlığını ve `invite` alanının dolu gelip gelmediğini kontrol et.
+- **Tür:** ELLE.
+- **Ölçüt:** Link `?join=<id>&invite=<kod>` biçimindedir. Açılışta "Davet ile Katıl" ekranı gelir ve kod alanı önceden dolu gelir. Ev sahibinin `host_key` değeri linkte yoktur.
+
+### 19. Oda ekranında her oyuncunun ping değeri ms olarak görünür.
+- **Adımlar:** İki istemciyle odaya gir. Her oyuncunun yanındaki değeri oku.
+- **Tür:** YARI (`ping_ms` alanı OTO, renk ve yazı ELLE).
+- **Ölçüt:** Değer `N ms` biçimindedir. 80 ms ve altı yeşil, 81–160 ms sarı, üstü kırmızı. Değer, son 5 ölçümün medyanına eşittir.
+
+### 20. Emoji: 12 GDG emoji, `1`–`8` tuşları ve dokunmatik ızgara, 1 sn bekleme.
+- **Adımlar:** İki istemcide `1`'e bas; karşı ekranda görünmesini bekle. Hemen ardından `2`'ye bas. Ardından emoji düğmesinden 12 emojinin tamamının göründüğünü kontrol et.
+- **Tür:** ELLE (zamanlı deneme). Bekleme süresi için birim testi OTO (`test_net_client.gd`).
+- **Ölçüt:** Emoji karakterin üstünde 1,5 sn görünür. 1 sn'den önce gönderilen ikinci emoji engellenir. Tüm 12 emoji ızgarada görünür.
+
+### 21. İki gamepad ile P1/P2 atanabilir ve bağlantı değişikliğine dayanır.
+- **Adımlar:** İki gamepad tak. Cihaz atama menüsünde Gamepad 1 ve Gamepad 2 seçeneklerini P1 ve P2 için seç. Bir gamepad'i çıkar, yeniden tak.
+- **Tür:** ELLE (donanım). Atama API'si OTO (`test_net_client.gd`).
+- **Ölçüt:** İki gamepad aynı anda iki farklı slota atanabilir. Bağlantı kesilince atama güncellenir; çalışmaya devam eden slot etkilenmez.
+
+### 22. Sürüm etiketi ana menüde ve "Hakkında" ekranında görünür.
+- **Adımlar:** Ana menüyü ve "Hakkında" ekranını aç; etiketi oku.
+- **Tür:** YARI (`UiKit.version_text()` OTO; görünüm ELLE).
+- **Ölçüt:** Etiket `v` + `project.godot` içindeki `config/version` biçimindedir (şu an `v1.1.0-dev`). Her iki ekranda aynı değer görünür.
+
+### 23. Aksiyon perkleri daha sık düşer: düşme oranı %45, aksiyon ağırlıklı.
+- **Adımlar:** `tests/test_game_state_rules.gd` içindeki `test_drop_rate_about_45_percent_and_weighted` testini çalıştır.
+- **Tür:** OTO (GUT).
+- **Ölçüt:** Düşme oranı 0,41–0,49 bandında. Aksiyon perkleri (range, batch, push, deploy) toplamın en az %65'i. `deploy` > `hotfix` ve `range` > 2 × `hotfix`.
+
+### 24. Sunucu kötüye kullanım sınırları devrededir.
+- **Adımlar:** `cd server && npm test` çalıştır. Canlı ortamda `tools/net_e2e.py --url <adres>` ile sınır denetimini yap.
+- **Tür:** OTO (birim testleri, `limits.test.mjs`); canlı denetim YARI.
+- **Ölçüt:** Birim testleri geçer. Varsayılan sınırlar: 20 oluşturma/dk/IP, 12 açık lobi/IP, 200 toplam açık lobi, 48 WS/IP. Testlerin varsayılanları değil, override değerlerini sınadığına dikkat (bkz. `docs/REVIEW_v1_1.md`).
+
 ---
 
 ## Sonuç tablosu (doğrulama turunda doldurulur)
@@ -155,3 +199,11 @@ Durum sütunu: `GEÇTİ` / `KALDI` / `ATLANDI` (neden yazılır).
 | 14. Talha sitesiyle bölüm/menü/kart aynılığı | | |
 | 15. INTEGRATION < 10 dk | | |
 | 16. Lisans, CREDITS, README | | |
+| 17. Lobi türleri (açık / parolalı / özel) | | |
+| 18. Davet linki | | |
+| 19. Ping ms | | |
+| 20. Emoji (12, 1–8 tuşları, 1 sn bekleme) | | |
+| 21. İki gamepad ataması | | |
+| 22. Sürüm etiketi | | |
+| 23. Perk oranı %45, aksiyon ağırlıklı | | |
+| 24. Sunucu kötüye kullanım sınırları | | |
