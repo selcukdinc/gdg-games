@@ -3,12 +3,14 @@
 
 import {
   buildInviteUrl,
+  checkApiOrigin,
   generateHostKey,
   generateInviteCode,
   generateLobbyId,
   generateSalt,
   hashIp,
   hashPassword,
+  isAllowedOrigin,
 } from "./auth.js";
 import {
   PROTOCOL_VERSION,
@@ -37,20 +39,11 @@ async function getClientIpHash(request: Request): Promise<string> {
   return hashIp(rawIp);
 }
 
-const ALLOWED_PREVIEW_RE = /^https:\/\/[a-z0-9-]+\.selcukdinc2508\.workers\.dev$/;
-const ALLOWED_LOCAL_RE = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
-
 function getCorsHeaders(request: Request): Record<string, string> {
   const origin = request.headers.get("Origin");
-  if (!origin) return {};
-  const allowed =
-    origin === "https://games.selcukdinc.dev" ||
-    ALLOWED_PREVIEW_RE.test(origin) ||
-    ALLOWED_LOCAL_RE.test(origin);
-
-  if (!allowed) return {};
+  if (!isAllowedOrigin(origin)) return {};
   return {
-    "Access-Control-Allow-Origin": origin,
+    "Access-Control-Allow-Origin": origin!,
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type",
     Vary: "Origin",
@@ -189,6 +182,19 @@ export default {
     // Static assets for anything outside /api/*
     if (!url.pathname.startsWith("/api/")) {
       return env.ASSETS.fetch(request);
+    }
+
+    // Enforce allowed Origin on all /api/* endpoints (workers_dev is enabled)
+    const originAllowed = checkApiOrigin({
+      origin: request.headers.get("Origin"),
+      pathname: url.pathname,
+      method: request.method,
+      secFetchSite: request.headers.get("Sec-Fetch-Site"),
+      hostname: url.hostname,
+      protocol: url.protocol,
+    });
+    if (!originAllowed) {
+      return jsonResponse({ error: "forbidden", msg: "İzin verilmeyen Origin" }, request, 403);
     }
 
     if (request.method === "OPTIONS") {

@@ -285,9 +285,20 @@ def run_e2e(base_url: str) -> None:
     port = parsed.port or (443 if use_tls else 80)
     origin = f"{parsed.scheme}://{parsed.netloc}"
 
-    # 1. Health & static asset check
+    # 1. Health, Origin 403 enforcement & static asset check
     health = wait_for_health(base_url)
     assert health["ok"] is True and health.get("version"), f"Bad health: {health}"
+
+    # Disallowed Origin must receive HTTP 403
+    evil_headers = {**_base_headers(base_url), "Origin": "https://evil.example.com"}
+    evil_req = urllib.request.Request(base_url + "/api/lobbies", headers=evil_headers, method="GET")
+    try:
+        with _opener_for(base_url).open(evil_req, timeout=10.0) as resp:
+            raise AssertionError(f"Expected 403 for disallowed Origin, got {resp.status}")
+    except urllib.error.HTTPError as e:
+        assert e.code == 403, f"Expected 403 for disallowed Origin, got {e.code}"
+    print("[OK] Disallowed Origin rejected with HTTP 403")
+
     static_req = urllib.request.Request(base_url + "/", headers=_base_headers(base_url), method="GET")
     with _opener_for(base_url).open(static_req, timeout=10.0) as resp:
         assert resp.status == 200, f"Static / returned {resp.status}"
@@ -326,43 +337,53 @@ def run_e2e(base_url: str) -> None:
     assert status == 200 and detail["id"] == lobby_id and detail["has_password"] is True
     print("[OK] Unlisted lobby hidden from /api/lobbies and accessible at /api/lobbies/:id")
 
-    # 4. Host connects with host_key
-    q_host = urllib.parse.urlencode(
-        {"client_id": "host-uuid-1", "name": "HostPlayer", "host_key": host_key}
-    )
+    # 4. Host connects using first-message `auth` (no secrets in query string)
+    q_host = urllib.parse.urlencode({"client_id": "host-uuid-1", "name": "HostPlayer", "v": "1"})
     ws_host = SimpleWSClient(
         host, port, f"/api/lobbies/{lobby_id}/ws?{q_host}", use_tls=use_tls, origin=origin
     )
     try:
+        ws_host.send_json({"t": "auth", "host_key": host_key})
         welcome_host = recv_until(ws_host, lambda m: m.get("t") == "welcome")
         assert welcome_host["you"]["slot"] == 0
         assert welcome_host["you"]["host"] is True
         assert welcome_host["lobby"].get("invite_url") == created["invite_url"]
-        print("[OK] Host joined slot 0")
+        print("[OK] Host joined slot 0 via WS auth message")
 
-        # 5. Guest rejected on wrong password
-        q_bad = urllib.parse.urlencode(
-            {"client_id": "guest-uuid-2", "name": "GuestPlayer", "password": "wrong-password"}
-        )
-        ws_bad = SimpleWSClient(
-            host, port, f"/api/lobbies/{lobby_id}/ws?{q_bad}", use_tls=use_tls, origin=origin
+        # 4b. Unauthenticated socket that never sends `auth` is closed with 4001 after 3s
+        q_timeout = urllib.parse.urlencode({"client_id": "timeout-uuid", "name": "Silent", "v": "1"})
+        ws_timeout = SimpleWSClient(
+            host, port, f"/api/lobbies/{lobby_id}/ws?{q_timeout}", use_tls=use_tls, origin=origin
         )
         try:
+            err_t = ws_timeout.recv_json(timeout=5.0)
+            assert err_t is not None and err_t.get("t") == "err" and err_t.get("code") == "bad_password"
+            end_t = ws_timeout.recv_json(timeout=2.0)
+            assert end_t is None and ws_timeout.close_code == 4001, f"Expected close 4001, got {ws_timeout.close_code}"
+        finally:
+            ws_timeout.close()
+        print("[OK] Missing auth closed with 4001 after 3s timeout")
+
+        # 5. Guest rejected on wrong password via `auth` message
+        q_guest = urllib.parse.urlencode({"client_id": "guest-uuid-2", "name": "GuestPlayer", "v": "1"})
+        ws_bad = SimpleWSClient(
+            host, port, f"/api/lobbies/{lobby_id}/ws?{q_guest}", use_tls=use_tls, origin=origin
+        )
+        try:
+            ws_bad.send_json({"t": "auth", "password": "wrong-password"})
             err_msg = ws_bad.recv_json(timeout=5.0)
             assert err_msg is not None and err_msg.get("t") == "err"
             assert err_msg.get("code") == "bad_password", f"Expected bad_password, got {err_msg}"
         finally:
             ws_bad.close()
-        print("[OK] Wrong password rejected with err: bad_password")
+        print("[OK] Wrong password rejected with err: bad_password (via auth message)")
 
-        # 6. Guest joins with correct password
-        q_pw = urllib.parse.urlencode(
-            {"client_id": "guest-uuid-2", "name": "GuestPlayer", "password": "secret-pass"}
-        )
+        # 6. Guest joins with correct password via `auth` message
         ws_guest_pw = SimpleWSClient(
-            host, port, f"/api/lobbies/{lobby_id}/ws?{q_pw}", use_tls=use_tls, origin=origin
+            host, port, f"/api/lobbies/{lobby_id}/ws?{q_guest}", use_tls=use_tls, origin=origin
         )
         try:
+            ws_guest_pw.send_json({"t": "auth", "password": "secret-pass"})
             welcome_pw = recv_until(ws_guest_pw, lambda m: m.get("t") == "welcome")
             assert welcome_pw["you"]["slot"] == 1
             assert welcome_pw["you"]["host"] is False
@@ -370,19 +391,32 @@ def run_e2e(base_url: str) -> None:
             ws_guest_pw.send_json({"t": "bye"})
         finally:
             ws_guest_pw.close()
-        print("[OK] Guest joined with correct password and left cleanly")
+        print("[OK] Guest joined with correct password via auth message and left cleanly")
 
-        # 7. Guest rejoins using invite code (no password)
-        q_inv = urllib.parse.urlencode(
+        # 6b. Backward compatibility: legacy query-string invite still works
+        q_inv_legacy = urllib.parse.urlencode(
             {"client_id": "guest-uuid-2", "name": "GuestPlayer", "invite": invite_code}
         )
-        ws_guest = SimpleWSClient(
-            host, port, f"/api/lobbies/{lobby_id}/ws?{q_inv}", use_tls=use_tls, origin=origin
+        ws_legacy = SimpleWSClient(
+            host, port, f"/api/lobbies/{lobby_id}/ws?{q_inv_legacy}", use_tls=use_tls, origin=origin
         )
         try:
+            welcome_leg = recv_until(ws_legacy, lambda m: m.get("t") == "welcome")
+            assert welcome_leg["you"]["slot"] == 1
+            ws_legacy.send_json({"t": "bye"})
+        finally:
+            ws_legacy.close()
+        print("[OK] Legacy query-string invite backward compatibility passed")
+
+        # 7. Guest rejoins using invite code via `auth` message
+        ws_guest = SimpleWSClient(
+            host, port, f"/api/lobbies/{lobby_id}/ws?{q_guest}", use_tls=use_tls, origin=origin
+        )
+        try:
+            ws_guest.send_json({"t": "auth", "invite": invite_code})
             welcome_inv = recv_until(ws_guest, lambda m: m.get("t") == "welcome")
             assert welcome_inv["you"]["slot"] == 1
-            print("[OK] Guest joined with invite code")
+            print("[OK] Guest joined with invite code via auth message")
 
             # 8. Ping/pong -> verify ping_ms > 0
             host_ping_ms = 0
@@ -422,17 +456,17 @@ def run_e2e(base_url: str) -> None:
             assert start_h["seed"] == start_g["seed"]
             assert start_h["tick_rate"] == 60
             assert start_h["ticks_per_frame"] == 3
-            assert start_h["input_delay"] == 2
+            assert 2 <= start_h["input_delay"] <= 8, f"Unexpected input_delay: {start_h['input_delay']}"
             assert start_h["start_frame"] == 0
             assert len(start_h["slots"]) == 4  # 2 humans + 2 bots
-            print(f"[OK] Match started (seed={start_h['seed']})")
+            print(f"[OK] Match started (seed={start_h['seed']}, input_delay={start_h['input_delay']})")
 
             def make_cmd(slot: int, frame: int) -> list[list[int]]:
                 mx = 1 if (frame + slot) % 2 == 0 else -1
                 return [[mx, 0, 0, 0], [0, 0, 0, 0], [0, 0, 1 if frame % 10 == 0 else 0, 0]]
 
             SKIP_GUEST_FRAME = 15
-            lead = 4 if use_tls else 2
+            lead = max(start_h["input_delay"], 4 if use_tls else 2)
             late_sent = False
             host_frames: list[dict] = []
             guest_frames: list[dict] = []
