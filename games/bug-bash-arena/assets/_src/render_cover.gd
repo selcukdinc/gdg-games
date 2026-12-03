@@ -1,4 +1,5 @@
-## T-31a vitrin kapağı / thumbnail 3D sahne render betiği (Godot 4 Compatibility).
+## T-62 vitrin kapağı / thumbnail 3D sahne render betiği (Godot 4 Compatibility).
+## Dash (chr_blue) ve Android (chr_green) ön planda kahraman konumlu; Hackathon Masası arenası.
 ## Kullanım:
 ##   godot --path games/bug-bash-arena --rendering-method gl_compatibility --resolution 1920x1080 \
 ##         --script assets/_src/render_cover.gd
@@ -8,13 +9,21 @@ var _frames := 0
 var _props: Node3D
 var _sc_exp: PackedScene
 var _sc_break: PackedScene
-var _out_path := "/tmp/t31a_raw_1920.png"
+var _out_path := "/tmp/t62_raw_1920.png"
 
 
 func _init() -> void:
 	var arena_sc := load("res://assets/arenas/arn_hackathon.tscn") as PackedScene
 	var arena := arena_sc.instantiate() as Node3D
 	root.add_child(arena)
+
+	# Yumuşak ön dolgu ışığı: Dash ve Android'in yüzleri ve renkleri kapakta pırıl pırıl okunsun
+	var fill := DirectionalLight3D.new()
+	fill.light_color = Color("#FFF7EA")
+	fill.light_energy = 0.36
+	fill.shadow_enabled = false
+	fill.rotation_degrees = Vector3(-28.0, 16.0, 0.0)
+	root.add_child(fill)
 
 	_props = Node3D.new()
 	_props.name = "HeroProps"
@@ -48,30 +57,30 @@ func _init() -> void:
 		w.position = Vector3(float(wc.x), 0.0, float(wc.y))
 		_props.add_child(w)
 
-	# Bug crates scattered for authentic gameplay richness
+	# Bug crates framing the arena without obstructing Dash or Android
 	var crate_cells := [
 		Vector2i(-3, -3), Vector2i(0, -3), Vector2i(3, -3),
 		Vector2i(-3, -1), Vector2i(3, -1),
 		Vector2i(-4, 2), Vector2i(4, 2),
-		Vector2i(-3, 3), Vector2i(3, 3),
+		Vector2i(-4, 3), Vector2i(4, 3),
 	]
 	for cc in crate_cells:
 		var c := sc_bug.instantiate() as Node3D
 		c.position = Vector3(float(cc.x), 0.0, float(cc.y))
 		_props.add_child(c)
 
-	# 4 hero characters positioned close & bold so they stay super readable at 400x225
+	# 4 hero characters: Dash (chr_blue) and Android (chr_green) BIG & front-center!
 	var heroes := [
-		{"key": "chr_blue", "pos": Vector3(-2.65, 0.0, 1.45), "yaw": 26.0, "anim": "walk", "seek": 0.14},
-		{"key": "chr_red", "pos": Vector3(-1.85, 0.0, -1.40), "yaw": 18.0, "anim": "win", "seek": 0.22},
-		{"key": "chr_yellow", "pos": Vector3(1.90, 0.0, -1.35), "yaw": -20.0, "anim": "walk", "seek": 0.36},
-		{"key": "chr_green", "pos": Vector3(2.65, 0.0, 1.40), "yaw": -26.0, "anim": "place", "seek": 0.12},
+		{"key": "chr_blue", "pos": Vector3(-2.25, 0.0, 1.65), "yaw": 22.0, "scale": 1.48, "anim": "win", "seek": 0.16},
+		{"key": "chr_green", "pos": Vector3(2.25, 0.0, 1.60), "yaw": -22.0, "scale": 1.48, "anim": "walk", "seek": 0.14},
+		{"key": "chr_red", "pos": Vector3(-1.85, 0.0, -1.45), "yaw": 16.0, "scale": 1.24, "anim": "walk", "seek": 0.18},
+		{"key": "chr_yellow", "pos": Vector3(1.85, 0.0, -1.40), "yaw": -18.0, "scale": 1.24, "anim": "win", "seek": 0.22},
 	]
 	for h in heroes:
 		var ch := (load("res://assets/models/" + h["key"] + ".glb") as PackedScene).instantiate() as Node3D
 		ch.position = h["pos"]
 		ch.rotation_degrees = Vector3(0.0, h["yaw"], 0.0)
-		ch.scale = Vector3.ONE * 1.25
+		ch.scale = Vector3.ONE * float(h["scale"])
 		_props.add_child(ch)
 		var ap := ch.get_node_or_null("AnimationPlayer") as AnimationPlayer
 		if ap and ap.has_animation(h["anim"]):
@@ -88,10 +97,10 @@ func _init() -> void:
 	spark_mesh.height = 0.16
 	spark_mesh.material = spark_mat
 
-	for bp in [Vector3(-1.35, 0.0, 2.25), Vector3(1.40, 0.0, 2.20)]:
+	for bp in [Vector3(-0.95, 0.0, 2.35), Vector3(0.95, 0.0, 2.30)]:
 		var bm := sc_bomb.instantiate() as Node3D
 		bm.position = bp
-		bm.scale = Vector3.ONE * 1.18
+		bm.scale = Vector3.ONE * 1.15
 		_props.add_child(bm)
 		var tip := bm.get_node_or_null("FuseTip") as Node3D
 		if tip:
@@ -99,36 +108,35 @@ func _init() -> void:
 			sp.mesh = spark_mesh
 			tip.add_child(sp)
 
-	# 2 floating powerups for color pops
+	# 2 floating powerups for vibrant color pops
 	for pinfo in [
-		{"key": "pwr_cache", "pos": Vector3(-3.3, 0.35, 0.10)},
-		{"key": "pwr_deploy", "pos": Vector3(3.3, 0.35, 0.10)},
+		{"key": "pwr_cache", "pos": Vector3(-3.35, 0.35, 0.10)},
+		{"key": "pwr_deploy", "pos": Vector3(3.35, 0.35, 0.10)},
 	]:
 		var pw := (load("res://assets/models/" + pinfo["key"] + ".glb") as PackedScene).instantiate() as Node3D
 		pw.position = pinfo["pos"]
 		pw.scale = Vector3.ONE * 1.2
 		_props.add_child(pw)
 
-	# Hero close-up camera: shows laptop/mug/succulent edges + big robots + clean top band for logo
+	# Hero close-up camera: keeps top 24% clean for Merge Conflict logo, Dash & Android bold and crisp
 	var cam := Camera3D.new()
-	cam.fov = 40.0
+	cam.fov = 39.0
 	cam.current = true
 	root.add_child(cam)
-	cam.look_at_from_position(Vector3(0.0, 6.2, 8.1), Vector3(0.0, 0.85, -0.55), Vector3.UP)
+	cam.look_at_from_position(Vector3(0.0, 5.7, 7.9), Vector3(0.0, 0.85, -0.35), Vector3.UP)
 
 
 func _trigger_vfx() -> void:
-	# Chain explosion VFX using MIX-mode golden-orange flames so they pop richly on daylight floor
 	var exp1 := _sc_exp.instantiate() as Node3D
 	_props.add_child(exp1)
 	exp1.call("play", {
-		"center": Vector3(-0.45, 0.0, 0.25),
+		"center": Vector3(-0.35, 0.0, 0.15),
 		"cells": [
-			Vector3(-0.45, 0.0, 0.25),
-			Vector3(-1.45, 0.0, 0.25),
-			Vector3(0.55, 0.0, 0.25),
-			Vector3(-0.45, 0.0, -0.75),
-			Vector3(-0.45, 0.0, 1.25),
+			Vector3(-0.35, 0.0, 0.15),
+			Vector3(-1.35, 0.0, 0.15),
+			Vector3(0.65, 0.0, 0.15),
+			Vector3(-0.35, 0.0, -0.85),
+			Vector3(-0.35, 0.0, 1.15),
 		],
 		"reduced": true,
 	})
@@ -136,26 +144,26 @@ func _trigger_vfx() -> void:
 	var exp2 := _sc_exp.instantiate() as Node3D
 	_props.add_child(exp2)
 	exp2.call("play", {
-		"center": Vector3(0.75, 0.0, -0.25),
+		"center": Vector3(0.65, 0.0, -0.30),
 		"cells": [
-			Vector3(0.75, 0.0, -0.25),
-			Vector3(1.75, 0.0, -0.25),
-			Vector3(0.75, 0.0, -1.25),
-			Vector3(0.75, 0.0, 0.75),
+			Vector3(0.65, 0.0, -0.30),
+			Vector3(1.65, 0.0, -0.30),
+			Vector3(0.65, 0.0, -1.30),
+			Vector3(0.65, 0.0, 0.70),
 		],
 		"reduced": true,
 	})
 
 	var crate_fx := _sc_break.instantiate() as Node3D
 	_props.add_child(crate_fx)
-	crate_fx.call("play", {"center": Vector3(0.65, 0.0, 0.65), "reduced": false})
+	crate_fx.call("play", {"center": Vector3(0.45, 0.0, 0.55), "reduced": false})
 
 
 func _process(_delta: float) -> bool:
 	_frames += 1
 	if _frames == 1:
 		_trigger_vfx()
-	elif _frames == 9:
+	elif _frames == 5:
 		var img := root.get_texture().get_image()
 		var err := img.save_png(_out_path)
 		print("SAVED_RAW_COVER err=", err, " path=", _out_path, " size=", img.get_size())
