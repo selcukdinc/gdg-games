@@ -202,7 +202,7 @@ func test_settings_change_saved_values() -> void:
 	m._settings_screen()
 	await wait_physics_frames(2)
 	var rows := m.find_children("*", "HSlider", true, false)
-	assert_eq(rows.size(), 2)
+	assert_eq(rows.size(), 3)
 	(rows[0] as HSlider).value = 0.3
 	assert_almost_eq(Settings.music_volume, 0.3, 0.001)
 	var check := m.find_children("*", "CheckButton", true, false)[0] as CheckButton

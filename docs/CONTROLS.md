@@ -15,5 +15,18 @@ Menü: `Esc` (klavye) veya `Start` (gamepad).
 
 - P3 ve P4 için gamepad takılı olmalıdır. Gamepad takılıysa her slot gamepad'e atanabilir.
 - Tarayıcı, oyun ekranına ilk tıklamadan sonra tuş girdilerini alır. Ok tuşları ve Boşluk, üst sayfanın kaydırılmasına neden olmaz.
-- Mobil cihazlarda dokunmatik kontrol v1 kapsamında değildir; oyun klavye veya gamepad gerektirir.
+- Mobil cihazlarda dokunmatik kontrol vardır (aşağıdaki bölüm).
 - Kontrol eşlemeleri `games/bug-bash-arena/game.json` içindeki `controls` alanıyla aynı olmalıdır.
+
+## Dokunmatik (telefon/tablet)
+
+Katman (`TouchControls`) masaüstünde görünmez; dokunmatik ekran algılanınca ya da ilk dokunuşta açılır, klavye/gamepad girişi gelince kapanır. P1'i sürer; lobide slot 1 "Dokunmatik" görünür, yerel varsayılan 1 insan + 3 Orta bot.
+
+| Kontrol | Eylem |
+|---|---|
+| Sol yarıda sürükle (yüzen çubuk) | Hareket — 4 yön, %25 ölü bölge, tek eksen (son/baskın eksen kazanır) |
+| Sağ alttaki büyük düğme | Bomba (kenar tetikli: basılı tutmak tekrar tetiklemez) |
+| Yanındaki küçük düğme | Eylem |
+| Sağ üst | Duraklat |
+
+Çoklu dokunma desteklenir (çubuk + bomba aynı anda). Ayarlar > Görüntü: dokunmatik boyutu (Küçük/Orta/Büyük), opaklık, el (solak modunda çubuk sağa, düğmeler sola geçer). Dikey tutulunca "Telefonu yatay çevir" katmanı çıkar. Çevrimiçi maçta yerel oyuncuyu hem WASD hem oklar sürer.
