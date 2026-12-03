@@ -1,0 +1,725 @@
+// LobbyRoom Durable Object (SQLite-backed, WebSocket Hibernation API).
+// Manages a single lobby's waiting room, auth, ping/RTT, emoji relay, lockstep frames, and idle timeout.
+
+import { DurableObject } from "cloudflare:workers";
+import { checkJoinAuth, generateSalt, hashPassword } from "./auth.js";
+import { FrameBuffer, validateFrameCmds } from "./frame.js";
+import {
+  EmojiRateLimiter,
+  FRAME_INTERVAL_MS,
+  IDLE_TIMEOUT_MS,
+  PING_INTERVAL_MS,
+  SlidingWindowRateLimiter,
+  WS_CLOSE_RATE_LIMIT,
+  isMessageWithinSizeLimit,
+  isValidArena,
+  isValidClientId,
+  isValidEmojiKey,
+  isValidMaxPlayers,
+  isValidVisibility,
+  sanitizePlayerName,
+  type ErrCode,
+} from "./limits.js";
+import {
+  LobbyStateMachine,
+  type LobbyConfig,
+  type SettingsPatch,
+} from "./lobby_state.js";
+
+export interface RoomEnv {
+  LOBBY_INDEX: DurableObjectNamespace;
+}
+
+interface WsAttachment {
+  client_id: string;
+  name: string;
+  slot: number;
+  host: boolean;
+}
+
+interface PendingPing {
+  n: number;
+  sentAt: number;
+}
+
+const ALARM_THROTTLE_MS = 30_000;
+
+export class LobbyRoom extends DurableObject<RoomEnv> {
+  private machine: LobbyStateMachine | null = null;
+  private frameBuffer: FrameBuffer | null = null;
+  private frameTimer: ReturnType<typeof setInterval> | null = null;
+  private pingTimer: ReturnType<typeof setInterval> | null = null;
+
+  private readonly socketsByClientId = new Map<string, WebSocket>();
+  private readonly msgRateLimiter = new SlidingWindowRateLimiter();
+  private readonly emojiRateLimiter = new EmojiRateLimiter();
+  private readonly pendingPings = new Map<string, PendingPing>();
+
+  private pingSeq = 0;
+  private lastActivityMs = Date.now();
+  private lastAlarmPersistMs = 0;
+
+  constructor(ctx: DurableObjectState, env: RoomEnv) {
+    super(ctx, env);
+    this.ctx.blockConcurrencyWhile(async () => {
+      this.ctx.storage.sql.exec(`
+        CREATE TABLE IF NOT EXISTS kv (
+          k TEXT PRIMARY KEY,
+          v TEXT NOT NULL
+        )
+      `);
+      this.restoreFromStorage();
+    });
+  }
+
+  private kvGet(key: string): string | null {
+    const rows = this.ctx.storage.sql
+      .exec("SELECT v FROM kv WHERE k = ?", key)
+      .toArray() as unknown as Array<{ v: string }>;
+    return rows.length > 0 ? rows[0].v : null;
+  }
+
+  private kvSet(key: string, value: string): void {
+    this.ctx.storage.sql.exec(
+      "INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v",
+      key,
+      value
+    );
+  }
+
+  private restoreFromStorage(): void {
+    const configRaw = this.kvGet("config");
+    if (!configRaw) return;
+    const config = JSON.parse(configRaw) as LobbyConfig;
+    this.machine = new LobbyStateMachine(config);
+
+    const lastActRaw = this.kvGet("last_activity_ms");
+    if (lastActRaw) {
+      this.lastActivityMs = Number(lastActRaw) || Date.now();
+    }
+
+    // Rehydrate hibernated WebSockets
+    const sockets = this.ctx.getWebSockets();
+    for (const ws of sockets) {
+      const att = ws.deserializeAttachment() as WsAttachment | null;
+      if (!att || !att.client_id) continue;
+      this.machine.addPlayer(att.client_id, att.name, att.host);
+      this.socketsByClientId.set(att.client_id, ws);
+    }
+
+    if (this.socketsByClientId.size > 0) {
+      this.ensurePingTimer();
+    }
+  }
+
+  private persistConfig(): void {
+    if (!this.machine) return;
+    this.kvSet("config", JSON.stringify(this.machine.config));
+  }
+
+  private async touchActivity(forceAlarm = false): Promise<void> {
+    const now = Date.now();
+    this.lastActivityMs = now;
+    if (forceAlarm || now - this.lastAlarmPersistMs >= ALARM_THROTTLE_MS) {
+      this.lastAlarmPersistMs = now;
+      this.kvSet("last_activity_ms", String(now));
+      await this.ctx.storage.setAlarm(now + IDLE_TIMEOUT_MS);
+    }
+  }
+
+  private async syncIndex(): Promise<void> {
+    if (!this.machine) return;
+    const summary = this.machine.toSummary();
+    const indexStub = this.env.LOBBY_INDEX.get(this.env.LOBBY_INDEX.idFromName("global"));
+    await indexStub.fetch("https://lobby-index/upsert", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(summary),
+    });
+  }
+
+  private async removeFromIndex(lobbyId: string): Promise<void> {
+    const indexStub = this.env.LOBBY_INDEX.get(this.env.LOBBY_INDEX.idFromName("global"));
+    await indexStub.fetch(`https://lobby-index/remove/${encodeURIComponent(lobbyId)}`, {
+      method: "DELETE",
+    });
+  }
+
+  private sendJson(ws: WebSocket, payload: unknown): void {
+    try {
+      ws.send(JSON.stringify(payload));
+    } catch {
+      // Ignore send errors on closing sockets
+    }
+  }
+
+  private sendErr(ws: WebSocket, code: ErrCode, msg: string): void {
+    this.sendJson(ws, { t: "err", code, msg });
+  }
+
+  private broadcast(payload: unknown, excludeClientId?: string): void {
+    const raw = JSON.stringify(payload);
+    for (const [cid, ws] of this.socketsByClientId.entries()) {
+      if (excludeClientId && cid === excludeClientId) continue;
+      try {
+        ws.send(raw);
+      } catch {
+        // Ignore broken sockets
+      }
+    }
+  }
+
+  private broadcastLobbyState(excludeClientId?: string): void {
+    if (!this.machine) return;
+    for (const [cid, ws] of this.socketsByClientId.entries()) {
+      if (excludeClientId && cid === excludeClientId) continue;
+      const player = this.machine.getPlayer(cid);
+      const isHost = Boolean(player?.host);
+      this.sendJson(ws, {
+        t: "lobby",
+        ...this.machine.toLobbyState(isHost),
+      });
+    }
+  }
+
+  private ensurePingTimer(): void {
+    if (this.pingTimer !== null) return;
+    this.pingTimer = setInterval(() => {
+      if (this.socketsByClientId.size === 0 || !this.machine) {
+        this.stopPingTimer();
+        return;
+      }
+      this.pingSeq += 1;
+      const n = this.pingSeq;
+      const now = Date.now();
+      for (const [cid, ws] of this.socketsByClientId.entries()) {
+        this.pendingPings.set(cid, { n, sentAt: now });
+        this.sendJson(ws, { t: "ping", n });
+      }
+      // NETWORK §4: lobby broadcast every 1s for ping updates
+      this.broadcastLobbyState();
+    }, PING_INTERVAL_MS);
+  }
+
+  private stopPingTimer(): void {
+    if (this.pingTimer !== null) {
+      clearInterval(this.pingTimer);
+      this.pingTimer = null;
+    }
+  }
+
+  private startFrameTimer(): void {
+    this.stopFrameTimer();
+    this.frameTimer = setInterval(() => {
+      if (!this.machine || this.machine.state !== "playing" || !this.frameBuffer) {
+        this.stopFrameTimer();
+        return;
+      }
+      const frame = this.frameBuffer.finalizeNextFrame();
+      this.broadcast({ t: "fr", f: frame.f, c: frame.c });
+    }, FRAME_INTERVAL_MS);
+  }
+
+  private stopFrameTimer(): void {
+    if (this.frameTimer !== null) {
+      clearInterval(this.frameTimer);
+      this.frameTimer = null;
+    }
+  }
+
+  private rejectWebSocket(code: ErrCode, msg: string, closeCode: number): Response {
+    const pair = new WebSocketPair();
+    const client = pair[0];
+    const server = pair[1];
+    server.accept();
+    try {
+      server.send(JSON.stringify({ t: "err", code, msg }));
+      server.close(closeCode, code);
+    } catch {
+      // Ignore
+    }
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+
+    if (request.method === "POST" && url.pathname === "/init") {
+      const config = (await request.json()) as LobbyConfig;
+      this.machine = new LobbyStateMachine(config);
+      this.persistConfig();
+      await this.touchActivity(true);
+      await this.syncIndex();
+      return Response.json({ ok: true });
+    }
+
+    if (request.method === "GET" && url.pathname === "/summary") {
+      if (!this.machine) {
+        return Response.json(
+          { error: "not_found", msg: "Lobi bulunamadı" },
+          { status: 404 }
+        );
+      }
+      const s = this.machine.toSummary();
+      return Response.json({
+        id: s.id,
+        name: s.name,
+        visibility: s.visibility,
+        has_password: s.has_password,
+        players: s.players,
+        max_players: s.max_players,
+        state: s.state,
+        arena: s.arena,
+      });
+    }
+
+    if (request.method === "GET" && url.pathname === "/ws") {
+      if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+        return new Response("Expected WebSocket upgrade", { status: 426 });
+      }
+
+      if (!this.machine) {
+        return this.rejectWebSocket("not_found", "Lobi bulunamadı", 4004);
+      }
+
+      const clientId = url.searchParams.get("client_id");
+      const rawName = url.searchParams.get("name");
+      const providedPassword = url.searchParams.get("password");
+      const providedInvite = url.searchParams.get("invite");
+      const providedHostKey = url.searchParams.get("host_key");
+
+      if (!isValidClientId(clientId)) {
+        return this.rejectWebSocket("bad_msg", "Geçersiz client_id", 4000);
+      }
+      const cleanName = sanitizePlayerName(rawName);
+      if (!cleanName) {
+        return this.rejectWebSocket("bad_msg", "Geçersiz oyuncu adı (2–16 karakter)", 4000);
+      }
+
+      const auth = await checkJoinAuth({
+        visibility: this.machine.config.visibility,
+        passwordHash: this.machine.config.password_hash,
+        passwordSalt: this.machine.config.password_salt,
+        inviteCode: this.machine.config.invite_code,
+        hostKey: this.machine.config.host_key,
+        providedPassword,
+        providedInvite,
+        providedHostKey,
+      });
+
+      if (!auth.ok) {
+        return this.rejectWebSocket(auth.code, auth.msg, 4001);
+      }
+
+      const added = this.machine.addPlayer(clientId, cleanName, auth.isHost);
+      if (!added.ok) {
+        return this.rejectWebSocket(added.code, added.msg, 4003);
+      }
+
+      // Close previous socket for same client_id if reconnecting
+      const existingWs = this.socketsByClientId.get(clientId);
+      if (existingWs) {
+        try {
+          existingWs.close(1000, "replaced");
+        } catch {
+          // Ignore
+        }
+      }
+
+      const pair = new WebSocketPair();
+      const client = pair[0];
+      const server = pair[1];
+
+      this.ctx.acceptWebSocket(server);
+      const attachment: WsAttachment = {
+        client_id: clientId,
+        name: cleanName,
+        slot: added.player.slot,
+        host: added.player.host,
+      };
+      server.serializeAttachment(attachment);
+      this.socketsByClientId.set(clientId, server);
+
+      // Send welcome to joining player
+      this.sendJson(server, {
+        t: "welcome",
+        you: {
+          client_id: clientId,
+          slot: added.player.slot,
+          host: added.player.host,
+        },
+        lobby: this.machine.toLobbyState(added.player.host),
+      });
+
+      // Notify existing players
+      this.broadcastLobbyState(clientId);
+
+      await this.touchActivity(true);
+      this.ensurePingTimer();
+      await this.syncIndex();
+
+      return new Response(null, { status: 101, webSocket: client });
+    }
+
+    return new Response("Not Found", { status: 404 });
+  }
+
+  async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    const att = ws.deserializeAttachment() as WsAttachment | null;
+    if (!att || !att.client_id || !this.machine) {
+      ws.close(4000, "unknown");
+      return;
+    }
+
+    const clientId = att.client_id;
+    const now = Date.now();
+
+    // Enforce 2 KB message size limit (NETWORK §2)
+    if (!isMessageWithinSizeLimit(message)) {
+      this.sendErr(ws, "bad_msg", "Mesaj boyutu 2 KB sınırını aşıyor");
+      return;
+    }
+
+    // Enforce 40 msg/sec rate limit (NETWORK §2: close code 4008)
+    if (!this.msgRateLimiter.allow(clientId, now)) {
+      this.sendErr(ws, "rate", "Mesaj hız sınırı aşıldı");
+      try {
+        ws.close(WS_CLOSE_RATE_LIMIT, "rate");
+      } catch {
+        // Ignore
+      }
+      await this.handleDisconnect(clientId, ws);
+      return;
+    }
+
+    if (typeof message !== "string") {
+      this.sendErr(ws, "bad_msg", "Yalnız JSON metin mesajları desteklenir");
+      return;
+    }
+
+    let parsed: Record<string, unknown>;
+    try {
+      const obj = JSON.parse(message);
+      if (!obj || typeof obj !== "object" || Array.isArray(obj)) {
+        this.sendErr(ws, "bad_msg", "Geçersiz JSON nesnesi");
+        return;
+      }
+      parsed = obj as Record<string, unknown>;
+    } catch {
+      this.sendErr(ws, "bad_msg", "Geçersiz JSON");
+      return;
+    }
+
+    const t = parsed.t;
+    if (typeof t !== "string") {
+      this.sendErr(ws, "bad_msg", "Mesaj türü (t) eksik");
+      return;
+    }
+
+    await this.touchActivity(false);
+
+    switch (t) {
+      case "pong": {
+        const n = parsed.n;
+        if (typeof n !== "number" || !Number.isInteger(n)) {
+          this.sendErr(ws, "bad_msg", "Geçersiz pong.n");
+          return;
+        }
+        const pending = this.pendingPings.get(clientId);
+        if (pending && pending.n === n) {
+          this.pendingPings.delete(clientId);
+          // Clamp measured RTT to >= 1 ms so local loopback still yields ping_ms > 0
+          const rtt = Math.max(1, now - pending.sentAt);
+          this.machine.updatePing(clientId, rtt);
+        }
+        return;
+      }
+
+      case "ready": {
+        if (typeof parsed.on !== "boolean") {
+          this.sendErr(ws, "bad_msg", "ready.on boolean olmalı");
+          return;
+        }
+        const res = this.machine.setReady(clientId, parsed.on);
+        if (!res.ok) {
+          this.sendErr(ws, res.code, res.msg);
+          return;
+        }
+        this.broadcastLobbyState();
+        return;
+      }
+
+      case "settings": {
+        const patch: SettingsPatch = {};
+        if (parsed.arena !== undefined) {
+          if (!isValidArena(parsed.arena)) {
+            this.sendErr(ws, "bad_msg", "Geçersiz arena");
+            return;
+          }
+          patch.arena = parsed.arena;
+        }
+        if (parsed.max_players !== undefined) {
+          if (!isValidMaxPlayers(parsed.max_players)) {
+            this.sendErr(ws, "bad_msg", "max_players 2..4 arası tam sayı olmalı");
+            return;
+          }
+          patch.max_players = parsed.max_players;
+        }
+        if (parsed.fill_bots !== undefined) {
+          if (typeof parsed.fill_bots !== "boolean") {
+            this.sendErr(ws, "bad_msg", "fill_bots boolean olmalı");
+            return;
+          }
+          patch.fill_bots = parsed.fill_bots;
+        }
+        if (parsed.visibility !== undefined) {
+          if (!isValidVisibility(parsed.visibility)) {
+            this.sendErr(ws, "bad_msg", "Geçersiz visibility");
+            return;
+          }
+          patch.visibility = parsed.visibility;
+        }
+        if (parsed.listed !== undefined) {
+          if (typeof parsed.listed !== "boolean") {
+            this.sendErr(ws, "bad_msg", "listed boolean olmalı");
+            return;
+          }
+          patch.listed = parsed.listed;
+        }
+        if (parsed.password !== undefined) {
+          if (typeof parsed.password !== "string" || parsed.password.length > 128) {
+            this.sendErr(ws, "bad_msg", "Geçersiz parola");
+            return;
+          }
+          if (parsed.password.length === 0) {
+            patch.password_hash = null;
+            patch.password_salt = null;
+          } else {
+            const salt = generateSalt();
+            patch.password_salt = salt;
+            patch.password_hash = await hashPassword(parsed.password, salt);
+          }
+        }
+
+        const res = this.machine.updateSettings(clientId, patch);
+        if (!res.ok) {
+          this.sendErr(ws, res.code, res.msg);
+          return;
+        }
+        this.persistConfig();
+        await this.syncIndex();
+        this.broadcastLobbyState();
+        return;
+      }
+
+      case "kick": {
+        if (typeof parsed.slot !== "number" || !Number.isInteger(parsed.slot)) {
+          this.sendErr(ws, "bad_msg", "Geçersiz kick.slot");
+          return;
+        }
+        const res = this.machine.kickSlot(clientId, parsed.slot);
+        if (!res.ok) {
+          this.sendErr(ws, res.code, res.msg);
+          return;
+        }
+        const kickedWs = this.socketsByClientId.get(res.kickedClientId);
+        if (kickedWs) {
+          this.sendJson(kickedWs, { t: "end", reason: "kicked" });
+          this.socketsByClientId.delete(res.kickedClientId);
+          this.msgRateLimiter.delete(res.kickedClientId);
+          this.emojiRateLimiter.delete(res.kickedClientId);
+          this.pendingPings.delete(res.kickedClientId);
+          try {
+            kickedWs.close(4002, "kicked");
+          } catch {
+            // Ignore
+          }
+        }
+        this.broadcast({ t: "left", slot: parsed.slot });
+        this.broadcastLobbyState();
+        await this.syncIndex();
+        return;
+      }
+
+      case "start": {
+        const seedBuf = new Uint32Array(1);
+        crypto.getRandomValues(seedBuf);
+        const seed = seedBuf[0];
+
+        const res = this.machine.startMatch(clientId, seed);
+        if (!res.ok) {
+          this.sendErr(ws, res.code, res.msg);
+          return;
+        }
+
+        this.stopFrameTimer();
+        this.frameBuffer = new FrameBuffer(res.humanSlots, 0);
+
+        await this.syncIndex();
+        this.broadcast(res.payload);
+        this.broadcastLobbyState();
+        this.startFrameTimer();
+        return;
+      }
+
+      case "in": {
+        if (this.machine.state !== "playing" || !this.frameBuffer) {
+          return;
+        }
+        const player = this.machine.getPlayer(clientId);
+        if (!player) return;
+
+        if (typeof parsed.f !== "number" || !Number.isInteger(parsed.f) || parsed.f < 0) {
+          this.sendErr(ws, "bad_msg", "Geçersiz kare numarası");
+          return;
+        }
+        const cmds = validateFrameCmds(parsed.c);
+        if (!cmds) {
+          this.sendErr(ws, "bad_msg", "Geçersiz komut dizisi");
+          return;
+        }
+
+        let hash: string | number | undefined;
+        if (typeof parsed.h === "string" || typeof parsed.h === "number") {
+          hash = parsed.h;
+        }
+
+        const result = this.frameBuffer.submitInput(player.slot, parsed.f, cmds, hash);
+        if (result.desync) {
+          this.stopFrameTimer();
+          this.frameBuffer = null;
+          this.machine.endMatch();
+          this.broadcast({ t: "err", code: "desync", msg: "Senkron bozuldu" });
+          this.broadcastLobbyState();
+          await this.syncIndex();
+        }
+        return;
+      }
+
+      case "emoji": {
+        if (!isValidEmojiKey(parsed.k)) {
+          this.sendErr(ws, "bad_msg", "Geçersiz emoji anahtarı");
+          return;
+        }
+        if (!this.emojiRateLimiter.allow(clientId, now)) {
+          this.sendErr(ws, "rate", "Emoji hız sınırı (1/sn)");
+          return;
+        }
+        const player = this.machine.getPlayer(clientId);
+        if (!player) return;
+        this.broadcast({ t: "emoji", slot: player.slot, k: parsed.k });
+        return;
+      }
+
+      case "bye": {
+        try {
+          ws.close(1000, "bye");
+        } catch {
+          // Ignore
+        }
+        await this.handleDisconnect(clientId, ws);
+        return;
+      }
+
+      default: {
+        this.sendErr(ws, "bad_msg", `Bilinmeyen mesaj türü: ${t}`);
+      }
+    }
+  }
+
+  async webSocketClose(ws: WebSocket): Promise<void> {
+    const att = ws.deserializeAttachment() as WsAttachment | null;
+    if (att?.client_id) {
+      await this.handleDisconnect(att.client_id, ws);
+    }
+  }
+
+  async webSocketError(ws: WebSocket): Promise<void> {
+    const att = ws.deserializeAttachment() as WsAttachment | null;
+    if (att?.client_id) {
+      await this.handleDisconnect(att.client_id, ws);
+    }
+  }
+
+  private async handleDisconnect(clientId: string, ws: WebSocket): Promise<void> {
+    // Only process if this socket is still the active one for clientId
+    if (this.socketsByClientId.get(clientId) !== ws) {
+      return;
+    }
+
+    this.socketsByClientId.delete(clientId);
+    this.msgRateLimiter.delete(clientId);
+    this.emojiRateLimiter.delete(clientId);
+    this.pendingPings.delete(clientId);
+
+    if (!this.machine) return;
+
+    const removed = this.machine.removePlayer(clientId);
+    if (removed.removed && removed.slot !== undefined) {
+      if (removed.wasPlaying) {
+        let fromF = 0;
+        if (this.frameBuffer) {
+          fromF = this.frameBuffer.removeHumanSlot(removed.slot);
+        }
+        if (this.machine.state === "waiting") {
+          this.stopFrameTimer();
+          this.frameBuffer = null;
+        }
+        this.broadcast({ t: "left", slot: removed.slot, from_f: fromF });
+      } else {
+        this.broadcast({ t: "left", slot: removed.slot });
+      }
+
+      // Update host attachment if host migrated
+      for (const [cid, sock] of this.socketsByClientId.entries()) {
+        const p = this.machine.getPlayer(cid);
+        if (p) {
+          sock.serializeAttachment({
+            client_id: p.client_id,
+            name: p.name,
+            slot: p.slot,
+            host: p.host,
+          } satisfies WsAttachment);
+        }
+      }
+
+      this.broadcastLobbyState();
+    }
+
+    if (this.socketsByClientId.size === 0) {
+      this.stopPingTimer();
+    }
+
+    await this.touchActivity(true);
+    await this.syncIndex();
+  }
+
+  async alarm(): Promise<void> {
+    if (!this.machine) return;
+    const now = Date.now();
+    const idleFor = now - this.lastActivityMs;
+    if (idleFor < IDLE_TIMEOUT_MS) {
+      await this.ctx.storage.setAlarm(this.lastActivityMs + IDLE_TIMEOUT_MS);
+      return;
+    }
+
+    // Idle for 10 minutes → close lobby
+    const lobbyId = this.machine.config.id;
+    this.stopFrameTimer();
+    this.stopPingTimer();
+    this.frameBuffer = null;
+
+    this.broadcast({ t: "end", reason: "idle_timeout" });
+    for (const ws of this.socketsByClientId.values()) {
+      try {
+        ws.close(1000, "idle_timeout");
+      } catch {
+        // Ignore
+      }
+    }
+    this.socketsByClientId.clear();
+    this.machine = null;
+    this.ctx.storage.sql.exec("DELETE FROM kv");
+    await this.removeFromIndex(lobbyId);
+  }
+}
