@@ -6,11 +6,17 @@ extends CanvasLayer
 
 var _slot: int = 0
 const DIR := "res://assets/ui/touch/"
-const JOY_SIZE := 180.0
-const KNOB_SIZE := 84.0
-const BOMB_SIZE := 140.0
-const ACTION_SIZE := 104.0
-const PAUSE_SIZE := 60.0
+const SIZE_SCALES := [0.8, 1.0, 1.25]   # Ayarlar: Küçük / Orta / Büyük
+const BASE_JOY := 180.0
+const BASE_KNOB := 84.0
+const BASE_BOMB := 140.0
+const BASE_ACTION := 104.0
+const BASE_PAUSE := 60.0
+var JOY_SIZE := BASE_JOY
+var KNOB_SIZE := BASE_KNOB
+var BOMB_SIZE := BASE_BOMB
+var ACTION_SIZE := BASE_ACTION
+var PAUSE_SIZE := BASE_PAUSE
 const DEADZONE := 0.25
 
 var _overlay: Node
@@ -60,9 +66,39 @@ func _ready() -> void:
 	_action = _rect("btn_action", ACTION_SIZE)
 	_pause = _rect("btn_pause", PAUSE_SIZE)
 	get_viewport().size_changed.connect(_layout)
-	_layout()
+	Settings.touch_changed.connect(apply_settings)
+	apply_settings()
 	_root.visible = false   # _set_active(false) erken döner; varsayılan görünürlük masaüstünde sızıyordu
 	_set_active(DisplayServer.is_touchscreen_available())
+
+
+## Ayarlar'daki boyut/opaklık/solak değerlerini uygular.
+func apply_settings() -> void:
+	var k: float = SIZE_SCALES[clampi(Settings.touch_size, 0, 2)]
+	JOY_SIZE = BASE_JOY * k
+	KNOB_SIZE = BASE_KNOB * k
+	BOMB_SIZE = BASE_BOMB * k
+	ACTION_SIZE = BASE_ACTION * k
+	PAUSE_SIZE = BASE_PAUSE
+	if _joy == null:
+		return
+	for pair in [[_joy, JOY_SIZE], [_knob, KNOB_SIZE], [_bomb, BOMB_SIZE], [_action, ACTION_SIZE], [_pause, PAUSE_SIZE]]:
+		var r: TextureRect = pair[0]
+		r.size = Vector2(pair[1], pair[1])
+		r.modulate.a = Settings.touch_opacity
+		for c in r.get_children():
+			if c is ColorRect:
+				c.size = r.size
+	_layout()
+
+
+## Sol/sağ takası (solak modu): joystick bölgesi ve düğmeler yer değiştirir
+func _joy_on_left() -> bool:
+	return not Settings.touch_left_handed
+
+
+func _in_joy_zone(x: float) -> bool:
+	return (x < _vp().x * 0.5) == _joy_on_left()
 
 
 func _rect(key: String, size: float) -> TextureRect:
@@ -89,11 +125,18 @@ func _vp() -> Vector2:
 
 func _layout() -> void:
 	var vp := _vp()
-	_bomb.position = Vector2(vp.x - BOMB_SIZE - 36, vp.y - BOMB_SIZE - 36)
-	_action.position = _bomb.position + Vector2(-ACTION_SIZE - 18, -ACTION_SIZE * 0.55)
+	if _bomb == null:
+		return
+	if _joy_on_left():
+		_bomb.position = Vector2(vp.x - BOMB_SIZE - 36, vp.y - BOMB_SIZE - 36)
+		_action.position = _bomb.position + Vector2(-ACTION_SIZE - 18, -ACTION_SIZE * 0.55)
+	else:
+		_bomb.position = Vector2(36, vp.y - BOMB_SIZE - 36)
+		_action.position = _bomb.position + Vector2(BOMB_SIZE + 18, -ACTION_SIZE * 0.55)
 	_pause.position = Vector2(vp.x - PAUSE_SIZE - 16, 150)
 	if _joy_touch == -1:
-		_place_joy(Vector2(36 + JOY_SIZE * 0.5, vp.y - 36 - JOY_SIZE * 0.5))
+		var cx := 36 + JOY_SIZE * 0.5 if _joy_on_left() else vp.x - 36 - JOY_SIZE * 0.5
+		_place_joy(Vector2(cx, vp.y - 36 - JOY_SIZE * 0.5))
 
 
 func _place_joy(center: Vector2) -> void:
@@ -105,6 +148,8 @@ func _set_active(on: bool) -> void:
 	if on == _active:
 		return
 	_active = on
+	if on:
+		MatchSetup.touch_seen = true
 	_root.visible = on
 	if _hud and _hud.has_method("set_touch_layout"):
 		_hud.call("set_touch_layout", on)
@@ -143,7 +188,7 @@ func _on_touch(e: InputEventScreenTouch) -> void:
 			_btn_touch[e.index] = "action"
 			_action.texture = _tex.get("btn_action_pressed", _action.texture)
 			InputRouter.touch_edge(_slot, "action")
-		elif e.position.x < _vp().x * 0.5 and _joy_touch == -1:
+		elif _in_joy_zone(e.position.x) and _joy_touch == -1:
 			_joy_touch = e.index
 			_joy_origin = e.position
 			_place_joy(e.position)

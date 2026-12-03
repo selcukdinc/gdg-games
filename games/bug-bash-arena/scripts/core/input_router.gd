@@ -27,6 +27,7 @@ var slot_devices: Dictionary = {
 ## slot -> gamepad cihaz numarası (-1: yok).
 var pad_for_slot: Dictionary = {0: -1, 1: -1, 2: -1, 3: -1}
 
+var _alt_keys_slot := -1           # çevrimiçi yerel oyuncu: Klavye 1'in yanında oklar+Enter+Sağ Shift de bağlı
 var _explicit_pad: Dictionary = {0: -1, 1: -1, 2: -1, 3: -1}
 var _mock_pads: Variant = null     # testler için bağlı gamepad listesi taklidi (Array veya null)
 var _held_order: Dictionary = {}   # slot -> Array[String] (basılma sırası; sonuncu = son basılan)
@@ -97,6 +98,7 @@ func get_slot_device(slot: int) -> int:
 func assign_slot(slot: int, kind: int, device_id := -1) -> void:
 	if slot < 0 or slot >= 4:
 		return
+	_alt_keys_slot = -1
 	if kind in [DeviceKind.KEYBOARD1, DeviceKind.KEYBOARD2, DeviceKind.GAMEPAD1, DeviceKind.GAMEPAD2]:
 		for other in 4:
 			if other != slot and int(slot_devices.get(other, DeviceKind.NONE)) == kind:
@@ -129,6 +131,7 @@ func set_pad(slot: int, device: int) -> void:
 
 
 func reset_default_assignments() -> void:
+	_alt_keys_slot = -1
 	slot_devices = {
 		0: DeviceKind.KEYBOARD1,
 		1: DeviceKind.KEYBOARD2,
@@ -146,6 +149,7 @@ func reset_default_assignments() -> void:
 ## Çevrimiçi maçta tek yerel oyuncu: seçili girdi slotuna Klavye 1 + varsa ilk gamepad'i bağlar.
 func setup_online_local(input_slot := 0) -> void:
 	var target := clampi(input_slot, 0, 3)
+	_alt_keys_slot = target
 	for s in 4:
 		slot_devices[s] = DeviceKind.NONE
 		pad_for_slot[s] = -1
@@ -222,6 +226,13 @@ func _rebuild_input_map() -> void:
 				if keymap_idx == 1 and what == "action":
 					ev.location = KEY_LOCATION_RIGHT   # yalnızca Sağ Shift
 				InputMap.action_add_event(a, ev)
+				if slot == _alt_keys_slot and keymap_idx == 0:
+					var alt := InputEventKey.new()
+					alt.device = -1
+					alt.physical_keycode = KEYMAP[1][what]
+					if what == "action":
+						alt.location = KEY_LOCATION_RIGHT
+					InputMap.action_add_event(a, alt)
 		var dev: int = pad_for_slot[slot]
 		if dev < 0:
 			continue

@@ -150,7 +150,7 @@ func _layout() -> void:
 	if vp.x <= 0.0:
 		vp = Vector2(1280.0, 720.0)
 	# TouchControls._pause: x = vp.x - 76 .. vp.x - 16, y = 150 .. 210
-	var pause_left := vp.x - TouchControls.PAUSE_SIZE - 16.0
+	var pause_left := vp.x - TouchControls.BASE_PAUSE - 16.0
 	_emoji_btn.position = Vector2(pause_left - EMOJI_BTN_SIZE.x - 10.0, 156.0)
 	var grid_w := 310.0
 	_emoji_grid.position = Vector2(clampf(vp.x - grid_w - 16.0, 8.0, vp.x - grid_w), 212.0)
