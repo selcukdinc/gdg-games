@@ -1,0 +1,109 @@
+# NETWORK — Çevrimiçi lobi ve maç protokolü (v1, BAĞLAYICI)
+
+Sahibi: Opus (şef). Sunucu: Gemini "Net-Sunucu" (T-53). İstemci: Gemini "Net-İstemci" (T-54).
+Değişiklik gerekiyorsa şefe sorulur; iki taraf da bu belgeye göre yazar.
+
+## 1. Mimari
+
+- **Barındırma:** mevcut Cloudflare Worker `gdg-games` (statik vitrin + oyun). Aynı Worker'a kod eklenir:
+  `server/src/index.ts` (`main`), `/api/*` önce Worker'a gider (`assets.run_worker_first: ["/api/*"]`), geri kalanı statik.
+- **Durum:** her lobi bir **Durable Object** (`LobbyRoom`, SQLite tabanlı, ücretsiz planda çalışır). Lobi listesi tek bir
+  `LobbyIndex` Durable Object'te tutulur (id, ad, görünürlük, oyuncu sayısı, durum, son güncelleme). WebSocket Hibernation API.
+- **Maç modeli: kilit adımlı (lockstep) komut senkronu.** `GameState` deterministiktir (CODE_CONTRACT §1). Sunucu oyun
+  mantığı çalıştırmaz; yalnız girişleri toplar, sıraya koyar ve herkese aynı sırayla yayar. Her istemci aynı simülasyonu koşar.
+- **Botlar** boş slotlarda her istemcide aynı tohumla deterministik çalışır (`BotBrain` seed = maç seed + slot × 7919).
+- Bağımlılık yok: istemci Godot `WebSocketPeer` + `HTTPRequest`; sunucu yalnız Workers çalışma zamanı (npm paketi yok,
+  `wrangler` dışında).
+
+## 2. Kimlik ve sınırlar
+
+- Hesap yok. İstemci ilk açılışta rastgele `client_id` (UUID) üretir ve `user://` içinde saklar; görünen ad (2–16 karakter,
+  kırpılır, kontrol karakteri yok) kullanıcıdan alınır.
+- Lobi: 2–4 oyuncu (`max_players`), boş slotlar isteğe göre bot (`fill_bots: true`).
+- Parola: yalnız SHA-256 özeti DO'da saklanır; düz metin loglanmaz.
+- Sınırlar: mesaj ≤ 2 KB; istemci başına ≤ 40 mesaj/sn (aşan bağlantı kapatılır, kod 4008); emoji ≤ 1/sn/oyuncu;
+  lobi adı ≤ 24 karakter; boşta 10 dk kalan lobi kapanır; maç bitince lobi bekleme odasına döner.
+
+## 3. HTTP uç noktaları (JSON)
+
+| Yöntem | Yol | Gövde / Sorgu | Yanıt |
+| --- | --- | --- | --- |
+| GET | `/api/health` | — | `{ok: true, version}` |
+| GET | `/api/lobbies` | — | `{lobbies: [{id, name, visibility, has_password, players, max_players, state, arena}]}` — yalnız `listed: true` olanlar |
+| POST | `/api/lobbies` | `{name, visibility: "public"\|"private", password?: string, listed: bool, max_players: 2..4, arena: "hackathon"\|"campus", fill_bots: bool}` | `{id, invite_code, invite_url, host_key}` |
+| GET | `/api/lobbies/:id` | — | tek lobi özeti (listede olmasa da id bilen görür) |
+| GET (WS) | `/api/lobbies/:id/ws` | `?client_id=&name=&password=&invite=&host_key=` | WebSocket yükseltme |
+
+- `visibility: "public"` → parolasız herkes katılır. `"private"` → `password` VEYA geçerli `invite` kodu gerekir.
+- `listed`: private lobi de listede görünebilir (kilit simgesiyle); `false` ise yalnız davet linkiyle bulunur.
+- `invite_url` = `https://games.selcukdinc.dev/games/bug-bash-arena/?join=<id>&invite=<invite_code>`. Oyun açılışta bu
+  sorgu parametrelerini okur (web'de `JavaScriptBridge`) ve doğrudan katılma ekranına gider.
+- `host_key` yalnız lobiyi açana döner; ev sahibi yetkisi (başlat, at, ayar) için WS'de gönderilir.
+- CORS: aynı origin; `games.selcukdinc.dev` ve `*.selcukdinc2508.workers.dev` önizlemeleri.
+
+## 4. WebSocket mesajları (JSON, her mesajda `t` = tür)
+
+İstemci → sunucu:
+
+| t | Alanlar | Not |
+| --- | --- | --- |
+| `pong` | `n` | sunucunun `ping.n` değerini geri yollar |
+| `ready` | `on: bool` | bekleme odasında hazır |
+| `settings` | `{arena?, max_players?, fill_bots?, visibility?, listed?, password?}` | yalnız ev sahibi |
+| `kick` | `slot` | yalnız ev sahibi |
+| `start` | — | yalnız ev sahibi; en az 2 insan ya da 1 insan + bot doluluğu |
+| `in` | `f: int, c: [[mx, my, b, a], ...]` | maç girişi: `f` hedef kare, `c` o karedeki 3 tick'in komutları (aşağıya bak) |
+| `emoji` | `k: string` | GDG emoji anahtarı (§6) |
+| `bye` | — | çıkış |
+
+Sunucu → istemci:
+
+| t | Alanlar | Not |
+| --- | --- | --- |
+| `welcome` | `you: {client_id, slot, host: bool}, lobby: LobbyState` | bağlanınca |
+| `lobby` | `LobbyState` | her değişiklikte ve 1 sn'de bir (ping güncellemesi) |
+| `ping` | `n` | 1 sn'de bir; RTT sunucuda ölçülür |
+| `start` | `seed, arena, slots: [{slot, kind: "human"\|"bot", client_id?, name, level?}], tick_rate: 60, ticks_per_frame: 3, input_delay: 2, start_frame: 0` | maç başlar |
+| `fr` | `f: int, c: [[[mx,my,b,a]×3] \| null, ...4 slot]` | kesinleşmiş kare: her insan slot için 3 tick'lik komut (gelmediyse `null` = boş komut) |
+| `emoji` | `slot, k` | herkese yayılır (bekleme odasında ve maçta) |
+| `left` | `slot` | oyuncu ayrıldı; maçta o slot bot olarak devam eder (`level: 1`), herkes aynı karede devralır: `from_f` alanıyla |
+| `end` | `reason` | maç bitti / lobi kapandı |
+| `err` | `code, msg` | `bad_password`, `full`, `not_found`, `not_host`, `rate`, `bad_msg` |
+
+`LobbyState` = `{id, name, visibility, listed, has_password, max_players, arena, fill_bots, state: "waiting"|"playing",
+players: [{slot, name, ping_ms, ready, host, connected}], invite_url?}` (`invite_url` yalnız ev sahibine).
+
+## 5. Kilit adımlı maç akışı
+
+- Simülasyon 60 Hz; ağ **karesi** = 3 tick (20 kare/sn). Kare `f`, tick `3f .. 3f+2`'yi kapsar.
+- İstemci kendi girişini `input_delay = 2` kare ileriye yollar: şu an simüle edilen kare `f` ise `in.f = f + 2`.
+  `c` = o karenin 3 tick'i için `[mx, my, b, a]` (mx,my ∈ {-1,0,1}, tek eksen; b,a ∈ {0,1} kenar tetikli).
+- Sunucu her 50 ms'de bir sıradaki kareyi kesinleştirir: o kare için gelen tüm insan girişlerini toplayıp `fr` yayar.
+  Geç gelen giriş bir sonraki kareye kaydırılmaz, **atılır** (`null`) — böylece kimse sunucuyu bekletemez.
+- İstemci `fr.f` gelmeden o kareyi simüle etmez (gerekirse bekler; tampon 2–6 kare). Kare gelince 3 tick'i
+  `GameState.step(TICK, cmds)` ile **tek tek** koşar; botların komutu her tick'te `BotBrain.command(state)` ile o anda üretilir.
+  Görsel interpolasyon aynı kalır.
+- Senkron kontrolü: her 60 karede (3 sn) istemci `in` mesajına `h` alanı ekler = `GameState` özet sağlaması (oyuncu konumları,
+  bombalar, grid için basit FNV-1a). Sunucu farklı `h` görürse `err: desync` yayar; istemci "Senkron bozuldu" gösterip
+  bekleme odasına döner. (v1'de düzeltme yok, yalnız tespit.)
+- Tur/maç sonu sim'den gelir; sunucu `fr` yayınına devam eder. Maç bitince ev sahibi `start` ile yenisini başlatabilir.
+
+## 6. Emoji
+
+- Anahtarlar sabit liste, `games/bug-bash-arena/assets/ui/emoji/<k>.png` (Neon-2, T-52): GDG'ye özgü 12 çıkartma.
+  İstemci listede olmayan anahtarı göstermez; sunucu yalnız `^[a-z0-9_]{1,24}$` geçirir.
+- Gösterim: bekleme odasında oyuncu satırında, maçta ilgili karakterin üstünde 1,5 sn yükselip sönen balon. Herkes görür.
+- Kısayol: masaüstünde 1–8 tuşları (yalnız çevrimiçi maçta), dokunmatikte sağ üstte emoji düğmesi → ızgara.
+
+## 7. Ping
+
+- Sunucu 1 sn'de bir `ping{n}` yollar, `pong{n}` ile RTT ölçer, son 5 ölçümün medyanını `ping_ms` olarak `LobbyState`'e koyar.
+- İstemci her oyuncunun `ping_ms` değerini bekleme odasında ve maçta HUD kartında gösterir
+  (≤ 80 ms yeşil, ≤ 160 sarı, üstü kırmızı).
+
+## 8. Test
+
+- Sunucu: `server/test/` altında Workers çalışma zamanına bağımlı olmayan saf mantık testleri (kare kesinleştirme, hız sınırı,
+  parola, davet) — `node --test` ile; ve `wrangler dev` üzerinde 2 sahte istemcili uçtan uca betik `tools/net_e2e.py`.
+- İstemci: GUT — komut kodlama/çözme, kare tamponu, aynı `fr` dizisini iki ayrı `GameState`'e uygulayınca aynı özet
+  (determinizm testi, botlu 4 oyuncu, 2000 tick).
