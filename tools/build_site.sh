@@ -33,6 +33,7 @@ for proj in games/*/; do
 	dest="$OUT/games/$slug"
 	mkdir -p "$dest"
 	cp -R "build/web/$slug/." "$dest/"
+	python3 tools/hash_web_assets.py "$dest"   # index.* → index-<özet>.* (eski wasm önbelleği + yeni js karışmasın)
 	cp "$proj/game.json" "$dest/game.json"
 	if [ -f "$proj/thumb.webp" ]; then cp "$proj/thumb.webp" "$dest/thumb.webp"
 	else echo "::warning::$slug için thumb.webp yok (T-31 gelene kadar beklenen)"; fi
