@@ -1,9 +1,9 @@
 """
-Build the 4 Merge Conflict (Bug Bash Arena) character GLBs in Blender:
-  - chr_blue.glb   (#4285F4, studio headphones)
-  - chr_red.glb    (#EA4335, baseball cap)
-  - chr_yellow.glb (#F9AB00, coiled spring antenna + glowing bulb)
-  - chr_green.glb  (#34A853, thick round glasses)
+Build the 4 Merge Conflict (v1.1 GDG Theme) character GLBs in Blender (T-50):
+  - chr_blue.glb   (#42A5F5 / #4285F4, Flutter Dash-inspired blue bird mascot)
+  - chr_red.glb    (#EA4335, GDG '<' angle-bracket crest mascot)
+  - chr_yellow.glb (#F9AB00, GDG '>' angle-bracket + glowing lightbulb idea mascot)
+  - chr_green.glb  (#3DDC84 / #34A853, Android robot — CC BY 3.0 Google)
 
 Run headless:
   blender -b -P games/bug-bash-arena/assets/_src/build_characters.py
@@ -14,7 +14,7 @@ Contract: docs/ASSET_SPEC.md (§1, §3, §5, §8) & STYLE_GUIDE.md (§1, §3, §
   - Facing: +Z in glTF/Godot (-Y in Blender)
   - Triangle budget: <= 3,000 tris per character
   - Nodes: Head, Body, ArmL, ArmR, LegL, LegR, BombHand
-  - Optional AnimationPlayer clips: idle, walk, place, eliminated, win
+  - AnimationPlayer clips: idle, walk, place, eliminated, win
 """
 
 import math
@@ -492,27 +492,221 @@ def add_accessory_glasses(bm: bmesh.types.BMesh, idx_dark: int):
         add_bm_to_target(temple, bm, idx_dark)
 
 
+def add_bracket_chevron(bm: bmesh.types.BMesh, idx_main: int, idx_white: int,
+                        point_left: bool, z_base: float = 0.395, bar_len: float = 0.20,
+                        v_spread: float = 0.048):
+    """Bold chunky 3D '<' or '>' GDG bracket crest sitting atop the head."""
+    # Two angled beveled bars meeting at an apex pointing left (-X) or right (+X)
+    sign = -1.0 if point_left else 1.0
+    for z_dir in (+1.0, -1.0):
+        bar = create_rounded_box_bm(bar_len, 0.068, 0.054, bevel_width=0.013, segments=1)
+        # Angle each arm +-30 deg so point_left=True forms '<' and point_left=False forms '>'
+        # when viewed from the front (-Y in Blender / +Z in Godot)
+        ang = math.radians(30.0 * z_dir * sign)
+        mid_x = sign * 0.015
+        mid_z = z_base + (v_spread * 2.1) + z_dir * v_spread
+        xf = Matrix.Translation((mid_x, -0.01, mid_z)) @ Matrix.Rotation(ang, 4, "Y")
+        add_bm_to_target(bar, bm, idx_main, xf)
+        # White front face inlay for crisp readability on dark/light arenas
+        inlay = create_rounded_box_bm(bar_len * 0.75, 0.016, 0.028, bevel_width=0.005, segments=1)
+        xf_in = xf @ Matrix.Translation((0.0, -0.032, 0.0))
+        add_bm_to_target(inlay, bm, idx_white, xf_in)
+
+
+def add_accessory_gdg_left(bm: bmesh.types.BMesh, idx_main: int, idx_white: int, idx_metal: int):
+    """Red GDG '<' mascot: metallic mount + bold chunky '<' bracket crest (zero face overhang)."""
+    base = create_cylinder_bm(0.058, 0.046, 0.030, segs=10)
+    add_bm_to_target(base, bm, idx_metal, Matrix.Translation((0.0, 0.0, 0.382)))
+    add_bracket_chevron(bm, idx_main, idx_white, point_left=True, z_base=0.395)
+
+
+def add_accessory_gdg_right_idea(bm: bmesh.types.BMesh, idx_main: int, idx_white: int,
+                                 idx_metal: int, idx_bulb: int):
+    """Yellow GDG '>' + Idea Lightbulb mascot: compact '>' bracket crest + glowing bulb orb (H <= 1.19m)."""
+    base = create_cylinder_bm(0.054, 0.042, 0.024, segs=10)
+    add_bm_to_target(base, bm, idx_metal, Matrix.Translation((0.0, 0.0, 0.378)))
+    add_bracket_chevron(bm, idx_main, idx_white, point_left=False, z_base=0.382, bar_len=0.17, v_spread=0.038)
+    # Glowing idea lightbulb sitting neatly above the '>' crest (top local z ~0.635 -> world H ~1.185m)
+    socket = create_cylinder_bm(0.032, 0.028, 0.026, segs=10)
+    add_bm_to_target(socket, bm, idx_metal, Matrix.Translation((0.0, -0.01, 0.542)))
+    bulb = create_uv_sphere_bm(0.050, u_seg=10, v_seg=8)
+    add_bm_to_target(bulb, bm, idx_bulb, Matrix.Translation((0.0, -0.01, 0.588)))
+
+
+# ─────────────────────────────────────────────────────────────────
+# DASH (Flutter blue bird mascot inspired) — chr_blue.glb
+# ─────────────────────────────────────────────────────────────────
+
+def build_dash_character(mats: dict) -> dict:
+    """Plump Flutter-blue bird mascot with big eyes, orange beak, 3 head tufts, wings & webbed feet."""
+    m_blue = mats["main"]
+    m_wing = mats["accent"]
+    m_belly = mats["belly"]
+    m_beak = mats["beak"]
+    m_white = mats["white"]
+    m_dark = mats["dark"]
+    m_eye = mats["eye"]
+
+    # 1) Body (plump bird torso + light-blue belly patch + cute tail nub)
+    bm_b = bmesh.new()
+    torso = create_uv_sphere_bm(0.245, u_seg=14, v_seg=10, scale=(1.02, 0.96, 1.02))
+    add_bm_to_target(torso, bm_b, 0, Matrix.Translation((0.0, 0.0, 0.0)))
+    belly = create_uv_sphere_bm(0.195, u_seg=12, v_seg=8, scale=(0.92, 0.55, 0.88))
+    add_bm_to_target(belly, bm_b, 1, Matrix.Translation((0.0, -0.145, -0.02)))
+    tail = create_uv_sphere_bm(0.085, u_seg=8, v_seg=6, scale=(0.8, 1.4, 0.65))
+    add_bm_to_target(tail, bm_b, 2, Matrix.Translation((0.0, 0.21, -0.04)) @ Matrix.Rotation(math.radians(22), 4, "X"))
+    body = finish_mesh_object("Body", bm_b, [m_blue, m_belly, m_wing], location=(0.0, 0.0, 0.34))
+
+    # 2) Head (round bird head + big expressive eyes + orange beak + 3 feather crest tufts)
+    bm_h = bmesh.new()
+    head_s = create_uv_sphere_bm(0.245, u_seg=14, v_seg=10, scale=(1.04, 0.98, 0.96))
+    add_bm_to_target(head_s, bm_h, 0, Matrix.Translation((0.0, 0.0, 0.21)))
+
+    # Big cute eyes angled cleanly for 45-deg overhead camera
+    for side in (-1.0, +1.0):
+        # White sclera ring
+        sclera = create_uv_sphere_bm(0.080, u_seg=10, v_seg=8, scale=(1.0, 0.55, 1.05))
+        add_bm_to_target(sclera, bm_h, 3, Matrix.Translation((side * 0.098, -0.205, 0.245)))
+        # Dark pupil
+        pupil = create_uv_sphere_bm(0.052, u_seg=10, v_seg=8, scale=(1.0, 0.55, 1.05))
+        add_bm_to_target(pupil, bm_h, 4, Matrix.Translation((side * 0.098, -0.232, 0.252)))
+        # Bright cyan-white sparkle catchlight
+        glint = create_uv_sphere_bm(0.020, u_seg=6, v_seg=5)
+        add_bm_to_target(glint, bm_h, 5, Matrix.Translation((side * 0.082, -0.252, 0.272)))
+
+    # Cute golden-orange beak (two small rounded cones)
+    beak_top = create_cylinder_bm(0.064, 0.012, 0.105, segs=10)
+    add_bm_to_target(
+        beak_top, bm_h, 2,
+        Matrix.Translation((0.0, -0.265, 0.165)) @ Matrix.Rotation(math.radians(-82), 4, "X")
+    )
+
+    # 3 signature feather crest tufts on top of head
+    tuft_specs = [
+        (0.0, 0.0, 0.485, 0.0, 0.0, (0.048, 0.048, 0.115)),
+        (-0.070, 0.015, 0.460, 0.0, math.radians(-26), (0.042, 0.042, 0.095)),
+        (0.070, 0.015, 0.460, 0.0, math.radians(26), (0.042, 0.042, 0.095)),
+    ]
+    for tx, ty, tz, rx, ry, sc in tuft_specs:
+        tuft = create_uv_sphere_bm(1.0, u_seg=8, v_seg=6, scale=sc)
+        add_bm_to_target(tuft, bm_h, 1, Matrix.Translation((tx, ty, tz)) @ Matrix.Rotation(ry, 4, "Y"))
+
+    head = finish_mesh_object("Head", bm_h, [m_blue, m_wing, m_beak, m_white, m_dark, m_eye], location=(0.0, 0.0, 0.54))
+
+    # 3) Wings (ArmL, ArmR)
+    def build_wing(name: str, side: float):
+        bm_w = bmesh.new()
+        wing = create_uv_sphere_bm(0.115, u_seg=10, v_seg=8, scale=(0.45, 0.85, 1.25))
+        add_bm_to_target(
+            wing, bm_w, 0,
+            Matrix.Translation((side * 0.045, 0.0, -0.07)) @ Matrix.Rotation(math.radians(side * 16), 4, "Y")
+        )
+        return finish_mesh_object(name, bm_w, [m_wing], location=(side * 0.235, 0.0, 0.40))
+
+    arm_l = build_wing("ArmL", +1.0)
+    arm_r = build_wing("ArmR", -1.0)
+
+    # 4) Webbed bird feet (LegL, LegR, resting flat at z = 0.0)
+    def build_bird_leg(name: str, side: float):
+        bm_l = bmesh.new()
+        ankle = create_cylinder_bm(0.036, 0.032, 0.11, segs=8)
+        add_bm_to_target(ankle, bm_l, 0, Matrix.Translation((0.0, 0.0, -0.055)))
+        foot = create_rounded_box_bm(0.135, 0.185, 0.052, bevel_width=0.018, segments=1)
+        add_bm_to_target(foot, bm_l, 0, Matrix.Translation((0.0, -0.035, -0.124)))
+        return finish_mesh_object(name, bm_l, [m_beak], location=(side * 0.115, 0.0, 0.15))
+
+    leg_l = build_bird_leg("LegL", +1.0)
+    leg_r = build_bird_leg("LegR", -1.0)
+
+    return {"Head": head, "Body": body, "ArmL": arm_l, "ArmR": arm_r, "LegL": leg_l, "LegR": leg_r}
+
+
+# ─────────────────────────────────────────────────────────────────
+# ANDROID ROBOT (CC BY 3.0 Google) — chr_green.glb
+# ─────────────────────────────────────────────────────────────────
+
+def build_android_character(mats: dict) -> dict:
+    """Classic Android robot (#3DDC84) with semi-circular dome head, 2 antennae, capsule limbs."""
+    m_main = mats["main"]
+    m_accent = mats["accent"]
+    m_white = mats["white"]
+    m_dark = mats["dark"]
+
+    # 1) Body: iconic rounded-bottom cylindrical Android torso + dark neck seam ring
+    bm_b = bmesh.new()
+    cyl = create_cylinder_bm(0.232, 0.232, 0.33, segs=16)
+    add_bm_to_target(cyl, bm_b, 0, Matrix.Translation((0.0, 0.0, 0.025)))
+    bot_cap = create_uv_sphere_bm(0.232, u_seg=16, v_seg=6, scale=(1.0, 1.0, 0.32))
+    add_bm_to_target(bot_cap, bm_b, 0, Matrix.Translation((0.0, 0.0, -0.135)))
+    neck = create_cylinder_bm(0.185, 0.185, 0.038, segs=14)
+    add_bm_to_target(neck, bm_b, 1, Matrix.Translation((0.0, 0.0, 0.205)))
+    body = finish_mesh_object("Body", bm_b, [m_main, m_dark], location=(0.0, 0.0, 0.405))
+
+    # 2) Head: semi-circular dome + 2 angled antennae + 2 crisp white eyes
+    bm_h = bmesh.new()
+    dome = create_uv_sphere_bm(0.235, u_seg=16, v_seg=10, scale=(1.0, 1.0, 0.98))
+    for v in dome.verts:
+        if v.co.z < 0.0:
+            v.co.z = 0.0
+    add_bm_to_target(dome, bm_h, 0, Matrix.Translation((0.0, 0.0, 0.015)))
+
+    # Two iconic angled capsule antennae
+    for side in (-1.0, +1.0):
+        ant = create_capsule_bm(0.023, 0.135, segs=8, rings=3)
+        xf = Matrix.Translation((side * 0.138, 0.0, 0.268)) @ Matrix.Rotation(math.radians(side * -26), 4, "Y")
+        add_bm_to_target(ant, bm_h, 1, xf)
+
+    # Two crisp white circular eyes on upper-front dome (clearly visible at 45-deg overhead!)
+    for side in (-1.0, +1.0):
+        eye = create_uv_sphere_bm(0.040, u_seg=10, v_seg=6, scale=(1.0, 0.55, 1.0))
+        add_bm_to_target(eye, bm_h, 2, Matrix.Translation((side * 0.094, -0.202, 0.132)))
+
+    head = finish_mesh_object("Head", bm_h, [m_main, m_accent, m_white], location=(0.0, 0.0, 0.625))
+
+    # 3) Classic capsule arms (ArmL, ArmR)
+    def build_and_arm(name: str, side: float):
+        bm_a = bmesh.new()
+        cap = create_capsule_bm(0.064, 0.22, segs=10, rings=4)
+        add_bm_to_target(cap, bm_a, 0, Matrix.Translation((side * 0.01, 0.0, -0.11)))
+        return finish_mesh_object(name, bm_a, [m_main], location=(side * 0.312, 0.0, 0.535))
+
+    arm_l = build_and_arm("ArmL", +1.0)
+    arm_r = build_and_arm("ArmR", -1.0)
+
+    # 4) Classic capsule legs (LegL, LegR, resting flat at z = 0.0)
+    def build_and_leg(name: str, side: float):
+        bm_l = bmesh.new()
+        cap = create_capsule_bm(0.068, 0.144, segs=10, rings=4)
+        add_bm_to_target(cap, bm_l, 0, Matrix.Translation((0.0, 0.0, -0.140)))
+        return finish_mesh_object(name, bm_l, [m_main], location=(side * 0.106, 0.0, 0.280))
+
+    leg_l = build_and_leg("LegL", +1.0)
+    leg_r = build_and_leg("LegR", -1.0)
+
+    return {"Head": head, "Body": body, "ArmL": arm_l, "ArmR": arm_r, "LegL": leg_l, "LegR": leg_r}
+
+
 def build_head(accessory: str, eye_style: str, mats: dict):
     """
-    Rounded-bevel TV/monitor head + recessed glossy visor + emissive eyes + accessory.
+    Rounded-bevel TV/monitor head + recessed glossy visor + emissive eyes + GDG accessory.
     Pivot at neck (0, 0, 0.55). Head extends local z = 0.01 to 0.38 (world z = 0.56 to 0.93).
     """
     mat_list = [mats["main"], mats["visor"], mats["eye"], mats["white"], mats["metal"], mats["dark"], mats["bulb"]]
     bm = bmesh.new()
 
-    # Main soft-beveled cube head shell (width 0.47, depth 0.36, height 0.37)
     shell = create_rounded_box_bm(0.47, 0.36, 0.37, bevel_width=0.082, segments=2)
     add_bm_to_target(shell, bm, 0, Matrix.Translation((0.0, 0.0, 0.195)))
 
-    # Glossy dark visor screen slightly proud/inset on front (-Y)
     visor = create_rounded_box_bm(0.36, 0.048, 0.265, bevel_width=0.022, segments=1)
     add_bm_to_target(visor, bm, 1, Matrix.Translation((0.0, -0.164, 0.195)))
 
-    # Glowing emissive eyes on front of visor
     add_eyes_to_bm(bm, 2, eye_style, visor_y=-0.186)
 
-    # Character-specific head accessory (all part of Head node!)
-    if accessory == "headphones":
+    if accessory == "gdg_left":
+        add_accessory_gdg_left(bm, idx_main=0, idx_white=3, idx_metal=4)
+    elif accessory == "gdg_right_idea":
+        add_accessory_gdg_right_idea(bm, idx_main=0, idx_white=3, idx_metal=4, idx_bulb=6)
+    elif accessory == "headphones":
         add_accessory_headphones(bm, idx_main=0, idx_white=3)
     elif accessory == "cap":
         add_accessory_cap(bm, idx_main=0, idx_white=3)
@@ -662,35 +856,37 @@ def compute_bounds():
 CHARACTERS = [
     {
         "key": "chr_blue",
-        "main_hex": "#2665D8",
-        "eye_hex": "#5CE1FF",
-        "eye_style": "round_smile",
-        "accessory": "headphones",
-        "white_cuff": True,
+        "archetype": "dash",
+        "main_hex": "#42A5F5",
+        "accent_hex": "#1E88E5",
+        "belly_hex": "#D8EEFF",
+        "beak_hex": "#F9AB00",
+        "eye_hex": "#74E8FF",
     },
     {
         "key": "chr_red",
-        "main_hex": "#D93025",
+        "archetype": "gdg_robot",
+        "main_hex": "#EA4335",
         "eye_hex": "#FFB74D",
         "eye_style": "happy_arcs",
-        "accessory": "cap",
-        "white_cuff": False,
+        "accessory": "gdg_left",
+        "white_cuff": True,
     },
     {
         "key": "chr_yellow",
-        "main_hex": "#E59400",
-        "eye_hex": "#FFD54F",
+        "archetype": "gdg_robot",
+        "main_hex": "#F9AB00",
+        "eye_hex": "#FFF176",
         "eye_style": "round",
-        "accessory": "antenna",
+        "accessory": "gdg_right_idea",
         "white_cuff": False,
     },
     {
         "key": "chr_green",
-        "main_hex": "#228B40",
-        "eye_hex": "#69F0AE",
-        "eye_style": "round",
-        "accessory": "glasses",
-        "white_cuff": False,
+        "archetype": "android",
+        "main_hex": "#3DDC84",
+        "accent_hex": "#34A853",
+        "eye_hex": "#FFFFFF",
     },
 ]
 
@@ -700,23 +896,34 @@ def build_one(cfg: dict):
     bpy.context.scene.render.fps = 30
 
     mats = {
-        "main": make_material(f"{cfg['key']}_Main", cfg["main_hex"], metallic=0.0, roughness=0.76),
+        "main": make_material(f"{cfg['key']}_Main", cfg["main_hex"], metallic=0.0, roughness=0.72),
+        "accent": make_material(f"{cfg['key']}_Accent", cfg.get("accent_hex", cfg["main_hex"]), metallic=0.0, roughness=0.68),
+        "belly": make_material(f"{cfg['key']}_Belly", cfg.get("belly_hex", "#E8F0FE"), metallic=0.0, roughness=0.78),
+        "beak": make_material(f"{cfg['key']}_Beak", cfg.get("beak_hex", "#F9AB00"), metallic=0.0, roughness=0.55),
         "visor": make_material(f"{cfg['key']}_Visor", "#161920", metallic=0.10, roughness=0.18),
-        "eye": make_material(f"{cfg['key']}_Eye", cfg["eye_hex"], metallic=0.0, roughness=0.35,
+        "eye": make_material(f"{cfg['key']}_Eye", cfg["eye_hex"], metallic=0.0, roughness=0.30,
                              emission_hex=cfg["eye_hex"], emission_strength=1.35),
-        "white": make_material(f"{cfg['key']}_White", "#F5F7FA", metallic=0.0, roughness=0.62),
+        "white": make_material(f"{cfg['key']}_White", "#F5F7FA", metallic=0.0, roughness=0.58),
         "metal": make_material(f"{cfg['key']}_Metal", "#B0B8C4", metallic=0.80, roughness=0.35),
-        "dark": make_material(f"{cfg['key']}_Dark", "#2A2E35", metallic=0.08, roughness=0.50),
-        "bulb": make_material(f"{cfg['key']}_Bulb", "#FFE066", metallic=0.0, roughness=0.30,
-                              emission_hex="#FFD54F", emission_strength=1.45),
+        "dark": make_material(f"{cfg['key']}_Dark", "#20242C", metallic=0.08, roughness=0.45),
+        "bulb": make_material(f"{cfg['key']}_Bulb", "#FFE066", metallic=0.0, roughness=0.28,
+                              emission_hex="#FFD54F", emission_strength=1.55),
     }
 
-    body = build_body(mats)
-    head = build_head(cfg["accessory"], cfg["eye_style"], mats)
-    arm_l = build_arm("ArmL", +1.0, mats)
-    arm_r = build_arm("ArmR", -1.0, mats)
-    leg_l = build_leg("LegL", +1.0, mats, white_cuff=cfg["white_cuff"])
-    leg_r = build_leg("LegR", -1.0, mats, white_cuff=cfg["white_cuff"])
+    arch = cfg.get("archetype", "gdg_robot")
+    if arch == "dash":
+        parts = build_dash_character(mats)
+    elif arch == "android":
+        parts = build_android_character(mats)
+    else:
+        parts = {
+            "Body": build_body(mats),
+            "Head": build_head(cfg["accessory"], cfg["eye_style"], mats),
+            "ArmL": build_arm("ArmL", +1.0, mats),
+            "ArmR": build_arm("ArmR", -1.0, mats),
+            "LegL": build_leg("LegL", +1.0, mats, white_cuff=cfg["white_cuff"]),
+            "LegR": build_leg("LegR", -1.0, mats, white_cuff=cfg["white_cuff"]),
+        }
 
     # BombHand marker (in Blender -Y is front -> +Z in Godot)
     bomb_hand = bpy.data.objects.new("BombHand", None)
@@ -724,14 +931,6 @@ def build_one(cfg: dict):
     bomb_hand.location = (0.0, -0.34, 0.36)
     bpy.context.collection.objects.link(bomb_hand)
 
-    parts = {
-        "Head": head,
-        "Body": body,
-        "ArmL": arm_l,
-        "ArmR": arm_r,
-        "LegL": leg_l,
-        "LegR": leg_r,
-    }
     create_nla_animations(parts)
 
     bpy.context.view_layer.update()
