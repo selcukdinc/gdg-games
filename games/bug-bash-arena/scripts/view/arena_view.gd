@@ -43,6 +43,7 @@ var _yaw: Dictionary = {}   # oyuncu kimliği -> mevcut yön açısı (rad)
 
 
 func _ready() -> void:
+	get_viewport().scaling_3d_scale = Settings.render_scale
 	var players: Array = []
 	var arena_key := MatchSetup.arena
 	if OnlineSession.active and is_instance_valid(OnlineSession.client):
@@ -107,6 +108,13 @@ func _ready() -> void:
 	touch.name = "Touch"
 	add_child(touch)
 	touch.setup(overlay, hud)
+	if not command_source.is_online() and MatchSetup.has_touch2():
+		# Tablet 2 oyuncu (T-43b): sol yarı P1, sağ yarı P2; çoklu dokunma her kontrole kendi yarısında
+		touch.configure_split(TouchControls.Zone.LEFT, 0, true)
+		var touch2 := TouchControls.new()
+		touch2.name = "Touch2"
+		add_child(touch2)
+		touch2.configure_split(TouchControls.Zone.RIGHT, 1, false)
 	if command_source.is_online():
 		online_hud = OnlineHud.new()
 		online_hud.name = "OnlineHud"
@@ -119,6 +127,7 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	get_viewport().scaling_3d_scale = 1.0
 	if command_source != null:
 		command_source.cleanup()
 	Audio.unbind_state()

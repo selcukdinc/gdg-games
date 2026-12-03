@@ -4,7 +4,11 @@
 class_name TouchControls
 extends CanvasLayer
 
+enum Zone { FULL, LEFT, RIGHT }   # LEFT/RIGHT: tablet 2 oyuncu (her kontrol kendi yarısında)
 var _slot: int = 0
+var _zone: int = Zone.FULL
+var _has_pause := true
+var _sticky := false   # 2 oyuncuda klavye/gamepad girişi katmanı gizlemez
 const DIR := "res://assets/ui/touch/"
 const SIZE_SCALES := [0.8, 1.0, 1.25]   # Ayarlar: Küçük / Orta / Büyük
 const BASE_JOY := 180.0
@@ -38,6 +42,26 @@ var _active := false
 func set_slot(slot: int) -> void:
 	_set_dir("")
 	_slot = clampi(slot, 0, 3)
+
+
+## Tablet 2 oyuncu: yarım ekran bölgesi + slot; Duraklat yalnız has_pause olan kontrolde
+func configure_split(zone: int, slot: int, has_pause: bool) -> void:
+	_zone = zone
+	_has_pause = has_pause
+	_sticky = true
+	set_slot(slot)
+	if _pause:
+		_pause.visible = has_pause
+	_set_active(true)
+	_layout()
+
+
+func _zone_rect() -> Rect2:
+	var vp := _vp()
+	match _zone:
+		Zone.LEFT: return Rect2(0, 0, vp.x * 0.5, vp.y)
+		Zone.RIGHT: return Rect2(vp.x * 0.5, 0, vp.x * 0.5, vp.y)
+	return Rect2(Vector2.ZERO, vp)
 
 
 func get_slot() -> int:
@@ -94,11 +118,13 @@ func apply_settings() -> void:
 
 ## Sol/sağ takası (solak modu): joystick bölgesi ve düğmeler yer değiştirir
 func _joy_on_left() -> bool:
-	return not Settings.touch_left_handed
+	# sağ bölgedeki oyuncunun çubuğu dış kenarda (sağda), düğmeleri ortaya yakın
+	return (not Settings.touch_left_handed) != (_zone == Zone.RIGHT)
 
 
 func _in_joy_zone(x: float) -> bool:
-	return (x < _vp().x * 0.5) == _joy_on_left()
+	var r := _zone_rect()
+	return r.position.x <= x and x <= r.end.x and (x < r.get_center().x) == _joy_on_left()
 
 
 func _rect(key: String, size: float) -> TextureRect:
@@ -127,15 +153,16 @@ func _layout() -> void:
 	var vp := _vp()
 	if _bomb == null:
 		return
+	var r := _zone_rect()
 	if _joy_on_left():
-		_bomb.position = Vector2(vp.x - BOMB_SIZE - 36, vp.y - BOMB_SIZE - 36)
+		_bomb.position = Vector2(r.end.x - BOMB_SIZE - 36, vp.y - BOMB_SIZE - 36)
 		_action.position = _bomb.position + Vector2(-ACTION_SIZE - 18, -ACTION_SIZE * 0.55)
 	else:
-		_bomb.position = Vector2(36, vp.y - BOMB_SIZE - 36)
+		_bomb.position = Vector2(r.position.x + 36, vp.y - BOMB_SIZE - 36)
 		_action.position = _bomb.position + Vector2(BOMB_SIZE + 18, -ACTION_SIZE * 0.55)
 	_pause.position = Vector2(vp.x - PAUSE_SIZE - 16, 150)
 	if _joy_touch == -1:
-		var cx := 36 + JOY_SIZE * 0.5 if _joy_on_left() else vp.x - 36 - JOY_SIZE * 0.5
+		var cx := r.position.x + 36 + JOY_SIZE * 0.5 if _joy_on_left() else r.end.x - 36 - JOY_SIZE * 0.5
 		_place_joy(Vector2(cx, vp.y - 36 - JOY_SIZE * 0.5))
 
 
@@ -161,22 +188,36 @@ func _hit(r: Control, pos: Vector2, pad := 14.0) -> bool:
 	return Rect2(r.position, r.size).grow(pad).has_point(pos)
 
 
+func _owns_press(pos: Vector2) -> bool:
+	return (_has_pause and _hit(_pause, pos)) or _zone_rect().has_point(pos)
+
+
 func _input(event: InputEvent) -> void:
+	var split := _zone != Zone.FULL
 	if event is InputEventScreenTouch:
 		_set_active(true)
-		_on_touch(event)
-		get_viewport().set_input_as_handled()
+		if not split:
+			_on_touch(event)
+			get_viewport().set_input_as_handled()
+		else:
+			# her dokunuş yalnız sahibi kontrole gider (indeksler iki kontrol arasında karışmaz)
+			var mine: bool = _owns_press(event.position) if event.pressed else (event.index == _joy_touch or _btn_touch.has(event.index))
+			if mine:
+				_on_touch(event)
+				get_viewport().set_input_as_handled()
 	elif event is InputEventScreenDrag:
 		if event.index == _joy_touch:
 			_drag(event.position)
-		get_viewport().set_input_as_handled()
-	elif _active and ((event is InputEventKey and event.pressed) or (event is InputEventJoypadButton and event.pressed)):
+			get_viewport().set_input_as_handled()
+		elif not split:
+			get_viewport().set_input_as_handled()
+	elif _active and not _sticky and ((event is InputEventKey and event.pressed) or (event is InputEventJoypadButton and event.pressed)):
 		_set_active(false)
 
 
 func _on_touch(e: InputEventScreenTouch) -> void:
 	if e.pressed:
-		if _hit(_pause, e.position):
+		if _has_pause and _hit(_pause, e.position):
 			if _overlay and _overlay.has_method("pause"):
 				_release_all()
 				_overlay.call("pause")
@@ -188,7 +229,7 @@ func _on_touch(e: InputEventScreenTouch) -> void:
 			_btn_touch[e.index] = "action"
 			_action.texture = _tex.get("btn_action_pressed", _action.texture)
 			InputRouter.touch_edge(_slot, "action")
-		elif _in_joy_zone(e.position.x) and _joy_touch == -1:
+		elif _in_joy_zone(e.position.x) and _joy_touch == -1 and _zone_rect().has_point(e.position):
 			_joy_touch = e.index
 			_joy_origin = e.position
 			_place_joy(e.position)
