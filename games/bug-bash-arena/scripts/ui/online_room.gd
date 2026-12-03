@@ -27,6 +27,11 @@ var _copy_btn: Button
 var _leave_btn: Button
 var _slot_emoji_labels: Dictionary = {}   # slot -> {label: Label, hide_at: float}
 var _compact := false
+var _touch := false         # T-69: dokunmatik düzen (≥ 48 dp hedefler)
+var _split := false         # dokunmatik yatay: sol oyuncular, sağ emoji + eylemler
+var _cols: HBoxContainer
+var _right: VBoxContainer
+var _emoji_center: CenterContainer
 var _known_slots: Array = []
 var _was_reconnecting := false
 
@@ -35,6 +40,7 @@ func setup(client: NetClient, initial_lobby: Dictionary, notice := "") -> void:
 	_client = client
 	_lobby = initial_lobby
 	theme = UiKit.theme()
+	_touch = UiKit.is_touch_layout(self)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -81,9 +87,17 @@ func _build() -> void:
 	_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	center.add_child(_panel)
 
+	_cols = HBoxContainer.new()
+	_cols.add_theme_constant_override("separation", 18)
+	_panel.add_child(_cols)
 	_col = VBoxContainer.new()
 	_col.add_theme_constant_override("separation", 8)
-	_panel.add_child(_col)
+	_cols.add_child(_col)
+	_right = VBoxContainer.new()
+	_right.add_theme_constant_override("separation", 10)
+	_right.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_right.visible = false
+	_cols.add_child(_right)
 
 	_title_lbl = UiKit.title("Bekleme Odası", 34)
 	_title_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
@@ -100,6 +114,7 @@ func _build() -> void:
 
 	# Bekleme odasında hızlı emoji şeridi (6 adet)
 	var emoji_center := CenterContainer.new()
+	_emoji_center = emoji_center
 	_col.add_child(emoji_center)
 	_emoji_grid = GridContainer.new()
 	_emoji_grid.columns = 6
@@ -110,7 +125,7 @@ func _build() -> void:
 		var e: Dictionary = NetProtocol.EMOJIS[i]
 		var k := str(e["k"])
 		var eb := Button.new()
-		eb.custom_minimum_size = Vector2(56, 38)
+		eb.custom_minimum_size = Vector2(56, 56 if _touch else 38)
 		var tex := UiKit.tex("res://assets/ui/emoji/%s.png" % k)
 		if tex:
 			eb.icon = tex
@@ -164,24 +179,53 @@ func _apply_responsive() -> void:
 		return
 	var vp := _vp_size()
 	_compact = vp.x < 600.0
+	_split = _touch and vp.x >= 700.0 and vp.y < 600.0
 	# Panel kenar boşlukları ~44 px; genişlik masaüstünde ≤760, mobilde viewport içinde kalır
 	var panel_margin := 48.0
 	var inner_w := clampf(vp.x - panel_margin - 12.0, 260.0, MAX_PANEL_WIDTH - panel_margin)
+	if _touch:
+		inner_w = clampf(vp.x - panel_margin - 12.0, 260.0, (vp.x * 0.55) if _split else 860.0)
 	_col.custom_minimum_size = Vector2(inner_w, 0)
+	_place_parts()
 	_title_lbl.add_theme_font_size_override("font_size", 24 if _compact else 34)
 	_meta_lbl.add_theme_font_size_override("font_size", 13 if _compact else 16)
 	_emoji_grid.columns = 3 if _compact else 6
 	for eb in _emoji_grid.get_children():
 		if eb is Button:
 			(eb as Button).custom_minimum_size = Vector2(88 if _compact else 56, 36 if _compact else 38)
-	_actions_box.columns = 1 if _compact else 3
+	_actions_box.columns = 1 if (_compact or _split) else 3
 	var btn_h := 40.0 if _compact else 44.0
 	var btn_font := 17 if _compact else 19
+	if _touch:
+		btn_h = 60.0
+		btn_font = 22
+		_emoji_grid.columns = 6 if (_split or not _compact) else 3
+		var side := 56.0 if _split else 64.0
+		for eb in _emoji_grid.get_children():
+			if eb is Button:
+				(eb as Button).custom_minimum_size = Vector2(side, side)
+		_meta_lbl.add_theme_font_size_override("font_size", 18)
+		_status_lbl.add_theme_font_size_override("font_size", 20)
+		_status_lbl.custom_minimum_size = Vector2(0, 28)
+		_title_lbl.add_theme_font_size_override("font_size", 28 if _compact or _split else 34)
 	for b: Button in [_ready_btn, _copy_btn, _start_btn]:
 		b.custom_minimum_size = Vector2(0, btn_h)
 		b.add_theme_font_size_override("font_size", btn_font)
-	_leave_btn.custom_minimum_size = Vector2(minf(240.0, inner_w), 40.0 if _compact else 42.0)
+	_leave_btn.custom_minimum_size = Vector2(minf(240.0, inner_w), btn_h if _touch else (40.0 if _compact else 42.0))
 	_leave_btn.add_theme_font_size_override("font_size", btn_font)
+	_leave_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL if _split else Control.SIZE_SHRINK_CENTER
+	_copy_btn.text = "Davet Bağlantısını Kopyala" if _touch else "Davet Linki"
+
+
+## Yatay dokunmatikte emoji/durum/eylemleri sağ sütuna, aksi halde tek sütuna yerleştirir.
+func _place_parts() -> void:
+	var target: Control = _right if _split else _col
+	_right.visible = _split
+	_right.custom_minimum_size = Vector2(_vp_size().x * 0.34 if _split else 0.0, 0)
+	for n: Control in [_emoji_center, _status_lbl, _actions_box, _leave_btn]:
+		if n.get_parent() != target:
+			n.get_parent().remove_child(n)
+			target.add_child(n)
 
 
 func _on_viewport_resized() -> void:
@@ -213,14 +257,24 @@ func _refresh() -> void:
 
 	var name_font := 15 if _compact else 19
 	var meta_font := 13 if _compact else 16
+	var row_h := ROW_HEIGHT
+	if _touch:
+		name_font = 24
+		meta_font = 20
+		row_h = 56.0 if _split else 64.0
 
 	for s in max_p:
 		var row := HBoxContainer.new()
-		row.custom_minimum_size = Vector2(0, ROW_HEIGHT)
+		row.custom_minimum_size = Vector2(0, row_h)
 		row.add_theme_constant_override("separation", 6 if _compact else 10)
 		_players_box.add_child(row)
 
-		var badge := UiKit.badge(s, 26 if _compact else 30)
+		if _touch:
+			# T-68: profil fotoğrafı yuvası (rozetin solunda; fotoğraf gelince set_avatar ile dolar)
+			var av := UiKit.avatar_slot(48.0 if _split else 56.0)
+			av.name = "AvatarSlot%d" % s
+			row.add_child(av)
+		var badge := UiKit.badge(s, 40 if _touch else (26 if _compact else 30))
 		if badge:
 			badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			row.add_child(badge)
@@ -241,21 +295,21 @@ func _refresh() -> void:
 			var ready_on := bool(p.get("ready", false))
 			var ready_l := _make_label("Hazır" if ready_on else "Bekliyor", meta_font,
 				Color("#34A853") if ready_on else Color(0.65, 0.7, 0.8), false)
-			ready_l.custom_minimum_size = Vector2(58 if _compact else 78, 0)
+			ready_l.custom_minimum_size = Vector2(88 if _touch else (58 if _compact else 78), 0)
 			ready_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 			ready_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			row.add_child(ready_l)
 
 			var ms := int(p.get("ping_ms", 0))
 			var ping_l := _make_label("%d ms" % ms, meta_font, NetProtocol.ping_color(ms), false)
-			ping_l.custom_minimum_size = Vector2(50 if _compact else 68, 0)
+			ping_l.custom_minimum_size = Vector2(80 if _touch else (50 if _compact else 68), 0)
 			ping_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 			ping_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			row.add_child(ping_l)
 
 			var em_l := _make_label("", meta_font, Color("#7ee0ff"), false)
-			em_l.custom_minimum_size = Vector2(0 if _compact else 64, 0)
-			em_l.visible = not _compact
+			em_l.custom_minimum_size = Vector2(0 if (_compact and not _touch) else 64, 0)
+			em_l.visible = (not _compact) or _touch
 			em_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			row.add_child(em_l)
 			_slot_emoji_labels[s] = {"label": em_l, "hide_at": 0.0}
@@ -263,10 +317,10 @@ func _refresh() -> void:
 			if _client.is_host and s != _client.my_slot:
 				var kick_btn := Button.new()
 				kick_btn.text = "At"
-				kick_btn.custom_minimum_size = Vector2(44 if _compact else 52, 32)
+				kick_btn.custom_minimum_size = Vector2(64, 52) if _touch else Vector2(44 if _compact else 52, 32)
 				kick_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
 				kick_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-				kick_btn.add_theme_font_size_override("font_size", 14)
+				kick_btn.add_theme_font_size_override("font_size", 20 if _touch else 14)
 				kick_btn.focus_entered.connect(Audio.ui_move)
 				kick_btn.pressed.connect(func() -> void: _client.send_kick(s))
 				row.add_child(kick_btn)
@@ -301,7 +355,7 @@ func _process(_delta: float) -> void:
 			var l: Label = info["label"]
 			if is_instance_valid(l):
 				l.text = ""
-				if _compact:
+				if _compact and not _touch:
 					l.visible = false
 			info["hide_at"] = 0.0
 
