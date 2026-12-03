@@ -49,6 +49,7 @@ class Online extends CommandSource:
 		engine = LockstepEngine.new()
 		engine.setup_from_start(start_msg, client.my_slot)
 		client.frame_received.connect(_on_frame)
+		client.catchup_received.connect(_on_catchup)
 		client.player_left.connect(_on_player_left)
 
 	func is_online() -> bool:
@@ -72,6 +73,9 @@ class Online extends CommandSource:
 	func _on_frame(frame: int, commands: Array) -> void:
 		engine.push_frame(frame, commands)
 
+	func _on_catchup(from_frame: int, frames: Array) -> void:
+		engine.apply_catchup(from_frame, frames)
+
 	func _on_player_left(slot: int, from_frame: int) -> void:
 		engine.schedule_player_left(slot, from_frame)
 
@@ -79,5 +83,7 @@ class Online extends CommandSource:
 		if is_instance_valid(client):
 			if client.frame_received.is_connected(_on_frame):
 				client.frame_received.disconnect(_on_frame)
+			if client.catchup_received.is_connected(_on_catchup):
+				client.catchup_received.disconnect(_on_catchup)
 			if client.player_left.is_connected(_on_player_left):
 				client.player_left.disconnect(_on_player_left)
