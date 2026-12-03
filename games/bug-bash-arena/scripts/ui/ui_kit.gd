@@ -1,15 +1,28 @@
-## Menü yardımcıları: tema (Neon'un assets/ui/ui_theme.tres varsa o, yoksa koddan), odak sesleri,
-## klavye + gamepad ile gezilebilen satır türleri.
+## Menü ve HUD yardımcıları: GDG 4 renkli modern tema, odak/basma animasyonları,
+## yumuşak ekran geçişleri, sürüm etiketi ve klavye/gamepad/dokunmatik uyumlu satırlar.
 class_name UiKit
 extends RefCounted
 
 const THEME_PATH := "res://assets/ui/ui_theme.tres"
 const ACCENT := Color("#4285F4")
-const BG := Color(0.07, 0.08, 0.11, 0.92)
+const FOCUS_RING := Color("#F9AB00")
+const BG_PANEL := Color(0.08, 0.10, 0.16, 0.90)
+const BG_CARD := Color(0.11, 0.14, 0.21, 0.92)
 
+const GDG_COLORS := [
+	Color("#4285F4"),
+	Color("#EA4335"),
+	Color("#F9AB00"),
+	Color("#34A853"),
+]
 const BADGES := ["badge_p1_blue", "badge_p2_red", "badge_p3_yellow", "badge_p4_green"]
 
 static var _theme: Theme
+
+
+static func version_text() -> String:
+	var v := str(ProjectSettings.get_setting("application/config/version", "1.1.0-dev"))
+	return v if v.begins_with("v") else "v" + v
 
 
 static func tex(path: String) -> Texture2D:
@@ -18,7 +31,8 @@ static func tex(path: String) -> Texture2D:
 
 ## Renk körü dostu aksesuarlı oyuncu rozeti (yoksa null)
 static func badge(player_id: int, size := 40) -> TextureRect:
-	var t := tex("res://assets/ui/%s.png" % BADGES[player_id])
+	var idx := clampi(player_id, 0, BADGES.size() - 1)
+	var t := tex("res://assets/ui/%s.png" % BADGES[idx])
 	if t == null:
 		return null
 	var r := TextureRect.new()
@@ -45,7 +59,7 @@ static func icon(kind: String, size := 28) -> TextureRect:
 static func logo(fallback_text: String, height := 150) -> Control:
 	var t := tex("res://assets/ui/logo_merge_conflict.png")
 	if t == null:
-		return title(fallback_text, 72)
+		return title(fallback_text, 64)
 	var r := TextureRect.new()
 	r.texture = t
 	r.custom_minimum_size = Vector2(0, height)
@@ -58,53 +72,77 @@ static func theme() -> Theme:
 	if _theme:
 		return _theme
 	if ResourceLoader.exists(THEME_PATH):
-		_theme = load(THEME_PATH) as Theme
+		var loaded := load(THEME_PATH) as Theme
+		if loaded:
+			_theme = loaded.duplicate() as Theme
 	if _theme == null:
-		_theme = _build_theme()
+		_theme = Theme.new()
+	_polish_theme(_theme)
 	return _theme
 
 
-static func _box(color: Color, border := Color(0, 0, 0, 0), bw := 0) -> StyleBoxFlat:
+static func box_style(color: Color, border := Color(0, 0, 0, 0), bw := 0, radius := 12,
+		pad_x := 20, pad_y := 10, shadow := 0) -> StyleBoxFlat:
 	var b := StyleBoxFlat.new()
 	b.bg_color = color
-	b.set_corner_radius_all(10)
+	b.set_corner_radius_all(radius)
 	b.set_border_width_all(bw)
 	b.border_color = border
-	b.content_margin_left = 22
-	b.content_margin_right = 22
-	b.content_margin_top = 10
-	b.content_margin_bottom = 10
+	b.content_margin_left = pad_x
+	b.content_margin_right = pad_x
+	b.content_margin_top = pad_y
+	b.content_margin_bottom = pad_y
+	if shadow > 0:
+		b.shadow_size = shadow
+		b.shadow_color = Color(0, 0, 0, 0.35)
+		b.shadow_offset = Vector2(0, 4)
 	return b
 
 
-static func _build_theme() -> Theme:
-	var t := Theme.new()
-	t.default_font_size = 26
+static func _polish_theme(t: Theme) -> void:
+	t.default_font_size = 22
 	for cls in ["Button", "CheckButton"]:
-		t.set_stylebox("normal", cls, _box(Color(0.16, 0.18, 0.24)))
-		t.set_stylebox("hover", cls, _box(Color(0.2, 0.23, 0.31)))
-		t.set_stylebox("pressed", cls, _box(ACCENT))
-		t.set_stylebox("focus", cls, _box(Color(0.2, 0.23, 0.31), Color("#7ee0ff"), 3))
-		t.set_stylebox("disabled", cls, _box(Color(0.12, 0.13, 0.17)))
-		t.set_color("font_color", cls, Color(0.92, 0.94, 1.0))
-		t.set_color("font_disabled_color", cls, Color(0.45, 0.47, 0.55))
+		t.set_stylebox("normal", cls, box_style(Color(0.15, 0.18, 0.26, 0.96), Color(0.32, 0.38, 0.52, 0.75), 2, 14, 22, 12))
+		t.set_stylebox("hover", cls, box_style(Color(0.21, 0.26, 0.37, 0.98), Color(0.45, 0.62, 0.95, 0.95), 2, 14, 22, 12))
+		t.set_stylebox("pressed", cls, box_style(ACCENT, Color(0.8, 0.9, 1.0, 0.9), 2, 14, 22, 12))
+		t.set_stylebox("focus", cls, box_style(Color(0.20, 0.25, 0.36, 0.98), FOCUS_RING, 3, 14, 22, 12))
+		t.set_stylebox("disabled", cls, box_style(Color(0.10, 0.12, 0.17, 0.75), Color(0.22, 0.25, 0.32, 0.5), 1, 14, 22, 12))
+		t.set_color("font_color", cls, Color(0.95, 0.97, 1.0))
+		t.set_color("font_hover_color", cls, Color.WHITE)
+		t.set_color("font_pressed_color", cls, Color.WHITE)
+		t.set_color("font_disabled_color", cls, Color(0.50, 0.53, 0.62))
 		t.set_color("font_focus_color", cls, Color.WHITE)
-	t.set_stylebox("panel", "PanelContainer", _box(BG, Color(1, 1, 1, 0.08), 1))
-	t.set_color("font_color", "Label", Color(0.92, 0.94, 1.0))
+	t.set_stylebox("panel", "PanelContainer", box_style(BG_PANEL, Color(1, 1, 1, 0.14), 1, 18, 24, 20, 14))
+	t.set_color("font_color", "Label", Color(0.94, 0.96, 1.0))
 	var slider := StyleBoxFlat.new()
-	slider.bg_color = Color(0.25, 0.28, 0.36)
+	slider.bg_color = Color(0.22, 0.26, 0.36)
 	slider.set_corner_radius_all(6)
-	slider.content_margin_top = 6
-	slider.content_margin_bottom = 6
+	slider.content_margin_top = 7
+	slider.content_margin_bottom = 7
 	t.set_stylebox("slider", "HSlider", slider)
 	var fill := slider.duplicate() as StyleBoxFlat
 	fill.bg_color = ACCENT
 	t.set_stylebox("grabber_area", "HSlider", fill)
-	t.set_stylebox("grabber_area_highlight", "HSlider", fill)
-	return t
+	var fill_hi := slider.duplicate() as StyleBoxFlat
+	fill_hi.bg_color = Color("#74A8FF")
+	t.set_stylebox("grabber_area_highlight", "HSlider", fill_hi)
 
 
-## Retro (Press Start 2P) başlık: yazı tipinde Türkçe harfler olmayabilir; yalnızca ASCII metinlerde kullan.
+## GDG 4 renkli ince vurgu şeridi
+static func gdg_bar(height := 5) -> HBoxContainer:
+	var bar := HBoxContainer.new()
+	bar.add_theme_constant_override("separation", 4)
+	bar.custom_minimum_size = Vector2(0, height)
+	for col in GDG_COLORS:
+		var seg := ColorRect.new()
+		seg.color = col
+		seg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		seg.custom_minimum_size = Vector2(0, height)
+		bar.add_child(seg)
+	return bar
+
+
+## Retro (Press Start 2P) başlık: yalnızca ASCII metinlerde kullan.
 static func retro(text: String, size := 28) -> Label:
 	var l := Label.new()
 	l.text = text
@@ -113,39 +151,99 @@ static func retro(text: String, size := 28) -> Label:
 	return l
 
 
-static func title(text: String, size := 64) -> Label:
+static func title(text: String, size := 48) -> Label:
 	var l := Label.new()
 	l.text = text
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.add_theme_font_size_override("font_size", size)
-	l.add_theme_color_override("font_color", Color("#7ee0ff"))
-	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
-	l.add_theme_constant_override("outline_size", 8)
+	l.add_theme_color_override("font_color", Color.WHITE)
+	l.add_theme_color_override("font_outline_color", Color(0.05, 0.08, 0.14, 0.9))
+	l.add_theme_constant_override("outline_size", 6)
 	return l
 
 
-static func text(t: String, size := 24, color := Color(0.85, 0.88, 0.95)) -> Label:
+static func text(t: String, size := 20, color := Color(0.86, 0.90, 0.97)) -> Label:
 	var l := Label.new()
 	l.text = t
-	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_font_size_override("font_size", maxi(18, size))
 	l.add_theme_color_override("font_color", color)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	return l
 
 
-## Odak/seçim sesleri bağlı düğme
-static func button(label: String, on_press: Callable) -> Button:
+## Hover / odak / basma ölçek mikro-animasyonu (Az efekt veya headless'ta atlanır)
+static func wire_motion(btn: BaseButton) -> void:
+	btn.resized.connect(func() -> void: btn.pivot_offset = btn.size * 0.5)
+	btn.mouse_entered.connect(func() -> void: _scale_to(btn, 1.025))
+	btn.mouse_exited.connect(func() -> void:
+		if not btn.has_focus():
+			_scale_to(btn, 1.0))
+	btn.focus_entered.connect(func() -> void: _scale_to(btn, 1.025))
+	btn.focus_exited.connect(func() -> void: _scale_to(btn, 1.0))
+	btn.button_down.connect(func() -> void: _scale_to(btn, 0.97))
+	btn.button_up.connect(func() -> void: _scale_to(btn, 1.025 if btn.has_focus() else 1.0))
+
+
+static func _scale_to(ctl: Control, s: float) -> void:
+	if Settings.reduced_fx or not is_instance_valid(ctl) or not ctl.is_inside_tree():
+		return
+	ctl.pivot_offset = ctl.size * 0.5
+	var tw := ctl.create_tween()
+	tw.tween_property(ctl, "scale", Vector2(s, s), 0.09).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+
+
+## Yumuşak 0.25 sn ekran giriş geçişi (fade + hafif kayma)
+static func fade_in(ctl: Control, offset_y := 14.0, dur := 0.25) -> void:
+	if Settings.reduced_fx or not is_instance_valid(ctl) or not ctl.is_inside_tree():
+		ctl.modulate.a = 1.0
+		return
+	var base_y := ctl.position.y
+	ctl.modulate.a = 0.0
+	ctl.position.y = base_y + offset_y
+	var tw := ctl.create_tween().set_parallel(true)
+	tw.tween_property(ctl, "modulate:a", 1.0, dur).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(ctl, "position:y", base_y, dur).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+
+
+## Odak/seçim sesleri + mikro-animasyon bağlı düğme (primary=true: GDG Mavi ana aksiyon)
+static func button(label: String, on_press: Callable, primary := false) -> Button:
 	var b := Button.new()
 	b.text = label
-	b.custom_minimum_size = Vector2(420, 58)
+	b.custom_minimum_size = Vector2(360, 54)
+	b.add_theme_font_size_override("font_size", 22)
+	if primary:
+		b.add_theme_stylebox_override("normal", box_style(ACCENT, Color(0.55, 0.78, 1.0, 0.85), 2, 26, 28, 12, 8))
+		b.add_theme_stylebox_override("hover", box_style(Color("#5A97F7"), Color.WHITE, 2, 26, 28, 12, 10))
+		b.add_theme_stylebox_override("pressed", box_style(Color("#2B6CE0"), Color.WHITE, 2, 26, 28, 12, 4))
+		b.add_theme_stylebox_override("focus", box_style(Color("#5A97F7"), FOCUS_RING, 3, 26, 28, 12, 10))
+		b.add_theme_stylebox_override("disabled", box_style(Color(0.18, 0.22, 0.30, 0.8), Color(0.3, 0.35, 0.45, 0.5), 1, 26, 28, 12))
 	b.focus_entered.connect(Audio.ui_move)
 	b.pressed.connect(func() -> void:
 		Audio.ui_select()
 		on_press.call())
+	wire_motion(b)
 	return b
 
 
-## Dikey menü kutusu (ortada); ilk odaklanabilir çocuğa odak verir
+## Küçük kare/yuvarlak yardımcı düğme (< > okları, sekme vb., ≥ 48 px dokunmatik dostu)
+static func small_button(label: String, on_press: Callable, min_w := 50, min_h := 50) -> Button:
+	var b := Button.new()
+	b.text = label
+	b.custom_minimum_size = Vector2(min_w, min_h)
+	b.add_theme_font_size_override("font_size", 20)
+	b.add_theme_stylebox_override("normal", box_style(Color(0.18, 0.22, 0.32, 0.96), Color(0.36, 0.44, 0.60, 0.8), 2, 12, 12, 8))
+	b.add_theme_stylebox_override("hover", box_style(Color(0.24, 0.30, 0.44, 1.0), Color("#74A8FF"), 2, 12, 12, 8))
+	b.add_theme_stylebox_override("pressed", box_style(ACCENT, Color.WHITE, 2, 12, 12, 8))
+	b.add_theme_stylebox_override("focus", box_style(Color(0.24, 0.30, 0.44, 1.0), FOCUS_RING, 3, 12, 12, 8))
+	b.focus_entered.connect(Audio.ui_move)
+	b.pressed.connect(func() -> void:
+		Audio.ui_select()
+		on_press.call())
+	wire_motion(b)
+	return b
+
+
+## Dikey menü kutusu (ortada, üstte GDG 4 renkli şeritli buzlu cam panel)
 static func column(parent: Control, width := 520) -> VBoxContainer:
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -154,8 +252,9 @@ static func column(parent: Control, width := 520) -> VBoxContainer:
 	center.add_child(panel)
 	var v := VBoxContainer.new()
 	v.custom_minimum_size = Vector2(width, 0)
-	v.add_theme_constant_override("separation", 14)
+	v.add_theme_constant_override("separation", 12)
 	panel.add_child(v)
+	v.add_child(gdg_bar(5))
 	return v
 
 
@@ -183,7 +282,8 @@ class CycleRow extends Button:
 		caption = cap
 		options = opts
 		index = start
-		custom_minimum_size = Vector2(520, 58)
+		custom_minimum_size = Vector2(220, 50)
+		add_theme_font_size_override("font_size", 19)
 		focus_entered.connect(Audio.ui_move)
 		pressed.connect(func() -> void: step(1))
 		_refresh()
@@ -202,7 +302,8 @@ class CycleRow extends Button:
 		changed.emit(index)
 
 	func _refresh() -> void:
-		text = "%s:  <  %s  >" % [caption, str(options[index]) if not options.is_empty() else "-"]
+		var val := str(options[index]) if not options.is_empty() else "-"
+		text = val if caption == "" else "%s:  %s" % [caption, val]
 
 	func _gui_input(event: InputEvent) -> void:
 		if event.is_action_pressed("ui_left"):
@@ -213,18 +314,20 @@ class CycleRow extends Button:
 			accept_event()
 
 
-## Sol/sağ ile değer değiştiren kaydırıcı satırı (0..1)
+## Sol/sağ ile değer değiştiren kaydırıcı satırı (0..1, yüzde göstergeli)
 class SliderRow extends HBoxContainer:
 	signal changed(value: float)
 	var slider: HSlider
 	var _label: Label
+	var _pct: Label
 
 	func _init(cap: String, value: float) -> void:
-		custom_minimum_size = Vector2(520, 58)
+		custom_minimum_size = Vector2(520, 54)
 		add_theme_constant_override("separation", 16)
 		_label = Label.new()
 		_label.text = cap
-		_label.custom_minimum_size = Vector2(190, 0)
+		_label.add_theme_font_size_override("font_size", 20)
+		_label.custom_minimum_size = Vector2(180, 0)
 		_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		add_child(_label)
 		slider = HSlider.new()
@@ -234,9 +337,19 @@ class SliderRow extends HBoxContainer:
 		slider.value = value
 		slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		slider.custom_minimum_size = Vector2(0, 32)
 		slider.focus_mode = Control.FOCUS_ALL
 		slider.focus_entered.connect(Audio.ui_move)
+		add_child(slider)
+		_pct = Label.new()
+		_pct.add_theme_font_size_override("font_size", 19)
+		_pct.add_theme_color_override("font_color", Color("#74A8FF"))
+		_pct.custom_minimum_size = Vector2(58, 0)
+		_pct.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		_pct.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_pct.text = "%d%%" % roundi(value * 100.0)
+		add_child(_pct)
 		slider.value_changed.connect(func(v: float) -> void:
+			_pct.text = "%d%%" % roundi(v * 100.0)
 			Audio.ui_move()
 			changed.emit(v))
-		add_child(slider)
