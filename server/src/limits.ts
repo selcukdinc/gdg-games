@@ -23,10 +23,10 @@ export const FRAME_INTERVAL_MS = 50; // 20 frames/s
 export const PING_INTERVAL_MS = 1000; // 1 s
 export const PING_WINDOW_SIZE = 5;
 
-export const MAX_LOBBIES_CREATE_PER_MIN_PER_IP = 5;
-export const MAX_OPEN_LOBBIES_PER_IP = 3;
+export const MAX_LOBBIES_CREATE_PER_MIN_PER_IP = 20; // kampüs NAT: bir salon tek IP
+export const MAX_OPEN_LOBBIES_PER_IP = 12;
 export const MAX_TOTAL_OPEN_LOBBIES = 200;
-export const MAX_WS_CONNS_PER_IP = 8;
+export const MAX_WS_CONNS_PER_IP = 48;
 export const LOBBY_CREATE_WINDOW_MS = 60 * 1000;
 
 export const TICK_RATE = 60;
@@ -221,10 +221,10 @@ export class AbuseTracker {
     }
     const owned = this.ipLobbies.get(ipHash);
     if (owned && owned.size >= this.maxOpenLobbiesPerIp) {
-      return { ok: false, code: "rate", msg: "Aynı anda en fazla 3 açık lobi oluşturabilirsiniz" };
+      return { ok: false, code: "rate", msg: `Aynı anda en fazla ${this.maxOpenLobbiesPerIp} açık lobi oluşturabilirsiniz` };
     }
     if (!this.createLimiter.allow(ipHash, nowMs)) {
-      return { ok: false, code: "rate", msg: "Dakikada en fazla 5 lobi oluşturabilirsiniz" };
+      return { ok: false, code: "rate", msg: "Dakikalık lobi oluşturma sınırı aşıldı" };
     }
 
     this.lobbyOwner.set(lobbyId, ipHash);

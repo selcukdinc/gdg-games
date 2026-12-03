@@ -74,7 +74,7 @@ test("ping median keeps last 5 samples", () => {
 });
 
 test("AbuseTracker enforces <= 3 open lobbies/IP, <= 5 creates/min/IP, and <= 200 total", () => {
-  const tracker = new AbuseTracker();
+  const tracker = new AbuseTracker({ maxCreatePerMinPerIp: 5, maxOpenLobbiesPerIp: 3 });
   const t0 = 100_000;
 
   // 3 open lobbies allowed for ip1
@@ -109,7 +109,7 @@ test("AbuseTracker enforces <= 3 open lobbies/IP, <= 5 creates/min/IP, and <= 20
 });
 
 test("AbuseTracker enforces <= 8 WebSocket connections per IP and releases cleanly", () => {
-  const tracker = new AbuseTracker();
+  const tracker = new AbuseTracker({ maxWsPerIp: 8 });
   for (let i = 0; i < 8; i++) {
     assert.equal(tracker.acquireWs("ip1", `c${i}`).ok, true);
   }
