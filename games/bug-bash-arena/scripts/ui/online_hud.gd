@@ -81,12 +81,19 @@ func _build() -> void:
 	bar_panel.add_child(_ping_bar)
 
 	for p: PlayerState in _state.players():
+		var item := HBoxContainer.new()
+		item.add_theme_constant_override("separation", 5)
+		item.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var av := AvatarStore.avatar_or_badge(p.id, _client.avatars.get(p.id), 22, p.id == _client.my_slot)
+		av.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		item.add_child(av)
 		var l := Label.new()
 		l.add_theme_font_size_override("font_size", 16)
 		var pname: String = _names_by_slot.get(p.id, "P%d" % (p.id + 1))
 		l.text = "%s: -- ms" % pname
 		l.add_theme_color_override("font_color", SLOT_COLORS[p.id % SLOT_COLORS.size()])
-		_ping_bar.add_child(l)
+		item.add_child(l)
+		_ping_bar.add_child(item)
 		_ping_labels[p.id] = l
 
 	# Sağ üstte emoji düğmesi (TouchControls duraklat düğmesinin hemen solunda, çakışmaz)
@@ -354,7 +361,53 @@ func _on_net_ended(reason: String) -> void:
 
 func _on_local_match_ended(winner_id: int) -> void:
 	var wname := str(_names_by_slot.get(winner_id, "P%d" % (winner_id + 1)))
-	_show_modal("Maç Bitti!", "%s maçı kazandı!" % wname, is_instance_valid(_client) and _client.is_ws_open())
+	var can_room := is_instance_valid(_client) and _client.is_ws_open()
+	if _modal != null:
+		_modal.queue_free()
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.65)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root.add_child(dim)
+	_modal = dim
+	var col := UiKit.column(dim, 540)
+	col.add_child(UiKit.title("Maç Bitti!", 42))
+	var hero := CenterContainer.new()
+	var w_tex: Texture2D = _client.avatars.get(winner_id) if is_instance_valid(_client) else null
+	hero.add_child(AvatarStore.avatar_or_badge(winner_id, w_tex, 64, is_instance_valid(_client) and winner_id == _client.my_slot))
+	col.add_child(hero)
+	var t := UiKit.text("%s maçı kazandı!" % wname, 22)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(t)
+	var board := VBoxContainer.new()
+	board.add_theme_constant_override("separation", 6)
+	col.add_child(board)
+	for p: PlayerState in _state.players():
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		var p_tex: Texture2D = _client.avatars.get(p.id) if is_instance_valid(_client) else null
+		row.add_child(AvatarStore.avatar_or_badge(p.id, p_tex, 28, is_instance_valid(_client) and p.id == _client.my_slot))
+		var nm := Label.new()
+		nm.text = str(_names_by_slot.get(p.id, "P%d" % (p.id + 1)))
+		nm.add_theme_font_size_override("font_size", 18)
+		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(nm)
+		var sc := Label.new()
+		sc.text = "%d / %d" % [p.wins, _state.config.wins_to_match]
+		sc.add_theme_font_size_override("font_size", 18)
+		row.add_child(sc)
+		board.add_child(row)
+	if can_room:
+		col.add_child(UiKit.button("Bekleme odasına dön", func() -> void:
+			OnlineSession.end_match_to_room("Maç Bitti!")
+			get_tree().paused = false
+			Audio.unbind_state()
+			get_tree().change_scene_to_file("res://scenes/online.tscn")))
+	col.add_child(UiKit.button("Ana menü", func() -> void:
+		OnlineSession.clear_all()
+		get_tree().paused = false
+		Audio.unbind_state()
+		get_tree().change_scene_to_file("res://scenes/menu.tscn")))
+	UiKit.focus_first(dim)
 
 
 func _show_modal(title: String, body: String, can_return_room: bool) -> void:

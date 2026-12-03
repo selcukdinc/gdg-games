@@ -196,6 +196,10 @@ static func msg_emoji(key: String) -> String:
 	return encode_msg({"t": "emoji", "k": key})
 
 
+static func msg_avatar(b64: String) -> String:
+	return encode_msg({"t": "avatar", "data": b64})
+
+
 static func msg_bye() -> String:
 	return encode_msg({"t": "bye"})
 

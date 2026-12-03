@@ -24,6 +24,7 @@ var _actions_box: GridContainer
 var _ready_btn: Button
 var _start_btn: Button
 var _copy_btn: Button
+var _avatar_btn: Button
 var _leave_btn: Button
 var _slot_emoji_labels: Dictionary = {}   # slot -> {label: Label, hide_at: float}
 var _compact := false
@@ -48,6 +49,7 @@ func setup(client: NetClient, initial_lobby: Dictionary, notice := "") -> void:
 		get_viewport().size_changed.connect(_on_viewport_resized)
 	_client.lobby_updated.connect(_on_lobby_updated)
 	_client.emoji_received.connect(_on_emoji_received)
+	_client.avatar_received.connect(_on_avatar_received)
 	_client.match_started.connect(_on_match_started)
 	_client.ws_connected.connect(_on_reconnected)
 	_client.ws_reconnecting.connect(_on_reconnecting)
@@ -151,10 +153,19 @@ func _build() -> void:
 	_start_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_actions_box.add_child(_start_btn)
 
+	var bottom_row := HBoxContainer.new()
+	bottom_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	bottom_row.add_theme_constant_override("separation", 10)
+	_col.add_child(bottom_row)
+
+	_avatar_btn = UiKit.button("Fotoğraf", _pick_room_avatar)
+	_avatar_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bottom_row.add_child(_avatar_btn)
+
 	_leave_btn = UiKit.button("Odadan Ayrıl", _leave)
 	_leave_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_leave_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_col.add_child(_leave_btn)
+	bottom_row.add_child(_leave_btn)
 
 	_apply_responsive()
 
@@ -180,7 +191,9 @@ func _apply_responsive() -> void:
 	for b: Button in [_ready_btn, _copy_btn, _start_btn]:
 		b.custom_minimum_size = Vector2(0, btn_h)
 		b.add_theme_font_size_override("font_size", btn_font)
-	_leave_btn.custom_minimum_size = Vector2(minf(240.0, inner_w), 40.0 if _compact else 42.0)
+	_avatar_btn.custom_minimum_size = Vector2(minf(120.0, inner_w * 0.42), 40.0 if _compact else 42.0)
+	_avatar_btn.add_theme_font_size_override("font_size", btn_font)
+	_leave_btn.custom_minimum_size = Vector2(minf(180.0, inner_w * 0.54), 40.0 if _compact else 42.0)
 	_leave_btn.add_theme_font_size_override("font_size", btn_font)
 
 
@@ -220,10 +233,9 @@ func _refresh() -> void:
 		row.add_theme_constant_override("separation", 6 if _compact else 10)
 		_players_box.add_child(row)
 
-		var badge := UiKit.badge(s, 26 if _compact else 30)
-		if badge:
-			badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			row.add_child(badge)
+		var av_tex: Texture2D = _client.avatars.get(s) if by_slot.has(s) else null
+		var badge := AvatarStore.avatar_or_badge(s, av_tex, 26 if _compact else 30, s == _client.my_slot)
+		row.add_child(badge)
 
 		if by_slot.has(s):
 			var p: Dictionary = by_slot[s]
@@ -328,6 +340,20 @@ func _copy_invite() -> void:
 	else:
 		DisplayServer.clipboard_set(url)
 	_status_lbl.text = "Davet linki kopyalandı!"
+
+
+func _pick_room_avatar() -> void:
+	AvatarStore.pick_avatar(self, func(bytes: PackedByteArray) -> void:
+		if is_instance_valid(_client):
+			_client.send_avatar(Marshalls.raw_to_base64(bytes))
+			_status_lbl.text = "Profil fotoğrafı güncellendi.",
+		func(err_msg: String) -> void:
+			if is_instance_valid(_status_lbl):
+				_status_lbl.text = err_msg)
+
+
+func _on_avatar_received(_slot: int, _tex: Texture2D) -> void:
+	_refresh()
 
 
 func _leave() -> void:
@@ -436,6 +462,8 @@ func _exit_tree() -> void:
 			_client.lobby_updated.disconnect(_on_lobby_updated)
 		if _client.emoji_received.is_connected(_on_emoji_received):
 			_client.emoji_received.disconnect(_on_emoji_received)
+		if _client.avatar_received.is_connected(_on_avatar_received):
+			_client.avatar_received.disconnect(_on_avatar_received)
 		if _client.match_started.is_connected(_on_match_started):
 			_client.match_started.disconnect(_on_match_started)
 		if _client.ws_connected.is_connected(_on_reconnected):

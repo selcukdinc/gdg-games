@@ -17,6 +17,7 @@ signal match_started(start_msg: Dictionary)
 signal frame_received(frame: int, commands: Array)
 signal catchup_received(from_frame: int, frames: Array, events: Array)
 signal emoji_received(slot: int, key: String)
+signal avatar_received(slot: int, tex: Texture2D)
 signal player_left(slot: int, from_frame: int)
 signal match_ended_net(reason: String)
 signal server_error(code: String, msg: String)
@@ -29,6 +30,8 @@ var is_host: bool = false
 var host_key: String = ""
 var current_lobby_id: String = ""
 var current_lobby: Dictionary = {}
+## Aktif odadaki oyuncu profil fotoğrafları (slot -> ImageTexture)
+var avatars: Dictionary = {}
 ## Boşsa NetProtocol.build_id() kullanılır; testlerde sürüm uyuşmazlığı simülasyonu için ezilebilir.
 var client_version: String = ""
 
@@ -178,6 +181,7 @@ func connect_lobby(lobby_id: String, password := "", invite := "", p_host_key :=
 	_fatal_server_err = false
 	_reconnect_attempt = 0
 	_reconnect_timer = -1.0
+	avatars.clear()
 	current_lobby_id = lobby_id
 	if p_host_key != "":
 		host_key = p_host_key
@@ -312,6 +316,20 @@ func send_emoji(key: String) -> void:
 		send_raw(NetProtocol.msg_emoji(key))
 
 
+func send_avatar(b64: String) -> void:
+	if b64.is_empty():
+		send_raw(NetProtocol.msg_avatar(""))
+		return
+	if b64.length() <= 16500:
+		send_raw(NetProtocol.msg_avatar(b64))
+
+
+func send_local_avatar_if_saved(path := AvatarStore.LOCAL_PATH) -> void:
+	var b64 := AvatarStore.local_avatar_base64(path)
+	if not b64.is_empty():
+		send_avatar(b64)
+
+
 func _process(delta: float) -> void:
 	if _reconnect_timer >= 0.0:
 		_reconnect_timer -= delta
@@ -352,10 +370,14 @@ func _on_raw_message(raw: String) -> void:
 			my_slot = int(you.get("slot", -1))
 			is_host = bool(you.get("host", false))
 			current_lobby = NetProtocol.extract_lobby_state(msg)
+			avatars.clear()
 			welcome_received.emit(you, current_lobby)
+			if str(current_lobby.get("state", "waiting")) == "waiting":
+				send_local_avatar_if_saved()
 		"lobby":
 			current_lobby = NetProtocol.extract_lobby_state(msg)
 			_sync_host_from_lobby()
+			_prune_disconnected_avatars()
 			lobby_updated.emit(current_lobby)
 		"start":
 			match_started.emit(msg)
@@ -367,6 +389,17 @@ func _on_raw_message(raw: String) -> void:
 			var k := str(msg.get("k", ""))
 			if NetProtocol.is_allowed_emoji(k):
 				emoji_received.emit(int(msg.get("slot", -1)), k)
+		"avatar":
+			var sl := int(msg.get("slot", -1))
+			var data := str(msg.get("data", ""))
+			if data.is_empty():
+				avatars.erase(sl)
+				avatar_received.emit(sl, null)
+			else:
+				var tex := AvatarStore.decode_base64(data)
+				if tex != null:
+					avatars[sl] = tex
+					avatar_received.emit(sl, tex)
 		"left":
 			player_left.emit(int(msg.get("slot", -1)), int(msg.get("from_f", 0)))
 		"end":
@@ -374,9 +407,20 @@ func _on_raw_message(raw: String) -> void:
 			match_ended_net.emit(str(msg.get("reason", "")))
 		"err":
 			var err_code := str(msg.get("code", "err"))
-			if err_code in ["bad_password", "not_found", "full", "rate", "version"]:
+			if err_code in ["bad_password", "not_found", "full", "version"]:
 				_fatal_server_err = true
 			server_error.emit(err_code, str(msg.get("msg", "Sunucu hatası.")))
+
+
+func _prune_disconnected_avatars() -> void:
+	if str(current_lobby.get("state", "waiting")) != "waiting":
+		return
+	var present := {}
+	for p: Dictionary in current_lobby.get("players", []):
+		present[int(p.get("slot", -1))] = true
+	for sl in avatars.keys():
+		if not present.has(sl):
+			avatars.erase(sl)
 
 
 func _sync_host_from_lobby() -> void:

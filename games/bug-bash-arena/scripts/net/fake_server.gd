@@ -7,6 +7,7 @@ const VERSION := "1.1.0-fake"
 
 var lobbies: Dictionary = {}        # id -> Dictionary (lobi durumu)
 var accept_connections: bool = true # testlerde geçici ağ kesintisi simülasyonu için
+var avatar_rate_limit_ms: int = 10000
 var _next_id := 1
 var _next_seed := 100001
 
@@ -64,6 +65,7 @@ func create_lobby(req: Dictionary) -> Dictionary:
 		"v": str(req.get("v", "")),
 		"state": "waiting",
 		"clients": {},        # client_id -> {slot, name, ready, host, ping_ms, connected, send: Callable}
+		"avatars": {},        # slot -> base64 string (NETWORK §6a)
 		"frame": 0,
 		"inputs": {},         # frame -> {slot -> Array}
 		"hashes": {},         # frame -> {slot -> String}
@@ -121,6 +123,7 @@ func connect_client(lobby_id: String, params: Dictionary, on_msg: Callable) -> D
 		"host": make_host,
 		"ping_ms": 24,
 		"connected": true,
+		"last_avatar_ms": -100000,
 		"send": on_msg,
 	}
 
@@ -130,6 +133,9 @@ func connect_client(lobby_id: String, params: Dictionary, on_msg: Callable) -> D
 		"lobby": _lobby_state_for(lob, make_host),
 	}
 	on_msg.call(JSON.stringify(welcome))
+	# NETWORK §6a: welcome hemen ardından mevcut avatarları tek tek gönder
+	for av_slot in (lob["avatars"] as Dictionary).keys():
+		on_msg.call(JSON.stringify({"t": "avatar", "slot": int(av_slot), "data": str(lob["avatars"][av_slot])}))
 	_broadcast_lobby(lob)
 	return {"ok": true, "slot": slot, "host": make_host}
 
@@ -210,6 +216,8 @@ func receive_from_client(lobby_id: String, client_id: String, raw: String) -> vo
 				_send_one(cli, {"t": "err", "code": "bad_msg", "msg": "Geçersiz emoji."})
 				return
 			_broadcast(lob, {"t": "emoji", "slot": int(cli["slot"]), "k": k})
+		"avatar":
+			_handle_avatar(lob, cli, raw, msg)
 		"bye":
 			disconnect_client(lobby_id, client_id)
 		_:
@@ -227,6 +235,7 @@ func disconnect_client(lobby_id: String, client_id: String) -> void:
 	var slot := int(cli["slot"])
 	var was_host := bool(cli["host"])
 	clients.erase(client_id)
+	(lob["avatars"] as Dictionary).erase(slot)
 	if was_host and not clients.is_empty():
 		var first_key: String = clients.keys()[0]
 		clients[first_key]["host"] = true
@@ -275,6 +284,36 @@ func finish_match_to_lobby(lobby_id: String) -> void:
 
 
 # ---------------------------------------------------------------- iç yardımcılar
+
+func _handle_avatar(lob: Dictionary, cli: Dictionary, raw: String, msg: Dictionary) -> void:
+	if str(lob["state"]) != "waiting":
+		_send_one(cli, {"t": "err", "code": "bad_msg", "msg": "Maç sırasında fotoğraf değiştirilemez."})
+		return
+	if raw.to_utf8_buffer().size() > 16896:
+		_send_one(cli, {"t": "err", "code": "bad_msg", "msg": "Fotoğraf boyutu sınırı aşıldı."})
+		return
+	var now_ms := Time.get_ticks_msec()
+	if avatar_rate_limit_ms > 0 and now_ms - int(cli.get("last_avatar_ms", -100000)) < avatar_rate_limit_ms:
+		_send_one(cli, {"t": "err", "code": "rate", "msg": "Fotoğraf 10 sn'de bir değiştirilebilir."})
+		return
+	if not msg.has("data") or not (msg["data"] is String):
+		_send_one(cli, {"t": "err", "code": "bad_msg", "msg": "Geçersiz avatar verisi."})
+		return
+	var data: String = msg["data"]
+	var slot := int(cli["slot"])
+	if data.is_empty():
+		cli["last_avatar_ms"] = now_ms
+		(lob["avatars"] as Dictionary).erase(slot)
+		_broadcast(lob, {"t": "avatar", "slot": slot, "data": ""})
+		return
+	var decoded := Marshalls.base64_to_raw(data)
+	if not AvatarStore.is_valid_avatar_bytes(decoded, AvatarStore.MAX_BYTES):
+		_send_one(cli, {"t": "err", "code": "bad_msg", "msg": "Geçersiz görüntü biçimi veya boyutu."})
+		return
+	cli["last_avatar_ms"] = now_ms
+	lob["avatars"][slot] = data
+	_broadcast(lob, {"t": "avatar", "slot": slot, "data": data})
+
 
 func _start_match(lob: Dictionary) -> void:
 	var clients: Dictionary = lob["clients"]
