@@ -42,6 +42,44 @@ Aynı araç, canlı `games.selcukdinc.dev`, 5 lobi (10 WS) × 60 sn; istemci `in
 Koşu 1 (ölçüm dışı): 16,7. sn'de 10 bağlantının hepsi aynı anda `1006` ile koptu (aynı anda hepsi → istemci tarafı ağ kesintisi gibi görünüyor; sunucu nedeni kanıtlanmadı); o koşuda kapanmadan önce geç girdi %18,7 idi, ama süre 17 sn olduğundan tabloya alınmadı.
 **Sonuç:** geç girdi %27,5 → ≈%6 (tek denemede 4,9 beklenen civarı); T-58'deki "3 kare" tahminiyle (%4,9–11) uyumlu. Bu ağda (RTT ~90 ms) sunucu 3'ü seçiyor; 4+ yalnızca RTT > 110 ms'de devreye girer, o durum ölçülmedi (yüksek gecikmeli istemci denenmedi). Kalan ~%4–8 ağ takılmalarından (arada p99 ~90 ms, maks 180–310 ms) gelen kısa kümeler olarak yorumlanıyor, kümelenme doğrulanmadı.
 
+## T-58c: toplu kopma araştırması ve yüksek RTT yolu
+
+### 1. Toplu kopma (1006 / 4008)
+Canlı, N=5 lobi (10 WS) × 60 sn × **5 koşu**, aynı anda: (a) `npx wrangler@4 tail gdg-games --format json` (yalnız okuma, 04:44:40–04:51:09 UTC), (b) ayrı bir Node sürecinde bağımsız 1 kontrol lobisi (`--label ctl`, 2 WS), (c) kopmada `/api/health` yoklaması (`net_load.mjs` artık ilk beklenmedik kopmada ve 2 sn sonra `/api/health`'e istek atar, kopma ISO zamanı ve kodu `closes` alanına yazar).
+
+| Sonuç | Değer |
+|---|---|
+| Kopma (ana + kontrol, 5 koşu) | **0 / 60 bağlantı**: ilk 1006 olayı yeniden üretilemedi |
+| `wrangler tail` | 1470 çağrı (1372 Durable Object, 98 durumsuz), **hepsi `outcome: ok`, 0 exception, 0 log, "Durable Object reset" yok** |
+| Geç girdi (input_delay 3) | ana 4,3–11,4 %, kontrol 4,1–18,2 % (koşudan koşuya ağ gürültüsü) |
+
+Yani ilk koşudaki 1006'nın **sunucu tarafı kanıtı yok** (tail temiz; zaten 5 ayrı lobi 5 ayrı DO'dur, aynı anda düşmeleri tek tek DO çökmesiyle açıklanamaz) ve yeniden üretilemedi → **istemci/ağ tarafı (aynı IP, tek süreç) olarak değerlendiriliyor**, kesin kanıt değil (o koşuda tail açık değildi).
+
+**Ancak aynı sınıftan, yeniden üretilebilir bir mekanizma bulundu (4008, 1006 değil):** yük testinde sahte-RTT koşusunda (`--fake-rtt 160`, 3 lobi) 6 bağlantının **hepsi 60 ms içinde `4008 rate` ile** kapandı (04:55:48.97–49.03 UTC); `/api/health` hemen ardından 200 (332 ms). Kaynak: yükleme (istemci→sunucu) yönünde ≈1 sn'lik takılma; biriken ~20 `in` mesajı, yeni gelenlerle birlikte sunucuya yığılı ulaşınca **40 msg/sn kayan pencere** (`limits.ts`) aşılır ve bağlantı kapatılır. Aynı IP'den tüm lobiler aynı anda düşer. Yerelde `--uplink-stall <ms> --stall-at <sn>` ile (giden mesajları tutup yığılı bırakır) doğrulandı:
+
+| Yükleme yönü takılması (yerel, 2 lobi) | Sonuç |
+|---|---|
+| 500 / 800 / 1000 ms | kopma yok |
+| 1200 / 2000 ms | **4 / 4 bağlantı `4008 rate`** (tüm lobiler birlikte) |
+
+(Normal akış 20 in + 1 pong = 21 msg/sn; sınır yalnız ~2× pay bırakıyor.) **Öneri (Net-Sunucu, şef):** sabit 40 msg/sn kayan pencere yerine jeton kovası (örn. sürekli 40/sn, ani 120 birikim) ya da sınırı ≥ 100/sn yap; ya da `in` mesajlarını yalnız **spam** sayacından muaf tut (kare başına 1 `in` zaten 3 sn sonra anlamsız). İstemci tarafı: takılma sonrası yetişirken birikmiş kareler için ayrı `in` yollamamak (önceki bulguyla aynı).
+
+### 2. Yüksek RTT: uyarlamalı input_delay (4–6) yolu
+`--fake-rtt <ms>`: **ek** RTT (gelen ve giden her mesaj ms/2 geciktirilir; yalnız pong geciktirilirse sunucu ping'i artar ama girdi gecikmesi artmaz, geç girdi oranı yapay düşük çıkardı). Gerçek taban RTT ~90 ms'ye eklenir; başlatma öncesi 6 sn beklenir (sunucu `input_delay`'i son ping örneklerinden seçer). Canlı, 3 lobi (6 WS), 60 sn:
+
+| Ek RTT | Sunucunun ölçtüğü ping p50 / p95 (ms) | `start.input_delay` (6 istemci) | Geç girdi | `fr` p50 / p99 (ms) |
+|---|---|---|---:|---|
+| 0 (T-58b, N=5) | 89–95 / 100–120 | 3 | %4,3–7,6 | 50 / 85–93 |
+| +60 (≈150) koşu 1 | 152 / 161 | 4, 4, 5, 5, 5, 5 | **%1,5** | 50 / 85 |
+| +60 (≈150) koşu 2 | 156 / 167 | 5, 5, 4, 4, 4, 4 | **%3,7** | 50 / 91 |
+| +160 (≈250) koşu 1 | 256 / 277 | 6 (hepsi) | %10,9 (+ aşağıdaki 4008) | 50 / 85 |
+| +160 (≈250) koşu 2 | 257 / 280 | 6 (hepsi) | **%9,1** | 50 / 101 |
+
+- Formül beklendiği gibi çalışıyor: ≈150 ms → 4–5, ≈250 ms → 6 (üst sınır); 3'e sabitlemek bu ağlarda ~%20–40 geç girdi verirdi (T-58'deki %27,5 ile tutarlı).
+- 250 ms ping'de %9–11 geç girdi kalıyor (6 kare = 300 ms; 250 + jitter payı dar): çok yüksek RTT'de oynanabilirlik sınırda; üst sınırı 7'ye çıkarmak ya da `+40` payını `+60` yapmak değerlendirilebilir (ölçülmedi).
+- Not: iki koşuda bile iki sunucu seçimi farklı çıkabiliyor (4/5): `ping_ms` son 5 örneğin medyanı ve maç başı örnek anlık; kenarda küçük sapmalar normal.
+- 160 koşu 1'in 6 kopması yukarıdaki 4008 olayıdır (ölçüm ortasında, 46. sn). Tabloda o koşunun geç-girdi oranı kopmadan önceki bölümü içerir.
+
 ## Yorum
 
 - **Sunucu 50 ms kare bütçesini tutuyor.** Canlıda `fr` aralığı p50 = 50,0 ms, 20 kare/sn/istemci; 20 WS'e kadar (10 lobi) p99 ≈ 90 ms, kopma yok, hata yok; yük arttıkça belirgin bozulma yok (N=2→10 aynı). Yerel `wrangler dev`'de p50 ~52 ms (zamanlayıcı yükü) normal. Lobi oluşturma canlıda ~400 ms (TLS + DO oluşturma), start'a süre ~110–160 ms.

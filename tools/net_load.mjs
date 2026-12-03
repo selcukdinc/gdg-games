@@ -24,6 +24,29 @@ const SECONDS = parseFloat(args.seconds || "60");
 const JSON_OUT = args.json;
 const INPUT_DELAY_OVERRIDE = args["input-delay"] ? parseInt(args["input-delay"], 10) : null; // yoksa sunucunun start.input_delay değeri kullanılır (T-58b)
 const serverDelays = [];
+// --fake-rtt <ms>: EK gecikme (toplam RTT'ye eklenir): gelen mesajlar ve giden mesajlar ms/2 geciktirilir, böylece sunucunun
+// ölçtüğü ping VE gerçek girdi gecikmesi birlikte artar (yalnız pong geciktirilirse geç-girdi oranı yapay düşük çıkar).
+const FAKE_RTT = parseFloat(args["fake-rtt"] || "0");
+// Başlatmadan önce bekleme (sn): sunucu input_delay'i son ping örneklerinden seçer; ilk ping 1 sn'de gelir.
+const PRE_START_WAIT = parseFloat(args["pre-start-wait"] || (FAKE_RTT > 0 ? "6" : "0.5"));
+const LABEL = args.label || "";
+// --uplink-stall <ms> --stall-at <sn>: ölçüm başladıktan sonra <sn>. saniyede giden mesajları <ms> boyunca tutup birikmiş halde bırakır
+// (ağ yükleme yönü takılmasını taklit eder; 40 msg/sn sınırı hipotezi için).
+const STALL_MS = parseFloat(args["uplink-stall"] || "0");
+const STALL_AT = parseFloat(args["stall-at"] || "10");
+let stallUntil = 0;
+let stallStarted = false;
+const closes = [];
+let healthProbed = false;
+async function probeHealth(tag) {
+  const t0 = now();
+  try {
+    const r = await fetch(`${BASE}/api/health`, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(5000) });
+    closes.push({ probe: tag, iso: new Date().toISOString(), health_status: r.status, health_ms: Math.round(now() - t0) });
+  } catch (e) {
+    closes.push({ probe: tag, iso: new Date().toISOString(), health_error: String(e.message || e), health_ms: Math.round(now() - t0) });
+  }
+}
 const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const ORIGIN = BASE.startsWith("https://games.selcukdinc.dev") ? "https://games.selcukdinc.dev" : "";
 
@@ -60,7 +83,7 @@ async function createLobby(i) {
     method: "POST",
     headers: { "Content-Type": "application/json", "User-Agent": UA, ...(ORIGIN ? { Origin: ORIGIN } : {}) },
     body: JSON.stringify({
-      name: `yuk-${Date.now() % 100000}-${i}`,
+      name: `yuk${LABEL}-${Date.now() % 100000}-${i}`,
       visibility: "public",
       listed: false,
       max_players: 4,
@@ -99,16 +122,29 @@ class Client {
       this.ws.onopen = () => res();
       this.ws.onerror = (e) => rej(new Error(`${label} ws hata: ${e.message || e.type}`));
     });
-    this.ws.onmessage = (ev) => this.onMessage(JSON.parse(ev.data));
+    this.ws.onmessage = (ev) => {
+      const m = JSON.parse(ev.data);
+      if (FAKE_RTT > 0) setTimeout(() => this.onMessage(m), FAKE_RTT / 2);
+      else this.onMessage(m);
+    };
     this.ws.onclose = (ev) => {
       if (!this.leaving) {
         stats.unexpected_close++;
-        stats.errors.push(`${label} t=${Math.round(now() / 100) / 10}s beklenmedik kapanma kod=${ev.code}`);
+        const iso = new Date().toISOString();
+        closes.push({ client: label, iso, t_s: Math.round(now() / 100) / 10, code: ev.code, reason: ev.reason, clean: ev.wasClean, last_fr: this.lastF });
+        stats.errors.push(`${label} ${iso} beklenmedik kapanma kod=${ev.code}`);
+        if (!healthProbed) { healthProbed = true; void probeHealth("ilk_kopmada"); setTimeout(() => void probeHealth("ilk_kopmadan_2sn_sonra"), 2000); }
       }
     };
   }
   send(o) {
-    if (this.ws.readyState === 1) this.ws.send(JSON.stringify(o));
+    const go = () => {
+      if (this.ws.readyState !== 1) return;
+      if (stallUntil > now()) { setTimeout(go, stallUntil - now() + 1); return; }
+      this.ws.send(JSON.stringify(o));
+    };
+    if (FAKE_RTT > 0) setTimeout(go, FAKE_RTT / 2);
+    else go();
   }
   onMessage(m) {
     switch (m.t) {
@@ -172,7 +208,7 @@ async function runLobby(i) {
   await host.opened;
   const guest = new Client(`L${i}-guest`, wsUrl(lobby.id, { client_id: crypto.randomUUID(), name: `g${i}` }), false);
   await guest.opened;
-  await sleep(500);
+  await sleep(PRE_START_WAIT * 1000);
   const started = Promise.all([new Promise((r) => (host.onStart = r)), new Promise((r) => (guest.onStart = r))]);
   host.startSentAt = now();
   host.send({ t: "start" });
@@ -195,6 +231,9 @@ async function main() {
     c.lastFrAt = 0;
   }
   const t0 = now();
+  if (STALL_MS > 0) {
+    setTimeout(() => { stallUntil = now() + STALL_MS; stallStarted = true; console.log(`yükleme yönü ${STALL_MS} ms tutuldu`); }, STALL_AT * 1000);
+  }
   await sleep(SECONDS * 1000);
   const elapsed = (now() - t0) / 1000;
   for (const c of clients) c.measuring = false;
@@ -215,7 +254,11 @@ async function main() {
     null_own_pct: stats.fr_human_slots ? Math.round((stats.fr_null_own / (stats.fr_count || 1)) * 10000) / 100 : null,
     null_human_ratio_pct: stats.fr_human_slots ? Math.round((stats.fr_null_human / stats.fr_human_slots) * 10000) / 100 : null,
     ping_ms: { p50: r1(pct(stats.ping_ms, 50)), p95: r1(pct(stats.ping_ms, 95)), n: stats.ping_ms.length },
+    fake_rtt_ms: FAKE_RTT,
+    uplink_stall_ms: STALL_MS,
+    server_input_delay_by_client: serverDelays,
     unexpected_close: stats.unexpected_close,
+    closes,
     errors: stats.errors.slice(0, 10),
   };
   console.log(JSON.stringify(out, null, 2));
