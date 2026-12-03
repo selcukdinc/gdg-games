@@ -96,7 +96,8 @@ static func process_image(src: Image) -> PackedByteArray:
 			return buf
 
 	# Yedek: JPEG (koyu arka plan üzerine RGB8)
-	var rgb := Image.create(AVATAR_SIZE, AVATAR_SIZE, false, Image.FORMAT_RGB8)
+	# Not: slim web şablonunda statik create çözülmüyor; create_empty() her yerde var.
+	var rgb := Image.create_empty(AVATAR_SIZE, AVATAR_SIZE, false, Image.FORMAT_RGB8)
 	rgb.fill(Color(0.08, 0.10, 0.15))
 	rgb.blend_rect(sq, Rect2i(0, 0, AVATAR_SIZE, AVATAR_SIZE), Vector2i.ZERO)
 	for q: float in JPEG_QUALITIES:

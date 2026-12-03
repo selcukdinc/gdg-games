@@ -167,3 +167,10 @@ func test_peek_dims_reads_png_header_and_rejects_oversized_before_decode() -> vo
 func test_peek_dims_unknown_for_garbage() -> void:
 	var junk := PackedByteArray([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
 	assert_eq(AvatarStore.peek_dims(junk), Vector2i(-1, -1))
+
+
+## Slim web şablonunda Image.create() yok (statik çağrı çözülemez → betik derlenmez, tüm AvatarStore çağrıları null döner).
+func test_no_image_create_in_web_incompatible_scripts() -> void:
+	for path in ["res://scripts/net/avatar_store.gd"]:
+		var src := FileAccess.get_file_as_string(path)
+		assert_false(src.contains("Image.create("), "%s Image.create() kullanmamalı (create_empty)" % path)
