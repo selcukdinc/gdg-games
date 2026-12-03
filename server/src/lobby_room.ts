@@ -5,6 +5,7 @@ import { DurableObject } from "cloudflare:workers";
 import { checkJoinAuth, generateSalt, hashPassword } from "./auth.js";
 import { FrameBuffer, validateFrameCmds, type CatchupLeftEvent } from "./frame.js";
 import {
+  AUTH_TIMEOUT_MS,
   EmojiRateLimiter,
   FRAME_INTERVAL_MS,
   IDLE_TIMEOUT_MS,
@@ -12,6 +13,7 @@ import {
   MSG_RATE_WINDOW_SEC,
   PING_INTERVAL_MS,
   SlidingWindowRateLimiter,
+  WS_CLOSE_AUTH,
   WS_CLOSE_RATE_LIMIT,
   WS_CLOSE_TOO_LATE,
   isMessageWithinSizeLimit,
@@ -39,6 +41,8 @@ interface WsAttachment {
   name: string;
   slot: number;
   host: boolean;
+  authenticated: boolean;
+  requested_from_f?: number;
 }
 
 interface PendingPing {
@@ -55,6 +59,7 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
   private pingTimer: ReturnType<typeof setInterval> | null = null;
 
   private readonly socketsByClientId = new Map<string, WebSocket>();
+  private readonly pendingAuthTimers = new Map<WebSocket, ReturnType<typeof setTimeout>>();
   // 3 sn pencere: ort. 40 msg/sn, ama ~1,2 sn ağ takılmasından sonra biriken `in` patlamasını tolere eder (T-58c)
   private readonly msgRateLimiter = new SlidingWindowRateLimiter(MAX_MESSAGES_PER_SEC * MSG_RATE_WINDOW_SEC, MSG_RATE_WINDOW_SEC * 1000);
   private readonly emojiRateLimiter = new EmojiRateLimiter();
@@ -107,7 +112,7 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
     const sockets = this.ctx.getWebSockets();
     for (const ws of sockets) {
       const att = ws.deserializeAttachment() as WsAttachment | null;
-      if (!att || !att.client_id) continue;
+      if (!att || !att.client_id || att.authenticated === false) continue;
       this.machine.addPlayer(att.client_id, att.name, att.host);
       this.socketsByClientId.set(att.client_id, ws);
     }
@@ -307,6 +312,131 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
     return new Response(null, { status: 101, webSocket: client });
   }
 
+  private clearPendingAuthTimer(ws: WebSocket): void {
+    const timer = this.pendingAuthTimers.get(ws);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      this.pendingAuthTimers.delete(ws);
+    }
+  }
+
+  private async completeJoin(
+    ws: WebSocket,
+    att: WsAttachment,
+    isHost: boolean
+  ): Promise<boolean> {
+    if (!this.machine) {
+      this.sendErr(ws, "not_found", "Lobi bulunamadı");
+      await this.releaseWsSlot(att.conn_id);
+      try {
+        ws.close(4004, "not_found");
+      } catch {
+        // Ignore
+      }
+      return false;
+    }
+
+    // Check in-match rejoin eligibility before modifying player state
+    const isPlaying = this.machine.state === "playing";
+    const existingPlayer = this.machine.getPlayer(att.client_id);
+    const disconnectedAtFrame = existingPlayer?.disconnected_at_frame ?? null;
+
+    if (isPlaying && existingPlayer) {
+      if (existingPlayer.bot_takeover) {
+        this.sendErr(ws, "too_late", "Slot bota devredildi; yeniden bağlanma süresi (10 sn) doldu");
+        await this.releaseWsSlot(att.conn_id);
+        try {
+          ws.close(WS_CLOSE_TOO_LATE, "too_late");
+        } catch {
+          // Ignore
+        }
+        return false;
+      }
+      const preCatchup = this.frameBuffer?.getCatchup(disconnectedAtFrame, att.requested_from_f);
+      if (!preCatchup || !preCatchup.ok) {
+        this.sendErr(ws, "too_late", "Yeniden bağlanma süresi doldu");
+        await this.releaseWsSlot(att.conn_id);
+        try {
+          ws.close(WS_CLOSE_TOO_LATE, "too_late");
+        } catch {
+          // Ignore
+        }
+        return false;
+      }
+    }
+
+    const added = this.machine.addPlayer(att.client_id, att.name, isHost);
+    if (!added.ok) {
+      const closeCode = added.code === "too_late" ? WS_CLOSE_TOO_LATE : 4003;
+      this.sendErr(ws, added.code, added.msg);
+      await this.releaseWsSlot(att.conn_id);
+      try {
+        ws.close(closeCode, added.code);
+      } catch {
+        // Ignore
+      }
+      return false;
+    }
+
+    // Close previous socket for same client_id if reconnecting
+    const existingWs = this.socketsByClientId.get(att.client_id);
+    if (existingWs && existingWs !== ws) {
+      this.clearPendingAuthTimer(existingWs);
+      const oldAtt = existingWs.deserializeAttachment() as WsAttachment | null;
+      if (oldAtt?.conn_id) {
+        await this.releaseWsSlot(oldAtt.conn_id);
+      }
+      try {
+        existingWs.close(1000, "replaced");
+      } catch {
+        // Ignore
+      }
+    }
+
+    const updatedAtt: WsAttachment = {
+      ...att,
+      slot: added.player.slot,
+      host: added.player.host,
+      authenticated: true,
+    };
+    ws.serializeAttachment(updatedAtt);
+    this.socketsByClientId.set(att.client_id, ws);
+
+    // Send welcome to joining player
+    this.sendJson(ws, {
+      t: "welcome",
+      you: {
+        client_id: att.client_id,
+        slot: added.player.slot,
+        host: added.player.host,
+      },
+      lobby: this.machine.toLobbyState(added.player.host),
+    });
+
+    // #86 race guard: recompute catchup AFTER socketsByClientId.set with NO await in between
+    // so no finalized frame can slip between catchup and live `fr` broadcasts.
+    if (isPlaying && added.rejoined && this.machine.lastStartPayload && this.frameBuffer) {
+      const fresh = this.frameBuffer.getCatchup(disconnectedAtFrame, att.requested_from_f);
+      if (fresh && fresh.ok) {
+        this.sendJson(ws, this.machine.lastStartPayload);
+        this.sendJson(ws, {
+          t: "catchup",
+          from_f: fresh.from_f,
+          frames: fresh.frames,
+          events: fresh.events,
+        });
+      }
+    }
+
+    // Notify existing players
+    this.broadcastLobbyState(att.client_id);
+
+    await this.touchActivity(true);
+    this.ensurePingTimer();
+    await this.syncIndex();
+    return true;
+  }
+
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
 
@@ -362,6 +492,69 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
         return this.rejectWebSocket("bad_msg", "Geçersiz oyuncu adı (2–16 karakter)", 4000);
       }
 
+      const hasVersionParam = url.searchParams.has("v");
+      const rawFromF = url.searchParams.get("from_f");
+      let requestedFromF: number | undefined;
+      if (rawFromF !== null && rawFromF !== "") {
+        const parsedFromF = Number(rawFromF);
+        if (Number.isInteger(parsedFromF) && parsedFromF >= 0) {
+          requestedFromF = parsedFromF;
+        }
+      }
+      const hasLegacyQueryCreds = Boolean(
+        (providedPassword && providedPassword.length > 0) ||
+          (providedInvite && providedInvite.length > 0) ||
+          (providedHostKey && providedHostKey.length > 0)
+      );
+
+      const ipHash = request.headers.get("x-client-ip-hash") || "local";
+      const connId = crypto.randomUUID();
+      const wsQuota = await this.acquireWsSlot(ipHash, connId);
+      if (!wsQuota.ok) {
+        return this.rejectWebSocket("rate", wsQuota.msg, WS_CLOSE_RATE_LIMIT);
+      }
+
+      // Preferred flow: `v` query param present OR private lobby without query creds ->
+      // require first WS message `auth {password?, invite?, host_key?}` within 3 seconds.
+      const requireAuthMsg =
+        !hasLegacyQueryCreds &&
+        (hasVersionParam || this.machine.config.visibility === "private");
+
+      if (requireAuthMsg) {
+        const pair = new WebSocketPair();
+        const client = pair[0];
+        const server = pair[1];
+        this.ctx.acceptWebSocket(server);
+        const pendingAtt: WsAttachment = {
+          client_id: clientId,
+          conn_id: connId,
+          name: cleanName,
+          slot: -1,
+          host: false,
+          authenticated: false,
+          requested_from_f: requestedFromF,
+        };
+        server.serializeAttachment(pendingAtt);
+
+        const timer = setTimeout(() => {
+          this.pendingAuthTimers.delete(server);
+          const cur = server.deserializeAttachment() as WsAttachment | null;
+          if (cur && !cur.authenticated) {
+            this.sendErr(server, "bad_password", "Kimlik doğrulama zaman aşımı (3 sn)");
+            void this.releaseWsSlot(cur.conn_id);
+            try {
+              server.close(WS_CLOSE_AUTH, "auth_timeout");
+            } catch {
+              // Ignore
+            }
+          }
+        }, AUTH_TIMEOUT_MS);
+        this.pendingAuthTimers.set(server, timer);
+
+        return new Response(null, { status: 101, webSocket: client });
+      }
+
+      // 1-version backward compatibility: credentials in query string (or legacy public join without `v`)
       const auth = await checkJoinAuth({
         visibility: this.machine.config.visibility,
         passwordHash: this.machine.config.password_hash,
@@ -374,77 +567,8 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
       });
 
       if (!auth.ok) {
-        return this.rejectWebSocket(auth.code, auth.msg, 4001);
-      }
-
-      // Check if this is an in-match rejoin before modifying player state
-      const isPlaying = this.machine.state === "playing";
-      const existingPlayer = this.machine.getPlayer(clientId);
-      let catchupData: { from_f: number; frames: unknown[]; events: CatchupLeftEvent[] } | null = null;
-      let catchupArgs: { from: number | null; requested: number | undefined } | null = null;
-
-      if (isPlaying && existingPlayer) {
-        // Rejoin is ONLY allowed before bot takeover (within the 10s grace period)
-        if (existingPlayer.bot_takeover) {
-          return this.rejectWebSocket(
-            "too_late",
-            "Slot bota devredildi; yeniden bağlanma süresi (10 sn) doldu",
-            WS_CLOSE_TOO_LATE
-          );
-        }
-
-        const rawFromF = url.searchParams.get("from_f");
-        let requestedFromF: number | undefined;
-        if (rawFromF !== null && rawFromF !== "") {
-          const parsedFromF = Number(rawFromF);
-          if (Number.isInteger(parsedFromF) && parsedFromF >= 0) {
-            requestedFromF = parsedFromF;
-          }
-        }
-        const catchup = this.frameBuffer?.getCatchup(
-          existingPlayer.disconnected_at_frame,
-          requestedFromF
-        );
-        if (!catchup || !catchup.ok) {
-          return this.rejectWebSocket(
-            "too_late",
-            "Yeniden bağlanma süresi doldu",
-            WS_CLOSE_TOO_LATE
-          );
-        }
-        catchupData = {
-          from_f: catchup.from_f,
-          frames: catchup.frames,
-          events: catchup.events,
-        };
-        catchupArgs = { from: existingPlayer.disconnected_at_frame, requested: requestedFromF };
-      }
-
-      const ipHash = request.headers.get("x-client-ip-hash") || "local";
-      const connId = crypto.randomUUID();
-      const wsQuota = await this.acquireWsSlot(ipHash, connId);
-      if (!wsQuota.ok) {
-        return this.rejectWebSocket("rate", wsQuota.msg, WS_CLOSE_RATE_LIMIT);
-      }
-
-      const added = this.machine.addPlayer(clientId, cleanName, auth.isHost);
-      if (!added.ok) {
         await this.releaseWsSlot(connId);
-        return this.rejectWebSocket(added.code, added.msg, 4003);
-      }
-
-      // Close previous socket for same client_id if reconnecting
-      const existingWs = this.socketsByClientId.get(clientId);
-      if (existingWs) {
-        const oldAtt = existingWs.deserializeAttachment() as WsAttachment | null;
-        if (oldAtt?.conn_id) {
-          await this.releaseWsSlot(oldAtt.conn_id);
-        }
-        try {
-          existingWs.close(1000, "replaced");
-        } catch {
-          // Ignore
-        }
+        return this.rejectWebSocket(auth.code, auth.msg, WS_CLOSE_AUTH);
       }
 
       const pair = new WebSocketPair();
@@ -456,49 +580,13 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
         client_id: clientId,
         conn_id: connId,
         name: cleanName,
-        slot: added.player.slot,
-        host: added.player.host,
+        slot: -1,
+        host: false,
+        authenticated: false,
+        requested_from_f: requestedFromF,
       };
       server.serializeAttachment(attachment);
-      this.socketsByClientId.set(clientId, server);
-
-      // Send welcome to joining player
-      this.sendJson(server, {
-        t: "welcome",
-        you: {
-          client_id: clientId,
-          slot: added.player.slot,
-          host: added.player.host,
-        },
-        lobby: this.machine.toLobbyState(added.player.host),
-      });
-
-      // If rejoining an active match within grace period: send start + catchup (with missed left events)
-      if (isPlaying && added.rejoined && catchupData && this.machine.lastStartPayload) {
-        // Yarış önlemi: yukarıdaki await'ler (WS kota DO çağrısı) sırasında kesinleşen kareler ne ilk
-        // catchup'ta ne de bu sokete yayında olur → catchup'ı soket yayın listesine eklendikten SONRA,
-        // arada await olmadan yeniden hesapla.
-        if (catchupArgs && this.frameBuffer) {
-          const fresh = this.frameBuffer.getCatchup(catchupArgs.from, catchupArgs.requested);
-          if (fresh && fresh.ok) {
-            catchupData = { from_f: fresh.from_f, frames: fresh.frames, events: fresh.events };
-          }
-        }
-        this.sendJson(server, this.machine.lastStartPayload);
-        this.sendJson(server, {
-          t: "catchup",
-          from_f: catchupData.from_f,
-          frames: catchupData.frames,
-          events: catchupData.events,
-        });
-      }
-
-      // Notify existing players
-      this.broadcastLobbyState(clientId);
-
-      await this.touchActivity(true);
-      this.ensurePingTimer();
-      await this.syncIndex();
+      await this.completeJoin(server, attachment, auth.isHost);
 
       return new Response(null, { status: 101, webSocket: client });
     }
@@ -558,9 +646,57 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
       return;
     }
 
+    // Pending-auth sockets MUST send `auth` as their first message
+    if (att.authenticated === false) {
+      this.clearPendingAuthTimer(ws);
+      if (t !== "auth") {
+        this.sendErr(ws, "bad_msg", "İlk mesaj auth olmalı");
+        await this.releaseWsSlot(att.conn_id);
+        try {
+          ws.close(WS_CLOSE_AUTH, "auth_required");
+        } catch {
+          // Ignore
+        }
+        return;
+      }
+
+      const providedPassword = typeof parsed.password === "string" ? parsed.password : null;
+      const providedInvite = typeof parsed.invite === "string" ? parsed.invite : null;
+      const providedHostKey = typeof parsed.host_key === "string" ? parsed.host_key : null;
+
+      const auth = await checkJoinAuth({
+        visibility: this.machine.config.visibility,
+        passwordHash: this.machine.config.password_hash,
+        passwordSalt: this.machine.config.password_salt,
+        inviteCode: this.machine.config.invite_code,
+        hostKey: this.machine.config.host_key,
+        providedPassword,
+        providedInvite,
+        providedHostKey,
+      });
+
+      if (!auth.ok) {
+        this.sendErr(ws, auth.code, auth.msg);
+        await this.releaseWsSlot(att.conn_id);
+        try {
+          ws.close(WS_CLOSE_AUTH, auth.code);
+        } catch {
+          // Ignore
+        }
+        return;
+      }
+
+      await this.completeJoin(ws, att, auth.isHost);
+      return;
+    }
+
     await this.touchActivity(false);
 
     switch (t) {
+      case "auth": {
+        // Already authenticated (e.g. legacy public join); accept idempotently
+        return;
+      }
       case "pong": {
         const n = parsed.n;
         if (typeof n !== "number" || !Number.isInteger(n)) {
@@ -772,15 +908,27 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
   }
 
   async webSocketClose(ws: WebSocket): Promise<void> {
+    this.clearPendingAuthTimer(ws);
     const att = ws.deserializeAttachment() as WsAttachment | null;
-    if (att?.client_id) {
+    if (!att) return;
+    if (att.authenticated === false) {
+      await this.releaseWsSlot(att.conn_id);
+      return;
+    }
+    if (att.client_id) {
       await this.handleDisconnect(att.client_id, ws);
     }
   }
 
   async webSocketError(ws: WebSocket): Promise<void> {
+    this.clearPendingAuthTimer(ws);
     const att = ws.deserializeAttachment() as WsAttachment | null;
-    if (att?.client_id) {
+    if (!att) return;
+    if (att.authenticated === false) {
+      await this.releaseWsSlot(att.conn_id);
+      return;
+    }
+    if (att.client_id) {
       await this.handleDisconnect(att.client_id, ws);
     }
   }
@@ -838,6 +986,7 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
             name: p.name,
             slot: p.slot,
             host: p.host,
+            authenticated: true,
           } satisfies WsAttachment);
         }
       }

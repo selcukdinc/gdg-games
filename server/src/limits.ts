@@ -5,8 +5,10 @@ export const PROTOCOL_VERSION = "1.0.0";
 
 export const MAX_MESSAGE_BYTES = 2048;
 export const MAX_MESSAGES_PER_SEC = 40;
+export const WS_CLOSE_AUTH = 4001;
 export const WS_CLOSE_RATE_LIMIT = 4008;
 export const WS_CLOSE_TOO_LATE = 4009;
+export const AUTH_TIMEOUT_MS = 3000;
 
 export const EMOJI_COOLDOWN_MS = 1000;
 export const EMOJI_KEY_RE = /^[a-z0-9_]{1,24}$/;

@@ -20,7 +20,7 @@ Değişiklik gerekiyorsa şefe sorulur; iki taraf da bu belgeye göre yazar.
 - Hesap yok. İstemci ilk açılışta rastgele `client_id` (UUID) üretir ve `user://` içinde saklar; görünen ad (2–16 karakter,
   kırpılır, kontrol karakteri yok) kullanıcıdan alınır.
 - Lobi: 2–4 oyuncu (`max_players`), boş slotlar isteğe göre bot (`fill_bots: true`).
-- Parola: yalnız SHA-256 özeti DO'da saklanır; düz metin loglanmaz.
+- Parola: yalnız WebCrypto PBKDF2-SHA256 (60.000 yineleme, lobi başına 16 bayt rastgele tuz) özeti DO'da saklanır; düz metin loglanmaz.
 - Sınırlar: mesaj ≤ 2 KB; istemci başına 3 sn pencerede ort. ≤ 40 mesaj/sn (≤ 120 mesaj/3 sn; kısa ağ takılması sonrası patlama tolere edilir; aşan bağlantı kapatılır, kod 4008); emoji ≤ 1/sn/oyuncu;
   lobi adı ≤ 24 karakter; boşta 10 dk kalan lobi kapanır; maç bitince lobi bekleme odasına döner.
 - Kötüye kullanım sınırları (IP `CF-Connecting-IP` SHA-256 özeti ile, düz IP saklanmaz): IP başına lobi oluşturma ≤ 20/dk,
@@ -35,15 +35,15 @@ Değişiklik gerekiyorsa şefe sorulur; iki taraf da bu belgeye göre yazar.
 | GET | `/api/lobbies` | — | `{lobbies: [{id, name, visibility, has_password, players, max_players, state, arena}]}` — yalnız `listed: true` olanlar |
 | POST | `/api/lobbies` | `{name, visibility: "public"\|"private", password?: string, listed: bool, max_players: 2..4, arena: "hackathon"\|"campus", fill_bots: bool, v?: string}` | `{id, invite_code, invite_url, host_key}` |
 | GET | `/api/lobbies/:id` | — | tek lobi özeti (listede olmasa da id bilen görür) |
-| GET (WS) | `/api/lobbies/:id/ws` | `?client_id=&name=&password=&invite=&host_key=&v=` | WebSocket yükseltme |
+| GET (WS) | `/api/lobbies/:id/ws` | `?client_id=&name=&v=` | WebSocket yükseltme (kimlik ilk `auth` mesajında gider; geriye uyum için bir sürüm daha sorgudaki `password`/`invite`/`host_key` kabul edilir) |
 
 - `visibility: "public"` → parolasız herkes katılır. `"private"` → `password` VEYA geçerli `invite` kodu gerekir.
 - `listed`: private lobi de listede görünebilir (kilit simgesiyle); `false` ise yalnız davet linkiyle bulunur.
 - `invite_url` = `https://games.selcukdinc.dev/games/bug-bash-arena/?join=<id>&invite=<invite_code>`. Oyun açılışta bu
   sorgu parametrelerini okur (web'de `JavaScriptBridge`) ve doğrudan katılma ekranına gider.
 - `v`: istemcinin `NetProtocol.build_id()` değeri (`application/config/version` + BotBrain/MatchConfig/GameState FNV-1a özeti); sürüm uyuşmazlığında (`err: version` / kapatma kodu `4010`) istemci yenileme ekranı gösterir.
-- `host_key` yalnız lobiyi açana döner; ev sahibi yetkisi (başlat, at, ayar) için WS'de gönderilir.
-- CORS: aynı origin; `games.selcukdinc.dev` ve `*.selcukdinc2508.workers.dev` önizlemeleri.
+- `host_key` yalnız lobiyi açana döner; ev sahibi yetkisi (başlat, at, ayar) için ilk WS `auth` mesajında gönderilir.
+- CORS ve Origin zorunluluğu: `/api/*` uç noktaları yalnız `https://games.selcukdinc.dev`, `https://*.selcukdinc2508.workers.dev` önizlemeleri ve yerel geliştirmede `http://localhost:*` / `http://127.0.0.1:*` kökenlerinden (`Origin`) kabul edilir; diğer kökenlere HTTP `403` dönülür (`GET /api/health` sağlık yoklamaları ve aynı kökenli tarayıcı `GET` istekleri hariç).
 
 ## 4. WebSocket mesajları (JSON, her mesajda `t` = tür)
 
@@ -51,6 +51,7 @@ Değişiklik gerekiyorsa şefe sorulur; iki taraf da bu belgeye göre yazar.
 
 | t | Alanlar | Not |
 | --- | --- | --- |
+| `auth` | `{password?, invite?, host_key?}` | WS açılınca **ilk mesaj** olarak 3 sn içinde gönderilmelidir (aksi halde bağlantı `4001` ile kapatılır). Herkese açık lobide boş `{t: "auth"}` yeterlidir. |
 | `pong` | `n` | sunucunun `ping.n` değerini geri yollar |
 | `ready` | `on: bool` | bekleme odasında hazır |
 | `settings` | `{arena?, max_players?, fill_bots?, visibility?, listed?, password?}` | yalnız ev sahibi |
