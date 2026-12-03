@@ -10,6 +10,10 @@ const MAX_ROUND_TICKS := 60 * 150   # 120 sn tur + pay; sudden death bunu aşmad
 
 func _init() -> void:
 	var args := _parse(OS.get_cmdline_user_args())
+	if args.has("tune"):   # --tune ADI=değer,ADI=değer : BotBrain ayar değişkenlerini ezer (parametre taraması)
+		for kv: String in String(args["tune"]).split(","):
+			var parts := kv.split("=")
+			(BotBrain as GDScript).set(parts[0], float(parts[1]) if "." in parts[1] else int(parts[1]))
 	if args.has("error"):
 		BotBrain.debug_error = float(args["error"])
 	var result: Dictionary
@@ -18,6 +22,7 @@ func _init() -> void:
 	else:
 		result = _batch(int(args.get("matches", 50)), int(args.get("players", 4)),
 			int(args.get("level", 1)), int(args.get("seed", 1000)))
+	result["bot_debug"] = BotBrain.stats
 	var json := JSON.stringify(result, "  ")
 	print(json)
 	if args.has("out"):
