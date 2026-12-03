@@ -21,7 +21,7 @@ Değişiklik gerekiyorsa şefe sorulur; iki taraf da bu belgeye göre yazar.
   kırpılır, kontrol karakteri yok) kullanıcıdan alınır.
 - Lobi: 2–4 oyuncu (`max_players`), boş slotlar isteğe göre bot (`fill_bots: true`).
 - Parola: yalnız SHA-256 özeti DO'da saklanır; düz metin loglanmaz.
-- Sınırlar: mesaj ≤ 2 KB; istemci başına ≤ 40 mesaj/sn (aşan bağlantı kapatılır, kod 4008); emoji ≤ 1/sn/oyuncu;
+- Sınırlar: mesaj ≤ 2 KB; istemci başına 3 sn pencerede ort. ≤ 40 mesaj/sn (≤ 120 mesaj/3 sn; kısa ağ takılması sonrası patlama tolere edilir; aşan bağlantı kapatılır, kod 4008); emoji ≤ 1/sn/oyuncu;
   lobi adı ≤ 24 karakter; boşta 10 dk kalan lobi kapanır; maç bitince lobi bekleme odasına döner.
 - Kötüye kullanım sınırları (IP `CF-Connecting-IP` SHA-256 özeti ile, düz IP saklanmaz): IP başına lobi oluşturma ≤ 20/dk,
   aynı anda açık lobi ≤ 12, sunucu genelinde toplam açık lobi ≤ 200 (aşım → HTTP 429); IP başına eşzamanlı WS bağlantısı ≤ 48 (kampüs NAT: bir salon tek IP)
@@ -80,7 +80,7 @@ players: [{slot, name, ping_ms, ready, host, connected}], invite_url?}` (`invite
 ## 5. Kilit adımlı maç akışı
 
 - Simülasyon 60 Hz; ağ **karesi** = 3 tick (20 kare/sn). Kare `f`, tick `3f .. 3f+2`'yi kapsar.
-- İstemci kendi girişini `input_delay` kare ileriye yollar (`in.f = f + input_delay`). Sunucu bunu maç başında en yüksek insan pinginden seçer: `clamp(ceil((rtt + 40) / 50), 3, 6)` (T-58 ölçümü: 2 kare ~100 ms RTT'de girdilerin çoğunu geç bırakıyordu).
+- İstemci kendi girişini `input_delay` kare ileriye yollar (`in.f = f + input_delay`). Sunucu bunu maç başında en yüksek insan pinginden seçer: `clamp(ceil((rtt + 40) / 50) + (rtt > 200 ? 1 : 0), 3, 8)` (T-58 ölçümü: 2 kare ~100 ms RTT'de girdilerin çoğunu geç bırakıyordu).
   `c` = o karenin 3 tick'i için `[mx, my, b, a]` (mx,my ∈ {-1,0,1}, tek eksen; b,a ∈ {0,1} kenar tetikli).
 - Sunucu her 50 ms'de bir sıradaki kareyi kesinleştirir: o kare için gelen tüm insan girişlerini toplayıp `fr` yayar.
   Geç gelen giriş bir sonraki kareye kaydırılmaz, **atılır** (`null`) — böylece kimse sunucuyu bekletemez.
