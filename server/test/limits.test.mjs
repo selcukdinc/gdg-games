@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  AbuseTracker,
   EmojiRateLimiter,
   MAX_MESSAGE_BYTES,
   MAX_MESSAGES_PER_SEC,
@@ -70,4 +71,57 @@ test("ping median keeps last 5 samples", () => {
   assert.equal(recordPingSample(samples, 10), 60);
   assert.equal(samples.length, 5);
   assert.equal(computeMedianPing([]), 0);
+});
+
+test("AbuseTracker enforces <= 3 open lobbies/IP, <= 5 creates/min/IP, and <= 200 total", () => {
+  const tracker = new AbuseTracker();
+  const t0 = 100_000;
+
+  // 3 open lobbies allowed for ip1
+  assert.equal(tracker.reserveLobby("ip1", "l1", 0, t0).ok, true);
+  assert.equal(tracker.reserveLobby("ip1", "l2", 1, t0 + 100).ok, true);
+  assert.equal(tracker.reserveLobby("ip1", "l3", 2, t0 + 200).ok, true);
+
+  // 4th concurrent open lobby for ip1 rejected
+  const r4 = tracker.reserveLobby("ip1", "l4", 3, t0 + 300);
+  assert.equal(r4.ok, false);
+  if (!r4.ok) assert.equal(r4.code, "rate");
+
+  // Release 2 lobbies so concurrent count is 1, then create 2 more (total 5 creates in 1 min)
+  tracker.releaseLobby("l1");
+  tracker.releaseLobby("l2");
+  assert.equal(tracker.reserveLobby("ip1", "l4", 1, t0 + 400).ok, true);
+  assert.equal(tracker.reserveLobby("ip1", "l5", 2, t0 + 500).ok, true);
+
+  // Release l3 so concurrent count is 2 (< 3), but 6th create within 60s must be rejected
+  tracker.releaseLobby("l3");
+  const r6 = tracker.reserveLobby("ip1", "l6", 2, t0 + 600);
+  assert.equal(r6.ok, false);
+  if (!r6.ok) assert.equal(r6.code, "rate");
+
+  // After 60 seconds, ip1 can create again
+  assert.equal(tracker.reserveLobby("ip1", "l6", 2, t0 + 60_001).ok, true);
+
+  // Total open lobbies cap (200) blocks even a fresh IP
+  const rFull = tracker.reserveLobby("ip2", "l201", 200, t0 + 60_100);
+  assert.equal(rFull.ok, false);
+  if (!rFull.ok) assert.equal(rFull.code, "rate");
+});
+
+test("AbuseTracker enforces <= 8 WebSocket connections per IP and releases cleanly", () => {
+  const tracker = new AbuseTracker();
+  for (let i = 0; i < 8; i++) {
+    assert.equal(tracker.acquireWs("ip1", `c${i}`).ok, true);
+  }
+  const over = tracker.acquireWs("ip1", "c8");
+  assert.equal(over.ok, false);
+  if (!over.ok) assert.equal(over.code, "rate");
+
+  // Another IP is unaffected
+  assert.equal(tracker.acquireWs("ip2", "other0").ok, true);
+
+  // Releasing one slot allows a new connection
+  tracker.releaseWs("c0");
+  assert.equal(tracker.acquireWs("ip1", "c8").ok, true);
+  assert.equal(tracker.activeWsCount, 9);
 });

@@ -52,6 +52,12 @@ export async function hashPassword(password: string, salt: string): Promise<stri
   return bytesToHex(new Uint8Array(digest));
 }
 
+export async function hashIp(ip: string, salt = "gdg-games-ip-v1"): Promise<string> {
+  const data = new TextEncoder().encode(`${salt}:${ip}`);
+  const digest = await crypto.subtle.digest("SHA-256", data);
+  return bytesToHex(new Uint8Array(digest)).slice(0, 32);
+}
+
 export function timingSafeEqual(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
   let diff = 0;

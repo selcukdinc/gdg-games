@@ -32,6 +32,7 @@ export interface RoomEnv {
 
 interface WsAttachment {
   client_id: string;
+  conn_id: string;
   name: string;
   slot: number;
   host: boolean;
@@ -145,6 +146,30 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
     });
   }
 
+  private async acquireWsSlot(ipHash: string, connId: string): Promise<{ ok: true } | { ok: false; msg: string }> {
+    const indexStub = this.env.LOBBY_INDEX.get(this.env.LOBBY_INDEX.idFromName("global"));
+    const resp = await indexStub.fetch("https://lobby-index/ws-acquire", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ip_hash: ipHash, conn_id: connId }),
+    });
+    if (!resp.ok) {
+      const data = (await resp.json().catch(() => ({}))) as { msg?: string };
+      return { ok: false, msg: data.msg || "WebSocket bağlantı sınırı aşıldı" };
+    }
+    return { ok: true };
+  }
+
+  private async releaseWsSlot(connId: string | undefined): Promise<void> {
+    if (!connId) return;
+    const indexStub = this.env.LOBBY_INDEX.get(this.env.LOBBY_INDEX.idFromName("global"));
+    await indexStub.fetch("https://lobby-index/ws-release", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ conn_id: connId }),
+    });
+  }
+
   private sendJson(ws: WebSocket, payload: unknown): void {
     try {
       ws.send(JSON.stringify(payload));
@@ -198,6 +223,10 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
       }
       // NETWORK §4: lobby broadcast every 1s for ping updates
       this.broadcastLobbyState();
+      // Heartbeat LobbyIndex every 60s so active lobbies do not get pruned by the 2 min stale cutoff
+      if (this.pingSeq % 60 === 0) {
+        void this.syncIndex();
+      }
     }, PING_INTERVAL_MS);
   }
 
@@ -316,9 +345,21 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
         return this.rejectWebSocket(added.code, added.msg, 4003);
       }
 
+      const ipHash = request.headers.get("x-client-ip-hash") || "local";
+      const connId = crypto.randomUUID();
+      const wsQuota = await this.acquireWsSlot(ipHash, connId);
+      if (!wsQuota.ok) {
+        this.machine.removePlayer(clientId);
+        return this.rejectWebSocket("rate", wsQuota.msg, WS_CLOSE_RATE_LIMIT);
+      }
+
       // Close previous socket for same client_id if reconnecting
       const existingWs = this.socketsByClientId.get(clientId);
       if (existingWs) {
+        const oldAtt = existingWs.deserializeAttachment() as WsAttachment | null;
+        if (oldAtt?.conn_id) {
+          await this.releaseWsSlot(oldAtt.conn_id);
+        }
         try {
           existingWs.close(1000, "replaced");
         } catch {
@@ -333,6 +374,7 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
       this.ctx.acceptWebSocket(server);
       const attachment: WsAttachment = {
         client_id: clientId,
+        conn_id: connId,
         name: cleanName,
         slot: added.player.slot,
         host: added.player.host,
@@ -524,11 +566,13 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
         }
         const kickedWs = this.socketsByClientId.get(res.kickedClientId);
         if (kickedWs) {
+          const kickedAtt = kickedWs.deserializeAttachment() as WsAttachment | null;
           this.sendJson(kickedWs, { t: "end", reason: "kicked" });
           this.socketsByClientId.delete(res.kickedClientId);
           this.msgRateLimiter.delete(res.kickedClientId);
           this.emojiRateLimiter.delete(res.kickedClientId);
           this.pendingPings.delete(res.kickedClientId);
+          await this.releaseWsSlot(kickedAtt?.conn_id);
           try {
             kickedWs.close(4002, "kicked");
           } catch {
@@ -642,6 +686,7 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
   }
 
   private async handleDisconnect(clientId: string, ws: WebSocket): Promise<void> {
+    const att = ws.deserializeAttachment() as WsAttachment | null;
     // Only process if this socket is still the active one for clientId
     if (this.socketsByClientId.get(clientId) !== ws) {
       return;
@@ -651,6 +696,7 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
     this.msgRateLimiter.delete(clientId);
     this.emojiRateLimiter.delete(clientId);
     this.pendingPings.delete(clientId);
+    await this.releaseWsSlot(att?.conn_id);
 
     if (!this.machine) return;
 
@@ -673,9 +719,11 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
       // Update host attachment if host migrated
       for (const [cid, sock] of this.socketsByClientId.entries()) {
         const p = this.machine.getPlayer(cid);
+        const existingAtt = sock.deserializeAttachment() as WsAttachment | null;
         if (p) {
           sock.serializeAttachment({
             client_id: p.client_id,
+            conn_id: existingAtt?.conn_id ?? "",
             name: p.name,
             slot: p.slot,
             host: p.host,
@@ -711,6 +759,8 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
 
     this.broadcast({ t: "end", reason: "idle_timeout" });
     for (const ws of this.socketsByClientId.values()) {
+      const wsAtt = ws.deserializeAttachment() as WsAttachment | null;
+      await this.releaseWsSlot(wsAtt?.conn_id);
       try {
         ws.close(1000, "idle_timeout");
       } catch {
