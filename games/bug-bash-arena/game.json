@@ -13,7 +13,6 @@
   "engine": "Godot 4",
   "authors": ["Selçuk Dinç"],
   "tags": ["3D", "arena", "party"],
-  "version": "1.0.0",
   "controls": [
     { "player": 1, "keys": "WASD + Boşluk", "action": "E" },
     { "player": 2, "keys": "Ok tuşları + Enter", "action": "Sağ Shift" },

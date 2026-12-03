@@ -480,3 +480,13 @@ dialog.modal::backdrop {
   .btn-primary:hover, .btn-secondary:hover, .game-card:hover,
   .game-card:hover .card-cover img, .stat-card:hover { transform: none; }
 }
+
+/* T-67: geliştirici satırı ve araç logoları (footer) */
+.footer-dev { display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.footer-dev .footer-copy { margin: 0; }
+.footer-dev a { color: #8AB4F8; }
+.footer-avatar { width: 36px; height: 36px; border-radius: 50%; object-fit: cover; border: 1px solid rgba(255, 255, 255, 0.18); }
+.footer-tools { display: flex; justify-content: center; gap: 14px; margin-bottom: 14px; }
+.footer-tools a { opacity: 0.7; transition: opacity 0.2s; line-height: 0; }
+.footer-tools a:hover, .footer-tools a:focus-visible { opacity: 1; }
+.footer-tools img { width: 18px; height: 18px; }

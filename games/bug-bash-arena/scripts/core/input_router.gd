@@ -32,6 +32,7 @@ var _explicit_pad: Dictionary = {0: -1, 1: -1, 2: -1, 3: -1}
 var _mock_pads: Variant = null     # testler için bağlı gamepad listesi taklidi (Array veya null)
 var _held_order: Dictionary = {}   # slot -> Array[String] (basılma sırası; sonuncu = son basılan)
 var _bomb_latch: Dictionary = {}
+var _touch_aux: Dictionary = {}   # slot -> Vector2i: dokunmatik joystick'in ikinci (dik) ekseni; yalnızca çapraz girişte (T-66)
 var _action_latch: Dictionary = {}
 
 
@@ -39,6 +40,7 @@ func _ready() -> void:
 	for slot in 4:
 		_held_order[slot] = []
 		_bomb_latch[slot] = false
+		_touch_aux[slot] = Vector2i.ZERO
 		_action_latch[slot] = false
 	_auto_assign_pads()
 	_rebuild_input_map()
@@ -287,6 +289,10 @@ func poll(slot: int) -> PlayerCommand:
 	if order.size() > 0:
 		# Son basılan yön kazanır → çapraz giriş tek eksene iner
 		cmd.move = DIR_VECTORS[order[order.size() - 1]]
+		# Dokunmatik çapraz giriş: dik ikinci eksen eklenir; GameState "dönmek istenen" ekseni seçer
+		var aux: Vector2i = _touch_aux.get(slot, Vector2i.ZERO)
+		if aux != Vector2i.ZERO and (aux.x == 0) != (cmd.move.x == 0):
+			cmd.move += aux
 	cmd.place_bomb = _bomb_latch[slot]
 	cmd.action = _action_latch[slot]
 	_bomb_latch[slot] = false
@@ -295,6 +301,10 @@ func poll(slot: int) -> PlayerCommand:
 
 
 ## Dokunmatik kontrol (TouchControls) için kenar tetiklemeli bomba/eylem: klavye/gamepad latch'iyle aynı yol.
+func set_touch_aux(slot: int, v: Vector2i) -> void:
+	_touch_aux[slot] = v
+
+
 func touch_edge(slot: int, what: String) -> void:
 	if what == "bomb":
 		_bomb_latch[slot] = true
@@ -307,6 +317,7 @@ func clear_latches() -> void:
 		_bomb_latch[slot] = false
 		_action_latch[slot] = false
 		_held_order[slot].clear()
+		_touch_aux[slot] = Vector2i.ZERO
 
 
 ## Menüler için: herhangi bir slotun herhangi bir tuşu basıldı mı

@@ -9,6 +9,7 @@ const EMOJI_COOLDOWN := 1.0
 const SLOT_COLORS := [Color("#4285F4"), Color("#EA4335"), Color("#FBBC04"), Color("#34A853")]
 ## TouchControls duraklat düğmesi: (vp.x - 76, 150), boyut 60×60. Emoji düğmesi hemen solunda durur.
 const EMOJI_BTN_SIZE := Vector2(84.0, 48.0)
+const EMOJI_BTN_SIZE_MOBILE := Vector2(116.0, 66.0)
 
 var _client: NetClient
 var _view: ArenaView
@@ -150,17 +151,38 @@ func _build() -> void:
 	_layout()
 
 
+func _is_mobile_hud() -> bool:
+	var vp := get_viewport().get_visible_rect().size if get_viewport() != null else Vector2(1280.0, 720.0)
+	if DisplayServer.is_touchscreen_available() or OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios"):
+		return true
+	return vp.y >= 780.0 or (vp.x / maxf(vp.y, 1.0)) >= 1.95
+
+
 func _layout() -> void:
 	if _emoji_btn == null:
 		return
 	var vp := get_viewport().get_visible_rect().size if get_viewport() != null else Vector2(1280.0, 720.0)
 	if vp.x <= 0.0:
 		vp = Vector2(1280.0, 720.0)
+	var mobile := _is_mobile_hud()
+	var btn_sz := EMOJI_BTN_SIZE_MOBILE if mobile else EMOJI_BTN_SIZE
+	_emoji_btn.custom_minimum_size = btn_sz
+	_emoji_btn.size = btn_sz
+	_emoji_btn.add_theme_font_size_override("font_size", 22 if mobile else 16)
 	# TouchControls._pause: x = vp.x - 76 .. vp.x - 16, y = 150 .. 210
 	var pause_left := vp.x - TouchControls.BASE_PAUSE - 16.0
-	_emoji_btn.position = Vector2(pause_left - EMOJI_BTN_SIZE.x - 10.0, 156.0)
-	var grid_w := 310.0
-	_emoji_grid.position = Vector2(clampf(vp.x - grid_w - 16.0, 8.0, vp.x - grid_w), 212.0)
+	_emoji_btn.position = Vector2(pause_left - btn_sz.x - 12.0, 150.0 if mobile else 156.0)
+	var cell_sz := Vector2(84, 68) if mobile else Vector2(64, 50)
+	for child in _emoji_grid.get_children():
+		if child is GridContainer:
+			for b in child.get_children():
+				if b is Button:
+					(b as Button).custom_minimum_size = cell_sz
+	var grid_w := 390.0 if mobile else 310.0
+	_emoji_grid.position = Vector2(clampf(vp.x - grid_w - 16.0, 8.0, vp.x - grid_w), 224.0 if mobile else 212.0)
+	for l in _ping_labels.values():
+		if is_instance_valid(l):
+			(l as Label).add_theme_font_size_override("font_size", 22 if mobile else 16)
 
 
 func emoji_button_rect() -> Rect2:

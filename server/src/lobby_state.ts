@@ -42,6 +42,7 @@ export interface PlayerRecord {
   disconnected_at_ms: number | null;
   disconnected_at_frame: number | null;
   bot_takeover: boolean;
+  avatar: string | null;
 }
 
 export interface PublicPlayerView {
@@ -202,6 +203,7 @@ export class LobbyStateMachine {
       disconnected_at_ms: null,
       disconnected_at_frame: null,
       bot_takeover: false,
+      avatar: null,
     };
     this.playersByClientId.set(clientId, player);
 
@@ -320,6 +322,31 @@ export class LobbyStateMachine {
     }
     player.ready = Boolean(on);
     return { ok: true };
+  }
+
+  setAvatar(
+    clientId: string,
+    data: string
+  ): { ok: true; slot: number; data: string } | { ok: false; code: ErrCode; msg: string } {
+    const player = this.playersByClientId.get(clientId);
+    if (!player || !player.connected) {
+      return { ok: false, code: "bad_msg", msg: "Oyuncu lobide değil" };
+    }
+    if (this.state !== "waiting") {
+      return { ok: false, code: "bad_msg", msg: "Maç sırasında profil fotoğrafı değiştirilemez" };
+    }
+    player.avatar = data.length > 0 ? data : null;
+    return { ok: true, slot: player.slot, data };
+  }
+
+  getAvatars(): Array<{ slot: number; data: string }> {
+    const out: Array<{ slot: number; data: string }> = [];
+    for (const p of this.players) {
+      if (p.avatar) {
+        out.push({ slot: p.slot, data: p.avatar });
+      }
+    }
+    return out;
   }
 
   updatePing(clientId: string, rttMs: number): number | null {

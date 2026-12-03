@@ -350,6 +350,26 @@ def run_e2e(base_url: str) -> None:
         assert welcome_host["lobby"].get("invite_url") == created["invite_url"]
         print("[OK] Host joined slot 0 via WS auth message")
 
+        # 4a. Host sets a valid PNG avatar (and tests invalid MIME + 10s rate limit)
+        sample_png_b64 = base64.b64encode(
+            b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00"
+        ).decode("ascii")
+        # Invalid MIME (non-image) rejected with err: bad_msg
+        ws_host.send_json({"t": "avatar", "data": base64.b64encode(b"<svg>bad</svg>").decode("ascii")})
+        av_bad = recv_until(ws_host, lambda m: m.get("t") == "err")
+        assert av_bad.get("code") == "bad_msg", f"Expected bad_msg for SVG avatar, got {av_bad}"
+
+        # Valid PNG avatar accepted and broadcast
+        ws_host.send_json({"t": "avatar", "data": sample_png_b64})
+        av_host = recv_until(ws_host, lambda m: m.get("t") == "avatar")
+        assert av_host == {"t": "avatar", "slot": 0, "data": sample_png_b64}
+
+        # Immediate second change within 10s rejected with err: rate (socket stays open)
+        ws_host.send_json({"t": "avatar", "data": ""})
+        av_rate = recv_until(ws_host, lambda m: m.get("t") == "err")
+        assert av_rate.get("code") == "rate", f"Expected rate limit on 2nd avatar, got {av_rate}"
+        print("[OK] Avatar upload, MIME check, and 10s rate limit verified")
+
         # 4b. Unauthenticated socket that never sends `auth` is closed with 4001 after 3s
         q_timeout = urllib.parse.urlencode({"client_id": "timeout-uuid", "name": "Silent", "v": "1"})
         ws_timeout = SimpleWSClient(
@@ -420,10 +440,13 @@ def run_e2e(base_url: str) -> None:
             ws_guest.send_json({"t": "auth", "invite": invite_code})
             welcome_inv = recv_until(ws_guest, lambda m: m.get("t") == "welcome")
             assert welcome_inv["you"]["slot"] == 1
+            # Newly joined guest automatically receives existing host avatar right after welcome
+            av_on_join = recv_until(ws_guest, lambda m: m.get("t") == "avatar")
+            assert av_on_join == {"t": "avatar", "slot": 0, "data": sample_png_b64}
             ws_guest2.send_json({"t": "auth", "invite": invite_code})
             welcome_inv2 = recv_until(ws_guest2, lambda m: m.get("t") == "welcome")
             assert welcome_inv2["you"]["slot"] == 2
-            print("[OK] Guests joined slots 1 & 2 with invite code via auth message")
+            print("[OK] Guests joined slots 1 & 2 with invite code via auth message (received host avatar)")
 
             # 8. Ping/pong -> verify ping_ms > 0
             host_ping_ms = 0

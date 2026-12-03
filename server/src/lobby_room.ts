@@ -6,6 +6,7 @@ import { checkJoinAuth, generateSalt, hashPassword } from "./auth.js";
 import { FrameBuffer, validateFrameCmds, type CatchupLeftEvent } from "./frame.js";
 import {
   AUTH_TIMEOUT_MS,
+  AVATAR_COOLDOWN_MS,
   EmojiRateLimiter,
   FRAME_INTERVAL_MS,
   IDLE_TIMEOUT_MS,
@@ -16,6 +17,7 @@ import {
   WS_CLOSE_AUTH,
   WS_CLOSE_RATE_LIMIT,
   WS_CLOSE_TOO_LATE,
+  isMessageWithinAvatarLimit,
   isMessageWithinSizeLimit,
   isValidArena,
   isValidClientId,
@@ -23,6 +25,7 @@ import {
   isValidMaxPlayers,
   isValidVisibility,
   sanitizePlayerName,
+  validateAvatarData,
   type ErrCode,
 } from "./limits.js";
 import {
@@ -63,6 +66,7 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
   // 3 sn pencere: ort. 40 msg/sn, ama ~1,2 sn ağ takılmasından sonra biriken `in` patlamasını tolere eder (T-58c)
   private readonly msgRateLimiter = new SlidingWindowRateLimiter(MAX_MESSAGES_PER_SEC * MSG_RATE_WINDOW_SEC, MSG_RATE_WINDOW_SEC * 1000);
   private readonly emojiRateLimiter = new EmojiRateLimiter();
+  private readonly avatarRateLimiter = new EmojiRateLimiter(AVATAR_COOLDOWN_MS);
   private readonly pendingPings = new Map<string, PendingPing>();
 
   private pingSeq = 0;
@@ -413,6 +417,11 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
       lobby: this.machine.toLobbyState(added.player.host),
     });
 
+    // Send existing players' in-memory avatars individually right after welcome
+    for (const av of this.machine.getAvatars()) {
+      this.sendJson(ws, { t: "avatar", slot: av.slot, data: av.data });
+    }
+
     // #86 race guard: recompute catchup AFTER socketsByClientId.set with NO await in between
     // so no finalized frame can slip between catchup and live `fr` broadcasts.
     if (isPlaying && added.rejoined && this.machine.lastStartPayload && this.frameBuffer) {
@@ -604,9 +613,9 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
     const clientId = att.client_id;
     const now = Date.now();
 
-    // Enforce 2 KB message size limit (NETWORK §2)
-    if (!isMessageWithinSizeLimit(message)) {
-      this.sendErr(ws, "bad_msg", "Mesaj boyutu 2 KB sınırını aşıyor");
+    // Hard cap at 16.5 KB (only `avatar` may exceed the general 2 KB limit; checked after parsing `t`)
+    if (!isMessageWithinAvatarLimit(message)) {
+      this.sendErr(ws, "bad_msg", "Mesaj boyutu sınırı aşıldı");
       return;
     }
 
@@ -643,6 +652,12 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
     const t = parsed.t;
     if (typeof t !== "string") {
       this.sendErr(ws, "bad_msg", "Mesaj türü (t) eksik");
+      return;
+    }
+
+    // Enforce general 2 KB limit for all message types except `avatar`
+    if (t !== "avatar" && !isMessageWithinSizeLimit(message)) {
+      this.sendErr(ws, "bad_msg", "Mesaj boyutu 2 KB sınırını aşıyor");
       return;
     }
 
@@ -807,6 +822,7 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
           this.socketsByClientId.delete(res.kickedClientId);
           this.msgRateLimiter.delete(res.kickedClientId);
           this.emojiRateLimiter.delete(res.kickedClientId);
+          this.avatarRateLimiter.delete(res.kickedClientId);
           this.pendingPings.delete(res.kickedClientId);
           await this.releaseWsSlot(kickedAtt?.conn_id);
           try {
@@ -891,6 +907,29 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
         return;
       }
 
+      case "avatar": {
+        if (this.machine.state !== "waiting") {
+          this.sendErr(ws, "bad_msg", "Maç sırasında profil fotoğrafı değiştirilemez");
+          return;
+        }
+        const check = validateAvatarData(parsed.data);
+        if (!check.ok) {
+          this.sendErr(ws, "bad_msg", check.msg);
+          return;
+        }
+        if (!this.avatarRateLimiter.allow(clientId, now)) {
+          this.sendErr(ws, "rate", "Profil fotoğrafı 10 sn'de bir değiştirilebilir");
+          return;
+        }
+        const res = this.machine.setAvatar(clientId, check.data);
+        if (!res.ok) {
+          this.sendErr(ws, res.code, res.msg);
+          return;
+        }
+        this.broadcast({ t: "avatar", slot: res.slot, data: res.data });
+        return;
+      }
+
       case "bye": {
         try {
           ws.close(1000, "bye");
@@ -947,6 +986,7 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
     this.socketsByClientId.delete(clientId);
     this.msgRateLimiter.delete(clientId);
     this.emojiRateLimiter.delete(clientId);
+    this.avatarRateLimiter.delete(clientId);
     this.pendingPings.delete(clientId);
     await this.releaseWsSlot(att?.conn_id);
 

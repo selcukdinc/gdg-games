@@ -21,7 +21,11 @@ var KNOB_SIZE := BASE_KNOB
 var BOMB_SIZE := BASE_BOMB
 var ACTION_SIZE := BASE_ACTION
 var PAUSE_SIZE := BASE_PAUSE
-const DEADZONE := 0.25
+const DEADZONE := 0.25        # joystick yarıçapına oranla: harekete geçiş
+const DEADZONE_HOLD := 0.15   # hareket başladıktan sonra bu kadar küçük sapmada bile yön korunur (titreşim/kesilme olmasın)
+const AXIS_SWITCH := 1.25     # yön histerezisi: yeni eksen mevcut eksenden bu kat baskın olmadan geçilmez
+const DIAG_ENTER := 0.7       # ikinci eksen/ana eksen oranı bunu aşınca çapraz giriş (dönüş niyeti)
+const DIAG_HOLD := 0.5
 
 var _overlay: Node
 var _hud: Node
@@ -35,6 +39,7 @@ var _tex := {}
 var _joy_touch := -1
 var _joy_origin := Vector2.ZERO
 var _dir := ""
+var _aux_dir := ""
 var _btn_touch := {}   # dokunuş index -> "bomb" | "action"
 var _active := false
 
@@ -259,17 +264,60 @@ func _on_touch(e: InputEventScreenTouch) -> void:
 
 func _drag(pos: Vector2) -> void:
 	var radius := JOY_SIZE * 0.5
-	var v := (pos - _joy_origin).limit_length(radius)
+	var raw := pos - _joy_origin
+	# Dinamik merkez: parmak yarıçapın dışına çıkarsa merkez parmağı izler (ters yöne dönüş anında olur)
+	if raw.length() > radius:
+		_joy_origin += raw - raw.limit_length(radius)
+		_joy.position = _joy_origin - Vector2(JOY_SIZE, JOY_SIZE) * 0.5
+		raw = pos - _joy_origin
+	var v := raw.limit_length(radius)
 	_knob.position = _joy_origin + v - Vector2(KNOB_SIZE, KNOB_SIZE) * 0.5
-	if v.length() < radius * DEADZONE:
-		_set_dir("")
-	elif absf(v.x) > absf(v.y):
-		_set_dir("right" if v.x > 0 else "left")
+	var r := map_direction(v / radius, _dir, _aux_dir)
+	_aux_dir = r["aux"]
+	_set_dir(r["dir"])
+	InputRouter.set_touch_aux(_slot, _aux_vec())
+
+
+## Saf yön eşlemesi (test edilir). v: joystick sapması (yarıçap = 1), cur/cur_aux: şu anki yönler.
+## Ölü bölge + histerezis: mevcut eksen, yenisi AXIS_SWITCH kat baskın olmadıkça korunur; ikinci eksen yalnız belirgin çaprazda.
+static func map_direction(v: Vector2, cur: String, cur_aux: String) -> Dictionary:
+	var dz := DEADZONE_HOLD if cur != "" else DEADZONE
+	if v.length() < dz:
+		return {"dir": "", "aux": ""}
+	var ax := absf(v.x)
+	var ay := absf(v.y)
+	var horiz_now := cur == "left" or cur == "right"
+	var vert_now := cur == "up" or cur == "down"
+	var horiz: bool
+	if horiz_now:
+		horiz = ay <= ax * AXIS_SWITCH
+	elif vert_now:
+		horiz = ax > ay * AXIS_SWITCH
 	else:
-		_set_dir("down" if v.y > 0 else "up")
+		horiz = ax > ay
+	var major := ax if horiz else ay
+	var minor := ay if horiz else ax
+	var dir := ("right" if v.x > 0.0 else "left") if horiz else ("down" if v.y > 0.0 else "up")
+	var aux := ""
+	var ratio := minor / maxf(major, 0.0001)
+	if ratio >= (DIAG_HOLD if cur_aux != "" else DIAG_ENTER):
+		aux = ("down" if v.y > 0.0 else "up") if horiz else ("right" if v.x > 0.0 else "left")
+	return {"dir": dir, "aux": aux}
+
+
+func _aux_vec() -> Vector2i:
+	match _aux_dir:
+		"left": return Vector2i(-1, 0)
+		"right": return Vector2i(1, 0)
+		"up": return Vector2i(0, -1)
+		"down": return Vector2i(0, 1)
+	return Vector2i.ZERO
 
 
 func _set_dir(d: String) -> void:
+	if d == "":
+		_aux_dir = ""
+		InputRouter.set_touch_aux(_slot, Vector2i.ZERO)
 	if d == _dir:
 		return
 	if _dir != "":

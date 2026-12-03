@@ -245,10 +245,12 @@ func test_touch2_lobby_option_and_binding() -> void:
 func test_render_scale_index_and_mobile_defaults() -> void:
 	var old: float = Settings.render_scale
 	Settings.render_scale = 0.85
-	assert_eq(Settings.render_scale_index(), 1)
-	Settings.render_scale = 0.75
 	assert_eq(Settings.render_scale_index(), 2)
+	Settings.render_scale = 0.75
+	assert_eq(Settings.render_scale_index(), 3)
 	Settings.render_scale = 1.0
+	assert_eq(Settings.render_scale_index(), 1)
+	Settings.render_scale = 0.0
 	assert_eq(Settings.render_scale_index(), 0)
 	Settings.render_scale = old
 
