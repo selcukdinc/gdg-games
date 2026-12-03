@@ -143,6 +143,19 @@ func reset_default_assignments() -> void:
 	devices_changed.emit()
 
 
+## Çevrimiçi maçta tek yerel oyuncu: seçili girdi slotuna Klavye 1 + varsa ilk gamepad'i bağlar.
+func setup_online_local(input_slot := 0) -> void:
+	var target := clampi(input_slot, 0, 3)
+	for s in 4:
+		slot_devices[s] = DeviceKind.NONE
+		pad_for_slot[s] = -1
+		_explicit_pad[s] = -1
+	slot_devices[target] = DeviceKind.KEYBOARD1
+	pad_for_slot[target] = gamepad_device_for_index(0)
+	_rebuild_input_map()
+	devices_changed.emit()
+
+
 func action_name(slot: int, what: String) -> String:
 	return "p%d_%s" % [slot, what]
 

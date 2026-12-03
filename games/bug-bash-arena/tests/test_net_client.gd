@@ -485,3 +485,169 @@ func test_lockstep_catchup_matches_continuous_client() -> void:
 	assert_eq(rejoined.current_frame, continuous.current_frame)
 	assert_eq(LockstepEngine.compute_state_hash(rejoined.state), LockstepEngine.compute_state_hash(continuous.state),
 		"catchup sonrası durum özeti kesintisiz istemciyle birebir aynı olmalı")
+
+
+# ---- 8. T-54c: Misafir slot 2 girdi (klavye + dokunmatik + gamepad), odak/ui_cancel, davet akışı
+
+func test_online_guest_slot_2_sends_touch_and_keyboard_input_in_message() -> void:
+	InputRouter.set_mock_gamepads([5])
+	var srv := FakeServer.new()
+	var info := srv.create_lobby({"name": "Girdi Testi", "visibility": "public", "listed": true, "max_players": 4, "arena": "hackathon", "fill_bots": true})
+	var lid := str(info["id"])
+
+	var host := _add(NetClient.new()) as NetClient
+	host.fake_server = srv
+	host.client_id = "host-in-0"
+	host.set_player_name("Host")
+	host.connect_lobby(lid, "", "", str(info["host_key"]))
+
+	var p1 := _add(NetClient.new()) as NetClient
+	p1.fake_server = srv
+	p1.client_id = "guest-in-1"
+	p1.set_player_name("Misafir1")
+	p1.connect_lobby(lid)
+
+	var guest := _add(NetClient.new()) as NetClient
+	guest.fake_server = srv
+	guest.client_id = "guest-in-2"
+	guest.set_player_name("Misafir2")
+	var start_box := {"msg": {}}
+	guest.match_started.connect(func(m: Dictionary) -> void: start_box["msg"] = m)
+	guest.connect_lobby(lid)
+	assert_eq(guest.my_slot, 2, "üçüncü oyuncu slot 2 olmalı")
+
+	host.send_start()
+	assert_false((start_box["msg"] as Dictionary).is_empty())
+
+	var src := CommandSource.Online.new(guest, start_box["msg"], 0)
+	src.engine.start_round()
+	assert_eq(src.local_player_slot, 2)
+	assert_eq(src.local_input_slot, 0)
+	assert_eq(InputRouter.pad_for_slot[0], 5, "çevrimiçi yerel slota bağlı gamepad 1 atanmalı")
+
+	var touch := _add(TouchControls.new()) as TouchControls
+	touch.set_slot(src.local_input_slot)
+	assert_eq(touch.get_slot(), 0)
+
+	# Slot 2 misafir için klavye yön + dokunmatik bomba girdisi üret
+	InputRouter.clear_latches()
+	Input.action_press(InputRouter.action_name(touch.get_slot(), "left"))
+	InputRouter.touch_edge(touch.get_slot(), "bomb")
+	for _i in 3:
+		src.step(GameState.TICK)
+	Input.action_release(InputRouter.action_name(touch.get_slot(), "left"))
+
+	# FakeServer'da hedef kare (input_delay = 2) için slot 2'nin `in` girdisi gelmiş olmalı
+	var inputs: Dictionary = srv.lobbies[lid]["inputs"]
+	assert_true(inputs.has(2), "kare 2 için `in` mesajı gönderilmeli")
+	assert_true((inputs[2] as Dictionary).has(2), "misafir slot 2 girdisi kaydedilmeli")
+	var slot2_cmds: Array = inputs[2][2]
+	var decoded := NetProtocol.decode_command(slot2_cmds[0])
+	assert_eq(decoded.move, Vector2i(-1, 0), "sol yön `in` mesajına girmeli")
+	assert_true(decoded.place_bomb, "dokunmatik bomba `in` mesajına girmeli")
+	assert_false(decoded.action)
+	src.cleanup()
+
+
+func test_online_screens_focus_and_ui_cancel_navigation() -> void:
+	var srv := FakeServer.new()
+	var cli := OnlineSession.ensure_client(get_tree())
+	cli.fake_server = srv
+	cli.client_id = "nav-uuid-1"
+	cli.set_player_name("Gezgin")
+
+	var menu := _add((load("res://scenes/online.tscn") as PackedScene).instantiate()) as OnlineMenu
+	await wait_process_frames(3)
+	assert_eq(menu.current_screen(), "browser")
+	assert_not_null(get_viewport().gui_get_focus_owner(), "lobi listesinde ilk odak olmalı")
+
+	menu._create_screen()
+	await wait_process_frames(3)
+	assert_eq(menu.current_screen(), "create")
+	assert_not_null(get_viewport().gui_get_focus_owner(), "lobi oluştur ekranında ilk odak olmalı")
+
+	# ui_cancel -> lobi listesine dön
+	var cancel_ev := InputEventAction.new()
+	cancel_ev.action = "ui_cancel"
+	cancel_ev.pressed = true
+	menu._unhandled_input(cancel_ev)
+	await wait_process_frames(2)
+	assert_eq(menu.current_screen(), "browser", "ui_cancel ile geri dönülmeli")
+
+	# Lobiye gir -> oda odaklanmalı ve ui_cancel odadan çıkarıp browser'a dönmeli
+	var info := srv.create_lobby({"name": "Odak Odası", "visibility": "public", "listed": true, "max_players": 4, "arena": "hackathon", "fill_bots": true})
+	cli.connect_lobby(str(info["id"]), "", "", str(info["host_key"]))
+	await wait_process_frames(3)
+	assert_eq(menu.current_screen(), "room")
+	assert_not_null(get_viewport().gui_get_focus_owner(), "odada ilk odak olmalı")
+
+	var room := menu.find_children("*", "OnlineRoom", true, false)[0] as OnlineRoom
+	room._unhandled_input(cancel_ev)
+	await wait_process_frames(2)
+	assert_eq(menu.current_screen(), "browser", "odada ui_cancel lobi listesine döndürmeli")
+
+
+func test_invite_link_flow_direct_password_and_errors() -> void:
+	# Tam davet URL ayrıştırma
+	var p_url := NetProtocol.parse_invite_input("https://games.selcukdinc.dev/games/bug-bash-arena/?join=lob_0007&invite=abc999")
+	assert_eq(p_url, {"join": "lob_0007", "invite": "abc999"})
+	var p_id := NetProtocol.parse_invite_input("lob_0042")
+	assert_eq(p_id, {"join": "lob_0042", "invite": ""})
+
+	var srv := FakeServer.new()
+	var priv := srv.create_lobby({
+		"name": "Özel Davet Odası",
+		"visibility": "private",
+		"password": "gizli",
+		"listed": false,
+		"max_players": 4,
+		"arena": "hackathon",
+		"fill_bots": true,
+	})
+	var lid := str(priv["id"])
+	var inv := str(priv["invite_code"])
+
+	var cli := OnlineSession.ensure_client(get_tree())
+	cli.fake_server = srv
+	cli.client_id = "inv-guest-1"
+	cli.set_player_name("Davetli")
+
+	# 1) ?join=&invite= ile doğrudan katılma ekranı -> Katıl -> oda
+	var menu := OnlineMenu.new()
+	menu.initial_join_params = {"join": lid, "invite": inv}
+	_add(menu)
+	await wait_process_frames(3)
+	assert_eq(menu.current_screen(), "join_direct")
+	var join_btn: Button = null
+	for b in menu.find_children("*", "Button", true, false):
+		if (b as Button).text == "Katıl":
+			join_btn = b as Button
+			break
+	assert_not_null(join_btn)
+	join_btn.pressed.emit()
+	await wait_process_frames(2)
+	assert_eq(menu.current_screen(), "room", "geçerli davet koduyla doğrudan odaya girmeli")
+	cli.disconnect_ws(true)
+
+	# 2) Parolalı lobiye davetsiz ?join= ile gelince parola ekranına geçmeli
+	menu._join_direct_screen(lid, "", true)
+	await wait_process_frames(2)
+	for b in menu.find_children("*", "Button", true, false):
+		if (b as Button).text == "Katıl":
+			(b as Button).pressed.emit()
+			break
+	await wait_process_frames(2)
+	assert_eq(menu.current_screen(), "password", "parolalı lobide parola ekranına geçmeli")
+
+	# 3) Olmayan lobi -> anlaşılır Türkçe hata + "Lobilere dön" düğmesi
+	menu._join_direct_screen("lob_yok_999", "", true)
+	await wait_process_frames(2)
+	var has_back := false
+	for b in menu.find_children("*", "Button", true, false):
+		if (b as Button).text == "Lobilere dön":
+			has_back = true
+		if (b as Button).text == "Katıl":
+			(b as Button).pressed.emit()
+	await wait_process_frames(2)
+	assert_true(has_back, "Lobilere dön düğmesi görünmeli")
+	assert_eq(menu._status_lbl.text, "Lobi bulunamadı.")

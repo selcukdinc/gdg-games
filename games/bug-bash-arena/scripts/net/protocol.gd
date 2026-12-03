@@ -323,6 +323,24 @@ static func get_web_join_params() -> Dictionary:
 	}
 
 
+## "Kodla Katıl" alanı için: tam davet linkini (?join=&invite=), sorgu dizesini veya düz lobi ID'sini ayrıştırır.
+static func parse_invite_input(raw: String) -> Dictionary:
+	var s := raw.strip_edges()
+	if s.is_empty():
+		return {"join": "", "invite": ""}
+	var q_idx := s.find("?")
+	if q_idx >= 0:
+		var qs := s.substr(q_idx + 1)
+		var hash_idx := qs.find("#")
+		if hash_idx >= 0:
+			qs = qs.substr(0, hash_idx)
+		var parsed := parse_query_string(qs)
+		var j := str(parsed.get("join", "")).strip_edges()
+		if not j.is_empty():
+			return {"join": j, "invite": str(parsed.get("invite", "")).strip_edges()}
+	return {"join": s, "invite": ""}
+
+
 static func build_ws_query(params: Dictionary) -> String:
 	var parts: PackedStringArray = []
 	for k in params.keys():

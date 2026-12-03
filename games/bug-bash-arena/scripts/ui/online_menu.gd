@@ -16,6 +16,9 @@ var _status_lbl: Label
 var _list_box: VBoxContainer
 var _name_edit: LineEdit
 var _pending_join: Dictionary = {}   # {"join": id, "invite": code}
+var _pending_lobby_id: String = ""
+## Testler için: URL'den gelmiş gibi ?join=&invite= parametresi enjekte edilebilir.
+var initial_join_params: Dictionary = {}
 
 
 func _ready() -> void:
@@ -45,9 +48,9 @@ func _ready() -> void:
 		_open_room(_client.current_lobby, notice)
 		return
 
-	_pending_join = NetProtocol.get_web_join_params()
+	_pending_join = initial_join_params if not initial_join_params.is_empty() else NetProtocol.get_web_join_params()
 	if not _pending_join.is_empty():
-		_join_direct_screen(str(_pending_join["join"]), str(_pending_join.get("invite", "")))
+		_join_direct_screen(str(_pending_join["join"]), str(_pending_join.get("invite", "")), true)
 	else:
 		_browser_screen()
 
@@ -222,6 +225,8 @@ func _on_lobbies_listed(lobbies: Array) -> void:
 		btn.add_theme_font_size_override("font_size", 18)
 		btn.disabled = str(lob.get("state", "waiting")) == "playing" or int(lob.get("players", 0)) >= int(lob.get("max_players", 4))
 		_list_box.add_child(btn)
+	if get_viewport() != null and get_viewport().gui_get_focus_owner() == null:
+		UiKit.focus_first(_content)
 
 
 # ---------------------------------------------------------------- lobi oluştur
@@ -260,6 +265,7 @@ func _create_screen() -> void:
 	var listed_chk := CheckButton.new()
 	listed_chk.text = "Lobi listesinde görünsün"
 	listed_chk.button_pressed = true
+	listed_chk.focus_entered.connect(Audio.ui_move)
 	col.add_child(listed_chk)
 
 	vis_row.changed.connect(func(idx: int) -> void:
@@ -279,6 +285,7 @@ func _create_screen() -> void:
 	var bots_chk := CheckButton.new()
 	bots_chk.text = "Boş slotları botlarla doldur"
 	bots_chk.button_pressed = true
+	bots_chk.focus_entered.connect(Audio.ui_move)
 	col.add_child(bots_chk)
 
 	_status_lbl = UiKit.text("", 18, Color(1.0, 0.65, 0.45))
@@ -313,34 +320,38 @@ func _create_screen() -> void:
 
 # ---------------------------------------------------------------- parola / davet ile katıl
 
-func _password_screen(lobby_id: String, lobby_name: String) -> void:
+func _password_screen(lobby_id: String, lobby_name: String, notice := "") -> void:
 	_clear("password", _browser_screen)
+	_pending_lobby_id = lobby_id
 	var w := _col_width(540.0)
 	var col := UiKit.column(_content, w)
 	col.add_child(UiKit.title("Parola Gerekli", 36))
 	col.add_child(UiKit.text("Lobi: " + lobby_name, 20))
 	var pw_edit := _line_edit("Parola", "", 0, true)
 	col.add_child(pw_edit)
-	_status_lbl = UiKit.text("", 18, Color(1.0, 0.65, 0.45))
+	_status_lbl = UiKit.text(notice, 18, Color(1.0, 0.65, 0.45))
 	_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(_status_lbl)
 	var join_btn := UiKit.button("Katıl", func() -> void:
+		if not _ensure_valid_name():
+			return
 		_set_status("Bağlanılıyor...")
 		_client.connect_lobby(lobby_id, pw_edit.text))
 	join_btn.custom_minimum_size = Vector2(0, 46)
 	col.add_child(join_btn)
-	var back_btn := UiKit.button("Geri", _browser_screen)
+	var back_btn := UiKit.button("Lobilere dön", _browser_screen)
 	back_btn.custom_minimum_size = Vector2(0, 44)
 	col.add_child(back_btn)
 	UiKit.focus_first(_content)
 
 
-func _join_direct_screen(lobby_id: String, invite_code: String) -> void:
+func _join_direct_screen(lobby_id: String, invite_code: String, from_invite_url := false) -> void:
 	_clear("join_direct", _browser_screen)
+	_pending_lobby_id = lobby_id
 	var w := _col_width(580.0)
 	var col := UiKit.column(_content, w)
 	col.add_theme_constant_override("separation", 10)
-	col.add_child(UiKit.title("Lobiye Katıl", 36))
+	col.add_child(UiKit.title("Davet ile Katıl" if from_invite_url else "Lobiye Katıl", 36))
 
 	var form := GridContainer.new()
 	form.columns = 2
@@ -354,17 +365,26 @@ func _join_direct_screen(lobby_id: String, invite_code: String) -> void:
 		NetProtocol.MAX_NAME_LEN)
 	form.add_child(_name_edit)
 
-	form.add_child(_form_label("Lobi ID:", 96.0))
-	var id_edit := _line_edit("Lobi ID", lobby_id)
-	form.add_child(id_edit)
+	var id_edit: LineEdit = null
+	var inv_edit: LineEdit = null
+	var pw_edit: LineEdit = null
+	if from_invite_url:
+		form.add_child(_form_label("Lobi:", 96.0))
+		var lid_lbl := _form_label(lobby_id, 180.0)
+		lid_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		form.add_child(lid_lbl)
+	else:
+		form.add_child(_form_label("Kod / Link:", 96.0))
+		id_edit = _line_edit("Lobi ID veya davet linki", lobby_id)
+		form.add_child(id_edit)
 
-	form.add_child(_form_label("Davet:", 96.0))
-	var inv_edit := _line_edit("Davet kodu (varsa)", invite_code)
-	form.add_child(inv_edit)
+		form.add_child(_form_label("Davet:", 96.0))
+		inv_edit = _line_edit("Davet kodu (varsa)", invite_code)
+		form.add_child(inv_edit)
 
-	form.add_child(_form_label("Parola:", 96.0))
-	var pw_edit := _line_edit("Parola (varsa)", "", 0, true)
-	form.add_child(pw_edit)
+		form.add_child(_form_label("Parola:", 96.0))
+		pw_edit = _line_edit("Parola (varsa)", "", 0, true)
+		form.add_child(pw_edit)
 
 	_status_lbl = UiKit.text("", 18, Color(1.0, 0.65, 0.45))
 	_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -373,16 +393,24 @@ func _join_direct_screen(lobby_id: String, invite_code: String) -> void:
 	var join_btn := UiKit.button("Katıl", func() -> void:
 		if not _ensure_valid_name():
 			return
-		var lid := id_edit.text.strip_edges()
+		var lid := lobby_id
+		var inv := invite_code
+		var pw := ""
+		if not from_invite_url and is_instance_valid(id_edit):
+			var parsed := NetProtocol.parse_invite_input(id_edit.text)
+			lid = str(parsed["join"])
+			inv = inv_edit.text.strip_edges() if is_instance_valid(inv_edit) and not inv_edit.text.strip_edges().is_empty() else str(parsed["invite"])
+			pw = pw_edit.text if is_instance_valid(pw_edit) else ""
 		if lid.is_empty():
-			_set_status("Lobi ID gerekli.")
+			_set_status("Lobi ID veya davet linki gerekli.")
 			return
+		_pending_lobby_id = lid
 		_set_status("Bağlanılıyor...")
-		_client.connect_lobby(lid, pw_edit.text, inv_edit.text.strip_edges()))
+		_client.connect_lobby(lid, pw, inv))
 	join_btn.custom_minimum_size = Vector2(0, 46)
 	col.add_child(join_btn)
 
-	var back_btn := UiKit.button("Lobi Listesi", _browser_screen)
+	var back_btn := UiKit.button("Lobilere dön", _browser_screen)
 	back_btn.custom_minimum_size = Vector2(0, 44)
 	col.add_child(back_btn)
 	UiKit.focus_first(_content)
@@ -424,7 +452,10 @@ func _on_server_error(code: String, msg: String) -> void:
 	if _screen == "room":
 		return
 	if code == "bad_password":
-		_set_status("Parola veya davet kodu hatalı.")
+		if _screen == "join_direct" and not _pending_lobby_id.is_empty():
+			_password_screen(_pending_lobby_id, _pending_lobby_id, "Bu lobi parolalı. Parolayı girin.")
+		else:
+			_set_status("Parola veya davet kodu hatalı.")
 	elif code == "full":
 		_set_status("Lobi dolu veya maç başladı.")
 	elif code == "not_found":
@@ -443,6 +474,9 @@ func _on_ws_reconnecting(attempt: int, max_attempts: int) -> void:
 
 func _on_ws_disconnected(_code: int, reason: String) -> void:
 	if _screen == "room":
+		return
+	# Sunucu hatası zaten anlaşılır Türkçe mesaj yazdıysa üstüne yazma
+	if is_instance_valid(_status_lbl) and not _status_lbl.text.is_empty() and _status_lbl.text != "Bağlanılıyor...":
 		return
 	if not reason.is_empty():
 		_set_status("Bağlantı kesildi: " + reason)
