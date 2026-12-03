@@ -356,3 +356,73 @@ static func ping_color(ping_ms: int) -> Color:
 	if ping_ms <= 160:
 		return Color("#FBBC04")
 	return Color("#EA4335")
+
+
+# ---------------------------------------------------------------- sürüm el sıkışması (T-54d)
+
+const _FNV_OFFSET := 2166136261
+const _FNV_PRIME := 16777619
+
+
+static func _fnv_u32(h: int, v: int) -> int:
+	var x := v & 0xFFFFFFFF
+	for shift in [0, 8, 16, 24]:
+		h = ((h ^ ((x >> shift) & 0xFF)) * _FNV_PRIME) & 0xFFFFFFFF
+	return h
+
+
+static func _fnv_str(h: int, s: String) -> int:
+	for b in s.to_utf8_buffer():
+		h = ((h ^ int(b)) * _FNV_PRIME) & 0xFFFFFFFF
+	return h
+
+
+## Proje sürümü + BotBrain/MatchConfig/GameState kurallarının deterministik FNV-1a özeti.
+## Farklı sim/bot sürümündeki istemcilerin aynı maçta desync olmasını önler.
+static func build_id() -> String:
+	var app_ver := str(ProjectSettings.get_setting("application/config/version", "0.0.0")).strip_edges()
+	if app_ver.is_empty():
+		app_ver = "0.0.0"
+	var h := _FNV_OFFSET
+	h = _fnv_str(h, app_ver)
+
+	# GameState kural sabitleri
+	for iv in [GameState.W, GameState.H, GameState.TICK_RATE, GameState.MAX_RANGE, GameState.MAX_BOMBS, GameState.COUNTDOWN_SECONDS]:
+		h = _fnv_u32(h, int(iv))
+	for fv in [GameState.PLAYER_HALF, GameState.BASE_SPEED, GameState.SPEED_PER_CACHE, GameState.MAX_SPEED,
+		GameState.SLIDE_TOLERANCE, GameState.FIRE_TIME, GameState.CHAIN_DELAY, GameState.DEPLOY_TIME,
+		GameState.HOTFIX_TIME, GameState.KICK_SPEED, GameState.SUDDEN_INTERVAL, GameState.SHIELD_GRACE]:
+		h = _fnv_u32(h, roundi(float(fv) * 1000.0))
+
+	# MatchConfig varsayılanları
+	var cfg := MatchConfig.new()
+	h = _fnv_u32(h, cfg.wins_to_match)
+	for fv in [cfg.round_seconds, cfg.sudden_death_at, cfg.fuse_seconds, cfg.crate_fill, cfg.powerup_drop_chance]:
+		h = _fnv_u32(h, roundi(float(fv) * 1000.0))
+	var weight_keys := cfg.powerup_weights.keys()
+	weight_keys.sort()
+	for k in weight_keys:
+		h = _fnv_str(h, str(k))
+		h = _fnv_u32(h, int(cfg.powerup_weights[k]))
+
+	# BotBrain parametreleri ve ayar sabitleri
+	for lvl in [BotBrain.Level.EASY, BotBrain.Level.MEDIUM, BotBrain.Level.HARD]:
+		h = _fnv_u32(h, int(lvl))
+		var p: Dictionary = BotBrain.PARAMS.get(lvl, {})
+		for k in ["reaction", "error", "aggression", "careless"]:
+			h = _fnv_u32(h, roundi(float(p.get(k, 0.0)) * 1000.0))
+	for fv in [BotBrain.SAFETY_MARGIN, BotBrain.SPEED_FACTOR, BotBrain.TRAP_REACTION, BotBrain.RAMP_START,
+		BotBrain.RAMP_LEN, BotBrain.RAMP_ENEMY, BotBrain.CARELESS_SCALE, BotBrain.REFLEX, BotBrain.BOMB_GAP]:
+		h = _fnv_u32(h, roundi(float(fv) * 1000.0))
+	for iv in [BotBrain.MIN_OPEN_AREA, BotBrain.OPENING_BOMBS, BotBrain.SAFE_ENEMY_DIST, BotBrain.ENCLOSED_CELLS,
+		BotBrain.TRAP_STEPS, BotBrain.CRATE_OPEN_AREA, BotBrain.BOMB_CROWD_DIST, BotBrain.MAX_ESCAPE_STEPS, BotBrain.SITE_RADIUS]:
+		h = _fnv_u32(h, int(iv))
+
+	return "%s-%08x" % [app_ver, h]
+
+
+static func reload_game(tree: SceneTree) -> void:
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("window.location.reload()", true)
+	elif tree != null:
+		tree.reload_current_scene()

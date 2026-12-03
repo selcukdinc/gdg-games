@@ -401,7 +401,10 @@ func _on_reconnected() -> void:
 		_status_lbl.text = "Yeniden bağlandı."
 
 
-func _on_disconnected(_code: int, reason: String) -> void:
+func _on_disconnected(code: int, reason: String) -> void:
+	if code == 4010:
+		left_room.emit("__version__")
+		return
 	if not _was_reconnecting:
 		_net_sfx("lost")
 	_was_reconnecting = false
@@ -412,7 +415,9 @@ func _on_disconnected(_code: int, reason: String) -> void:
 
 
 func _on_server_error(code: String, msg: String) -> void:
-	if code == "desync":
+	if code == "version":
+		left_room.emit("__version__")
+	elif code == "desync":
 		_status_lbl.text = "Senkron bozuldu."
 	else:
 		_status_lbl.text = msg

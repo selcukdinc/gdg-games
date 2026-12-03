@@ -61,6 +61,7 @@ func create_lobby(req: Dictionary) -> Dictionary:
 		"max_players": max_p,
 		"arena": arena,
 		"fill_bots": bool(req.get("fill_bots", true)),
+		"v": str(req.get("v", "")),
 		"state": "waiting",
 		"clients": {},        # client_id -> {slot, name, ready, host, ping_ms, connected, send: Callable}
 		"frame": 0,
@@ -84,6 +85,10 @@ func connect_client(lobby_id: String, params: Dictionary, on_msg: Callable) -> D
 	if not lobbies.has(lobby_id):
 		return _reject(on_msg, "not_found", "Lobi bulunamadı.")
 	var lob: Dictionary = lobbies[lobby_id]
+	var lob_v := str(lob.get("v", ""))
+	var cli_v := str(params.get("v", ""))
+	if not lob_v.is_empty() and cli_v != lob_v:
+		return _reject(on_msg, "version", "Oyunun yeni sürümü çıktı — sayfayı yenile.")
 	var cid := str(params.get("client_id", "")).strip_edges()
 	var pname := NetProtocol.sanitize_name(str(params.get("name", "")))
 	if cid.is_empty() or not NetProtocol.is_valid_name(pname):

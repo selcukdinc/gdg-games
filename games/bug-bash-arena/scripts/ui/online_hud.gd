@@ -295,7 +295,10 @@ func _on_reconnected() -> void:
 		_reconnect_banner.visible = false
 
 
-func _on_disconnected(_code: int, reason: String) -> void:
+func _on_disconnected(code: int, reason: String) -> void:
+	if code == 4010:
+		_show_version_modal()
+		return
 	if not _was_reconnecting:
 		_net_sfx("lost")
 	_was_reconnecting = false
@@ -308,12 +311,36 @@ func _on_disconnected(_code: int, reason: String) -> void:
 
 
 func _on_server_error(code: String, msg: String) -> void:
-	if code == "desync":
+	if code == "version":
+		_show_version_modal()
+	elif code == "desync":
 		_show_modal("Senkron Bozuldu", "Oyuncular arasında durum uyuşmazlığı tespit edildi.\nBekleme odasına dönebilirsiniz.", true)
 	elif code == "rate":
 		_show_modal("Bağlantı Kesildi", "Çok fazla mesaj gönderildi.", false)
 	else:
 		_show_modal("Sunucu Hatası", msg, is_instance_valid(_client) and _client.is_ws_open())
+
+
+func _show_version_modal() -> void:
+	if _modal != null:
+		_modal.queue_free()
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.7)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root.add_child(dim)
+	_modal = dim
+	var col := UiKit.column(dim, 540)
+	col.add_child(UiKit.title("Yeni Sürüm Çıktı", 40))
+	var t := UiKit.text("Oyunun yeni sürümü çıktı — sayfayı yenile.", 22)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(t)
+	col.add_child(UiKit.button("Yenile", func() -> void: NetProtocol.reload_game(get_tree())))
+	col.add_child(UiKit.button("Ana menü", func() -> void:
+		OnlineSession.clear_all()
+		get_tree().paused = false
+		Audio.unbind_state()
+		get_tree().change_scene_to_file("res://scenes/menu.tscn")))
+	UiKit.focus_first(dim)
 
 
 func _on_net_ended(reason: String) -> void:

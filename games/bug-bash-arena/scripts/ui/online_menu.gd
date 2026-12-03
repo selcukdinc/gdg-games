@@ -424,7 +424,28 @@ func _open_room(lobby: Dictionary, notice := "") -> void:
 	_content.add_child(room)
 	room.setup(_client, lobby, notice)
 	room.left_room.connect(func(msg: String) -> void:
-		_browser_screen(msg))
+		if msg == "__version__":
+			_version_screen()
+		else:
+			_browser_screen(msg))
+
+
+func _version_screen() -> void:
+	_clear("version", _to_main_menu)
+	var w := _col_width(540.0)
+	var col := UiKit.column(_content, w)
+	col.add_theme_constant_override("separation", 12)
+	col.add_child(UiKit.title("Yeni Sürüm Çıktı", 36))
+	var msg_l := UiKit.text("Oyunun yeni sürümü çıktı — sayfayı yenile.", 22)
+	msg_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(msg_l)
+	var reload_btn := UiKit.button("Yenile", func() -> void: NetProtocol.reload_game(get_tree()))
+	reload_btn.custom_minimum_size = Vector2(0, 48)
+	col.add_child(reload_btn)
+	var back_btn := UiKit.button("Ana Menü", _to_main_menu)
+	back_btn.custom_minimum_size = Vector2(0, 44)
+	col.add_child(back_btn)
+	UiKit.focus_first(_content)
 
 
 # ---------------------------------------------------------------- ağ geri çağrıları
@@ -449,6 +470,9 @@ func _on_http_error(_code: int, msg: String) -> void:
 
 
 func _on_server_error(code: String, msg: String) -> void:
+	if code == "version":
+		_version_screen()
+		return
 	if _screen == "room":
 		return
 	if code == "bad_password":
@@ -472,8 +496,11 @@ func _on_ws_reconnecting(attempt: int, max_attempts: int) -> void:
 	_set_status("Yeniden bağlanılıyor (%d/%d)..." % [attempt, max_attempts])
 
 
-func _on_ws_disconnected(_code: int, reason: String) -> void:
-	if _screen == "room":
+func _on_ws_disconnected(code: int, reason: String) -> void:
+	if code == 4010:
+		_version_screen()
+		return
+	if _screen == "room" or _screen == "version":
 		return
 	# Sunucu hatası zaten anlaşılır Türkçe mesaj yazdıysa üstüne yazma
 	if is_instance_valid(_status_lbl) and not _status_lbl.text.is_empty() and _status_lbl.text != "Bağlanılıyor...":
