@@ -42,32 +42,43 @@ func _build_background() -> void:
 
 	# Gerçek 3D dönen arena arka planı (headless GUT testlerinde atlanır)
 	if DisplayServer.get_name() != "headless":
+		var is_mobile := DisplayServer.is_touchscreen_available() or UiKit.viewport_size(self).x < 960.0
 		var svc := SubViewportContainer.new()
 		svc.set_anchors_preset(Control.PRESET_FULL_RECT)
 		svc.stretch = true
+		svc.stretch_shrink = 2 if is_mobile else 1
 		svc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(svc)
 
 		var vp := SubViewport.new()
 		vp.own_world_3d = true
 		vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-		vp.msaa_3d = Viewport.MSAA_2X
+		vp.msaa_3d = Viewport.MSAA_DISABLED if is_mobile else Viewport.MSAA_2X
 		svc.add_child(vp)
 
 		var arena := Assets.arena("arn_hackathon")
 		vp.add_child(arena)
 
+		# Yumuşak ön dolgu ışığı: karakterler ve masa canlı/renkli okunsun
+		var fill := DirectionalLight3D.new()
+		fill.light_color = Color("#FFF4E0")
+		fill.light_energy = 0.42
+		fill.shadow_enabled = false
+		fill.rotation_degrees = Vector3(-32.0, 22.0, 0.0)
+		vp.add_child(fill)
+
+		# 4 karakter menü kartının iki yanında ön planda canlı görünür
 		var spots := [
-			Vector3(-2.6, 0.0, -1.8),
-			Vector3(2.6, 0.0, -1.8),
-			Vector3(-2.6, 0.0, 2.0),
-			Vector3(2.6, 0.0, 2.0),
+			Vector3(-4.7, 0.0, 2.5),
+			Vector3(4.7, 0.0, 2.5),
+			Vector3(-4.9, 0.0, -1.5),
+			Vector3(4.9, 0.0, -1.5),
 		]
 		for i in 4:
 			var ch := Assets.model(CHAR_MODELS[i])
 			ch.position = spots[i]
-			ch.scale = Vector3.ONE * 1.25
-			ch.look_at_from_position(spots[i], Vector3(0.0, 0.0, 0.2), Vector3.UP)
+			ch.scale = Vector3.ONE * 1.55
+			ch.look_at_from_position(spots[i], Vector3(0.0, 0.0, 5.5), Vector3.UP)
 			ch.rotate_y(PI)
 			vp.add_child(ch)
 			var ap := ch.get_node_or_null("AnimationPlayer") as AnimationPlayer
@@ -76,14 +87,14 @@ func _build_background() -> void:
 				ap.play("idle")
 
 		_bg_cam = Camera3D.new()
-		_bg_cam.fov = 42.0
+		_bg_cam.fov = 44.0
 		_bg_cam.current = true
 		vp.add_child(_bg_cam)
 		_update_orbit_camera()
 
-	# Okunurluk için yumuşak koyu perde
+	# Hafif sıcak-koyu perde (arenayı karartmadan UI kontrastını korur)
 	var scrim := ColorRect.new()
-	scrim.color = Color(0.04, 0.06, 0.10, 0.48)
+	scrim.color = Color(0.05, 0.07, 0.12, 0.18)
 	scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	scrim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(scrim)
@@ -92,10 +103,10 @@ func _build_background() -> void:
 func _update_orbit_camera() -> void:
 	if _bg_cam == null or not is_instance_valid(_bg_cam):
 		return
-	var r := 12.2
+	var r := 12.6
 	var cx := sin(_orbit_angle) * r
 	var cz := cos(_orbit_angle) * r
-	_bg_cam.look_at_from_position(Vector3(cx, 7.6, cz), Vector3(0.0, 0.4, 0.0), Vector3.UP)
+	_bg_cam.look_at_from_position(Vector3(cx, 7.2, cz), Vector3(0.0, 0.55, 0.4), Vector3.UP)
 
 
 func _build_footer() -> void:
@@ -109,11 +120,12 @@ func _build_footer() -> void:
 
 	var left_pill := PanelContainer.new()
 	left_pill.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	left_pill.offset_left = 18
+	left_pill.offset_left = 12
 	left_pill.offset_bottom = -4
 	left_pill.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	left_pill.add_theme_stylebox_override("panel", UiKit.box_style(Color(0.07, 0.09, 0.14, 0.78), Color(1, 1, 1, 0.12), 1, 10, 14, 6))
-	var note := UiKit.text("GDG on Campus topluluk projesi", 18, Color(0.82, 0.87, 0.96))
+	left_pill.add_theme_stylebox_override("panel", UiKit.box_style(Color(0.07, 0.09, 0.14, 0.82), Color(1, 1, 1, 0.14), 1, 10, 10, 5))
+	var narrow := UiKit.viewport_size(self).x < 520.0
+	var note := UiKit.text("GDG on Campus" if narrow else "GDG on Campus topluluk projesi", 18, Color(0.84, 0.89, 0.97))
 	note.autowrap_mode = TextServer.AUTOWRAP_OFF
 	left_pill.add_child(note)
 	_footer.add_child(left_pill)
@@ -121,11 +133,11 @@ func _build_footer() -> void:
 	var ver_pill := PanelContainer.new()
 	ver_pill.name = "VersionBadge"
 	ver_pill.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	ver_pill.offset_right = -18
+	ver_pill.offset_right = -12
 	ver_pill.offset_bottom = -4
 	ver_pill.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	ver_pill.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	ver_pill.add_theme_stylebox_override("panel", UiKit.box_style(Color(0.07, 0.09, 0.14, 0.84), UiKit.ACCENT, 2, 10, 14, 6))
+	ver_pill.add_theme_stylebox_override("panel", UiKit.box_style(Color(0.07, 0.09, 0.14, 0.88), UiKit.ACCENT, 2, 10, 12, 5))
 	var ver := UiKit.text(UiKit.version_text(), 18, Color("#8AB4F8"))
 	ver.autowrap_mode = TextServer.AUTOWRAP_OFF
 	ver_pill.add_child(ver)
@@ -171,8 +183,9 @@ func _header(col: Control, text: String, sub := "") -> void:
 
 func _main_screen() -> void:
 	_clear("main", Callable())
-	var col := UiKit.column(_content, 480)
-	var logo_node := UiKit.logo("MERGE CONFLICT", 140)
+	var col := UiKit.column(_content, 460)
+	var logo_h := 112 if UiKit.is_compact(self) else 132
+	var logo_node := UiKit.logo("MERGE CONFLICT", logo_h)
 	col.add_child(logo_node)
 	if not Settings.reduced_fx and DisplayServer.get_name() != "headless":
 		logo_node.scale = Vector2(0.86, 0.86)
@@ -180,7 +193,7 @@ func _main_screen() -> void:
 		var tw := logo_node.create_tween().set_parallel(true)
 		tw.tween_property(logo_node, "scale", Vector2.ONE, 0.34).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		tw.tween_property(logo_node, "modulate:a", 1.0, 0.28)
-	var sub := UiKit.text("GDG Games · 3D Bomba Arenası", 19, Color(0.75, 0.82, 0.94))
+	var sub := UiKit.text("GDG Games · 3D Bomba Arenası", 19, Color(0.78, 0.84, 0.95))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(sub)
 	col.add_child(UiKit.button("Oyna", _mode_screen, true))
@@ -226,13 +239,14 @@ func _device_tag(s: Dictionary) -> String:
 
 func _slots_screen() -> void:
 	_clear("slots", _mode_screen)
-	var col := UiKit.column(_content, 860)
+	var portrait := UiKit.is_portrait(self)
+	var col := UiKit.column(_content, 980 if portrait else 860)
 	_header(col, "Yerel Lobi", "Kartlardaki < > düğmeleriyle seç · Gamepad için A'ya bas")
 
 	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 14)
-	grid.add_theme_constant_override("v_separation", 12)
+	grid.columns = 1 if portrait else 2
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 10)
 	col.add_child(grid)
 
 	for i in 4:
@@ -270,11 +284,11 @@ func _slots_screen() -> void:
 
 		var row := UiKit.CycleRow.new("", _row_labels(i), 0)
 		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.custom_minimum_size = Vector2(210, 50)
+		row.custom_minimum_size = Vector2(150, 50)
 		row.changed.connect(_on_slot_changed.bind(i))
 
-		var prev_btn := UiKit.small_button("<", func() -> void: row.step(-1), 50, 50)
-		var next_btn := UiKit.small_button(">", func() -> void: row.step(1), 50, 50)
+		var prev_btn := UiKit.small_button("<", func() -> void: row.step(-1), 48, 50)
+		var next_btn := UiKit.small_button(">", func() -> void: row.step(1), 48, 50)
 		ctrl.add_child(prev_btn)
 		ctrl.add_child(row)
 		ctrl.add_child(next_btn)
@@ -283,28 +297,28 @@ func _slots_screen() -> void:
 	# Arena seçimi (< Arena >)
 	var arena_keys: Array = MatchSetup.ARENAS.keys()
 	var arena_bar := HBoxContainer.new()
-	arena_bar.add_theme_constant_override("separation", 10)
+	arena_bar.add_theme_constant_override("separation", 8)
 	col.add_child(arena_bar)
 	var arena_row := UiKit.CycleRow.new("Arena", MatchSetup.ARENAS.values(), maxi(0, arena_keys.find(MatchSetup.arena)))
 	arena_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	arena_row.custom_minimum_size = Vector2(400, 50)
+	arena_row.custom_minimum_size = Vector2(160, 50)
 	arena_row.changed.connect(func(idx: int) -> void: MatchSetup.arena = arena_keys[idx])
-	arena_bar.add_child(UiKit.small_button("<", func() -> void: arena_row.step(-1), 52, 50))
+	arena_bar.add_child(UiKit.small_button("<", func() -> void: arena_row.step(-1), 48, 50))
 	arena_bar.add_child(arena_row)
-	arena_bar.add_child(UiKit.small_button(">", func() -> void: arena_row.step(1), 52, 50))
+	arena_bar.add_child(UiKit.small_button(">", func() -> void: arena_row.step(1), 48, 50))
 
 	_slot_hint = UiKit.text("", 18, Color(1.0, 0.62, 0.42))
 	_slot_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(_slot_hint)
 
 	var actions := HBoxContainer.new()
-	actions.add_theme_constant_override("separation", 14)
+	actions.add_theme_constant_override("separation", 10)
 	col.add_child(actions)
 	var back_btn := UiKit.button("Geri", _mode_screen)
-	back_btn.custom_minimum_size = Vector2(200, 54)
+	back_btn.custom_minimum_size = Vector2(110, 52)
 	back_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_start_btn = UiKit.button("Maçı Başlat", _start_match, true)
-	_start_btn.custom_minimum_size = Vector2(320, 54)
+	_start_btn.custom_minimum_size = Vector2(170, 52)
 	_start_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	actions.add_child(back_btn)
 	actions.add_child(_start_btn)
@@ -508,7 +522,7 @@ func _settings_screen() -> void:
 						Color.WHITE if active else Color(0.32, 0.38, 0.52, 0.7), 2, 12, 18, 10))
 
 	for pair in [[0, "Ses"], [1, "Görüntü"], [2, "Kontroller"]]:
-		var b := UiKit.small_button(pair[1], func() -> void: select_tab.call(pair[0]), 160, 48)
+		var b := UiKit.small_button(pair[1], func() -> void: select_tab.call(pair[0]), 90, 48)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tabs_bar.add_child(b)
 		tab_btns.append(b)
@@ -519,25 +533,76 @@ func _settings_screen() -> void:
 	_focus()
 
 
+func _touch_icon_item(path: String, label: String) -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_theme_constant_override("separation", 4)
+	var t := UiKit.tex(path)
+	if t:
+		var r := TextureRect.new()
+		r.texture = t
+		r.custom_minimum_size = Vector2(48, 48)
+		r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		r.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		v.add_child(r)
+	var l := UiKit.text(label, 18, Color(0.84, 0.89, 0.97))
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(l)
+	return v
+
+
 func _controls_screen() -> void:
 	_clear("controls", _main_screen)
-	var col := UiKit.column(_content, 760)
+	var portrait := UiKit.is_portrait(self)
+	var col := UiKit.column(_content, 980 if portrait else 820)
 	_header(col, "Kontroller")
-	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", UiKit.box_style(UiKit.BG_CARD, Color(1, 1, 1, 0.12), 1, 14, 20, 16))
-	var cv := VBoxContainer.new()
-	cv.add_theme_constant_override("separation", 10)
-	card.add_child(cv)
-	cv.add_child(UiKit.text(
-		"Klavye 1:  W A S D hareket · Boşluk bomba · E eylem\n" +
-		"Klavye 2:  Oklar hareket · Enter bomba · Sağ Shift eylem\n" +
-		"Gamepad:  Sol çubuk / D-pad hareket · A bomba · B eylem\n" +
-		"Duraklat:  Esc veya Start", 21))
-	cv.add_child(UiKit.text(
-		"Eylem: Deploy ile koyduğun bombaları patlatır.\n" +
-		"Güçlendirmeler: Range+, Batch+, Cache, Push (tekme), Firewall (kalkan), Deploy, Hotfix (ters kontrol).", 19,
-		Color(0.72, 0.78, 0.88)))
-	col.add_child(card)
+
+	var grid := GridContainer.new()
+	grid.columns = 1 if portrait else 2
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 10)
+	col.add_child(grid)
+
+	# 1. Klavye (2 düzen)
+	var kb_card := PanelContainer.new()
+	kb_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	kb_card.add_theme_stylebox_override("panel", UiKit.box_style(UiKit.BG_CARD, UiKit.GDG_COLORS[0] * Color(1, 1, 1, 0.75), 2, 14, 14, 12))
+	var kb_v := VBoxContainer.new()
+	kb_v.add_theme_constant_override("separation", 6)
+	kb_card.add_child(kb_v)
+	kb_v.add_child(UiKit.text("Klavye (2 Düzen)", 20, UiKit.GDG_COLORS[0].lightened(0.25)))
+	kb_v.add_child(UiKit.text("Oyuncu 1: W A S D · Boşluk (bomba) · E (eylem)", 18))
+	kb_v.add_child(UiKit.text("Oyuncu 2: Oklar · Enter (bomba) · Sağ Shift (eylem)", 18))
+	grid.add_child(kb_card)
+
+	# 2. 2 Gamepad + Çevrimiçi Emoji kısayolları
+	var pad_card := PanelContainer.new()
+	pad_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pad_card.add_theme_stylebox_override("panel", UiKit.box_style(UiKit.BG_CARD, UiKit.GDG_COLORS[3] * Color(1, 1, 1, 0.75), 2, 14, 14, 12))
+	var pad_v := VBoxContainer.new()
+	pad_v.add_theme_constant_override("separation", 6)
+	pad_card.add_child(pad_v)
+	pad_v.add_child(UiKit.text("2 Gamepad & Kısayollar", 20, UiKit.GDG_COLORS[3].lightened(0.25)))
+	pad_v.add_child(UiKit.text("Gamepad 1–2: Sol Çubuk / D-pad · A (bomba) · B (eylem)", 18))
+	pad_v.add_child(UiKit.text("Çevrimiçi Emoji: 1 – 8 tuşları · Duraklat: Esc / Start", 18, Color("#FFD54F")))
+	grid.add_child(pad_card)
+
+	# 3. Dokunmatik görselleri (assets/ui/touch ikonlarıyla)
+	var touch_card := PanelContainer.new()
+	touch_card.add_theme_stylebox_override("panel", UiKit.box_style(UiKit.BG_CARD, UiKit.GDG_COLORS[2] * Color(1, 1, 1, 0.75), 2, 14, 14, 10))
+	var tv := VBoxContainer.new()
+	tv.add_theme_constant_override("separation", 8)
+	touch_card.add_child(tv)
+	tv.add_child(UiKit.text("Dokunmatik (Mobil)", 19, UiKit.GDG_COLORS[2].lightened(0.2)))
+	var icons := HBoxContainer.new()
+	icons.add_theme_constant_override("separation", 12)
+	icons.add_child(_touch_icon_item("res://assets/ui/touch/joy_base.png", "Hareket"))
+	icons.add_child(_touch_icon_item("res://assets/ui/touch/btn_bomb.png", "Bomba"))
+	icons.add_child(_touch_icon_item("res://assets/ui/touch/btn_action.png", "Eylem"))
+	icons.add_child(_touch_icon_item("res://assets/ui/touch/btn_pause.png", "Duraklat"))
+	tv.add_child(icons)
+	col.add_child(touch_card)
+
 	col.add_child(UiKit.button("Geri", _main_screen))
 	UiKit.fade_in(_content)
 	_focus()

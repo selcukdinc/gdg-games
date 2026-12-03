@@ -235,13 +235,13 @@ func _on_match_ended(winner_id: int) -> void:
 	_add_stats_strip(col)
 	# Kesin 2 Button (test_match_end_shows_buttons sözleşmesi)
 	var btns := HBoxContainer.new()
-	btns.add_theme_constant_override("separation", 14)
+	btns.add_theme_constant_override("separation", 10)
 	col.add_child(btns)
 	var again := UiKit.button("Tekrar oyna", restart, true)
-	again.custom_minimum_size = Vector2(220, 54)
+	again.custom_minimum_size = Vector2(130, 52)
 	again.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var menu_btn := UiKit.button("Ana menü", to_menu)
-	menu_btn.custom_minimum_size = Vector2(220, 54)
+	menu_btn.custom_minimum_size = Vector2(130, 52)
 	menu_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btns.add_child(again)
 	btns.add_child(menu_btn)
