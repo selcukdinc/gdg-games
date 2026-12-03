@@ -32,10 +32,13 @@ export const LOBBY_CREATE_WINDOW_MS = 60 * 1000;
 export const TICK_RATE = 60;
 export const TICKS_PER_FRAME = 3;
 export const INPUT_DELAY = 3; // T-58 ölçümü: 2 karede ~100 ms RTT'de girdilerin %27–87'si geç kalıyordu
-export const MAX_INPUT_DELAY = 6;
-/** En yüksek insan pinginden (RTT, ms) maç başı input_delay: 50 ms kare + 40 ms pay; 3..6 kare. */
+export const MAX_INPUT_DELAY = 8;
+export const MSG_RATE_WINDOW_SEC = 3;
+/** En yüksek insan pinginden (RTT, ms) maç başı input_delay: 50 ms kare + 40 ms pay (+1 kare >200 ms); 3..8 kare. */
 export function inputDelayForPing(maxRttMs: number): number {
-  const need = Math.ceil((Math.max(0, maxRttMs) + 40) / 50);
+  const rtt = Math.max(0, maxRttMs);
+  // T-58c: 250 ms'de 6 kare %9–11 geç girdi bırakıyordu → 200 ms üstünde +1 kare
+  const need = Math.ceil((rtt + 40) / 50) + (rtt > 200 ? 1 : 0);
   return Math.min(MAX_INPUT_DELAY, Math.max(INPUT_DELAY, need));
 }
 

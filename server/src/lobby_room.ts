@@ -8,6 +8,8 @@ import {
   EmojiRateLimiter,
   FRAME_INTERVAL_MS,
   IDLE_TIMEOUT_MS,
+  MAX_MESSAGES_PER_SEC,
+  MSG_RATE_WINDOW_SEC,
   PING_INTERVAL_MS,
   SlidingWindowRateLimiter,
   WS_CLOSE_RATE_LIMIT,
@@ -52,7 +54,8 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
   private pingTimer: ReturnType<typeof setInterval> | null = null;
 
   private readonly socketsByClientId = new Map<string, WebSocket>();
-  private readonly msgRateLimiter = new SlidingWindowRateLimiter();
+  // 3 sn pencere: ort. 40 msg/sn, ama ~1,2 sn ağ takılmasından sonra biriken `in` patlamasını tolere eder (T-58c)
+  private readonly msgRateLimiter = new SlidingWindowRateLimiter(MAX_MESSAGES_PER_SEC * MSG_RATE_WINDOW_SEC, MSG_RATE_WINDOW_SEC * 1000);
   private readonly emojiRateLimiter = new EmojiRateLimiter();
   private readonly pendingPings = new Map<string, PendingPing>();
 
@@ -422,7 +425,7 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
       return;
     }
 
-    // Enforce 40 msg/sec rate limit (NETWORK §2: close code 4008)
+    // Enforce avg 40 msg/sec over a 3 s window (NETWORK §2: close code 4008)
     if (!this.msgRateLimiter.allow(clientId, now)) {
       this.sendErr(ws, "rate", "Mesaj hız sınırı aşıldı");
       try {

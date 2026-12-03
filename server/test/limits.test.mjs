@@ -131,6 +131,23 @@ test("inputDelayForPing: 3..6 kare, ping arttıkça artar", async () => {
   assert.equal(inputDelayForPing(0), 3);
   assert.equal(inputDelayForPing(100), 3);
   assert.equal(inputDelayForPing(120), 4);
-  assert.equal(inputDelayForPing(220), 6);
-  assert.equal(inputDelayForPing(900), 6);
+  assert.equal(inputDelayForPing(150), 4);
+  assert.equal(inputDelayForPing(200), 5);
+  assert.equal(inputDelayForPing(250), 7);
+  assert.equal(inputDelayForPing(900), 8);
+});
+
+test("3 sn pencere: 1,2 sn takılma sonrası patlama kabul, sürekli 60/sn reddedilir", async () => {
+  const { SlidingWindowRateLimiter, MAX_MESSAGES_PER_SEC, MSG_RATE_WINDOW_SEC } = await import("../dist/limits.js");
+  const rl = new SlidingWindowRateLimiter(MAX_MESSAGES_PER_SEC * MSG_RATE_WINDOW_SEC, MSG_RATE_WINDOW_SEC * 1000);
+  let t = 0, ok = true;
+  for (let i = 0; i < 40; i++) { ok = ok && rl.allow("a", t); t += 50; }      // 2 sn normal 20/sn
+  t += 1200;                                                                  // takılma
+  for (let i = 0; i < 24; i++) ok = ok && rl.allow("a", t);                   // biriken 24 `in` aynı anda
+  for (let i = 0; i < 40; i++) { ok = ok && rl.allow("a", t); t += 50; }      // normal devam
+  assert.equal(ok, true);
+  const rl2 = new SlidingWindowRateLimiter(MAX_MESSAGES_PER_SEC * MSG_RATE_WINDOW_SEC, MSG_RATE_WINDOW_SEC * 1000);
+  let rejected = false; t = 0;
+  for (let i = 0; i < 300; i++) { if (!rl2.allow("b", t)) rejected = true; t += 1000 / 60; }
+  assert.equal(rejected, true);
 });
