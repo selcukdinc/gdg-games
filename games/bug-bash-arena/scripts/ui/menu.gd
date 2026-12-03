@@ -480,7 +480,7 @@ func _settings_screen() -> void:
 		Settings.save_settings())
 	tab_video.add_child(fx)
 
-	var scale_row := UiKit.CycleRow.new("3B çözünürlük", ["%100 (en net)", "%85", "%75 (en hızlı)"], Settings.render_scale_index())
+	var scale_row := UiKit.CycleRow.new("3B çözünürlük", ["Otomatik", "%100 (en net)", "%85", "%75 (en hızlı)"], Settings.render_scale_index())
 	scale_row.changed.connect(func(idx: int) -> void:
 		Settings.render_scale = Settings.RENDER_SCALES[idx]
 		Settings.save_settings())

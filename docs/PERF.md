@@ -125,6 +125,14 @@ Konsol hatası 0. (Ekran görüntüsü alınan ilk koşuda 30 ve 61. sn'deki 117
 - **Menü FPS ≥ 45 → T-51b için öneri gerekmiyor** (ort 53–60, en kötü 1 sn'lik pencere 44,7).
 - Önemli sınırlama: CPU 4× yavaşlatıldı ama **GPU gerçek M1**; Pixel 7'nin Mali GPU'su ve 2,625× piksel yoğunluğundaki dolgu hızı (fill-rate) bu ölçümde taklit edilmiyor. Gerçek cihaz sonucu daha kötü olabilir; kesin sonuç için gerçek telefonda `?perf=1` ile denenmeli.
 
+### Mobil 3 botlu maç: netlik, FPS, patlama (T-61)
+`perf_web.py --headed --mobile --cpu-slowdown N --level hard --seconds 30 --probe` (4 Zor bot; Pixel 7 **yatay** 863×360 @2,625×; `--mobile` artık yatay cihaz tanımı kullanır, dikeyde "telefonu çevir" örtüsü tıklamayı engelliyordu). `--exp nobots,noanim,nohud` (yalnız `?perf=1` ile) bileşen kapatma deneyidir.
+
+- **Netlik (asıl "çamur" nedeni):** T-43b dokunmatikte 3B ölçeği %85 yapıyordu; GL Compatibility'de bu bilinear büyütme demek, kenarlar yumuşuyordu. Artık ayar **Otomatik** (varsayılan, hepsinde): %100 başlar, ortalama FPS iki ardışık 2 sn'lik pencerede < 46 ise 1,0→0,85→0,75→0,65 basamak iner, geri çıkmaz (`scripts/view/auto_quality.gd`). Eski %85 kayıtları Otomatik'e göçürülür (`meta/quality_version`).
+- **Patlama:** T-43b'nin dokunmatik varsayılanı `reduced_fx=true` idi: alev şeridi donuk (`flow_speed 0`), parlama yok, duman 16 parçacık. Varsayılan artık tam efekt; "Az efekt" açıkken de alev akar (parlama ışık hassasiyeti için kapalı kalır).
+- **CPU:** HUD her karede Label metnini/tema rengini/panel anchor'larını yeniden yazıyordu (dokunmatik yerleşimde her kare yeniden yerleşim); yalnız değişince yazılır. Bot AI: `_escape_area` bileşen başına bir kez tarar ve eşik aşılınca durur (kararlar **birebir aynı**: bot_sim JSON eşit).
+- **Ölçüm uyarısı:** makine yüklüyken (load 20+) aynı build 28 FPS, sakinken 54 FPS verdi; tablo yalnızca sakin makinede alınan, kodlar arası dönüşümlü koşulardır. Gerçek telefonun Mali GPU'su ve doldurma hızı emüle edilemez (yukarıdaki sınırlama).
+
 ## 4. Tekrarlama
 
 ```

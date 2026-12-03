@@ -43,7 +43,11 @@ var _yaw: Dictionary = {}   # oyuncu kimliği -> mevcut yön açısı (rad)
 
 
 func _ready() -> void:
-	get_viewport().scaling_3d_scale = Settings.render_scale
+	get_viewport().scaling_3d_scale = 1.0 if Settings.render_scale <= 0.0 else Settings.render_scale
+	if Settings.render_scale <= 0.0:
+		var aq := AutoQuality.new()
+		aq.name = "AutoQuality"
+		add_child(aq)
 	var players: Array = []
 	var arena_key := MatchSetup.arena
 	if OnlineSession.active and is_instance_valid(OnlineSession.client):
@@ -121,7 +125,15 @@ func _ready() -> void:
 		add_child(online_hud)
 		online_hud.setup(self, state, OnlineSession.client, OnlineSession.start_msg)
 	InputRouter.clear_latches()
+	if PerfProbe.exp("nobots"):
+		bots.clear()
+		command_source = CommandSource.Local.new(state, human_slots, bots)
+	if PerfProbe.exp("nohud"):
+		hud.set_process(false)
 	state.start_round()
+	if PerfProbe.exp("noanim"):
+		for ap: AnimationPlayer in _anim_players.values():
+			ap.process_mode = Node.PROCESS_MODE_DISABLED
 	if command_source.is_online():
 		(command_source as CommandSource.Online).send_initial_inputs()
 

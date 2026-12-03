@@ -174,7 +174,7 @@ func play(ctx: Dictionary) -> void:
 	# 2) Paylaşılan shader materyali + per-instance uniform ile akan alev şeritleri (0.50 sn)
 	var arm_pivots: Array[Node3D] = []
 	var ribbon_meshes: Array[MeshInstance3D] = []
-	var fspeed := 0.0 if reduced else 2.8
+	var fspeed := 1.6 if reduced else 2.8   # azaltılmış varyantta da alev akar (donuk şerit "garip" görünüyordu, T-61)
 	var fintens := 1.15 if reduced else 1.35
 
 	for i in range(4):

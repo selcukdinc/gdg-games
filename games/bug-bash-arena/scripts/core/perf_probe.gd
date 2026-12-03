@@ -64,6 +64,13 @@ static func _warm_audio() -> void:
 	span("experiment_warm_audio n=%d" % n, t0)
 
 
+## Deney anahtarı (`?perf=1&exp=ad1,ad2`): yalnız ölçümde, normal oyunda her zaman false.
+static func exp(name: String) -> bool:
+	if not _checked:
+		_check()
+	return enabled and _param("exp").split(",").has(name)
+
+
 ## A/B ölçüm: `?perf=1&warm=off` kalıcı çizerek ısındırmayı (FxDirector.warm_draw) kapatır; normal oyunda her zaman açık.
 static func skip_warm() -> bool:
 	if not _checked:

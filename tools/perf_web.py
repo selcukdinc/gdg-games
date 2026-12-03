@@ -130,6 +130,7 @@ def main():
     ap.add_argument("--probe", action="store_true",
                     help="URL'ye ?perf=1 ekler: oyundaki PerfProbe olayları (window.__perfEvents) toplanır ve uzun karelerle eşleştirilir")
     ap.add_argument("--warm", default="", help="deney: oyun içi ön ısıtma (?warm=audio) ile ilk-kullanım takılmasını A/B ölç (--probe ile)")
+    ap.add_argument("--exp", default="", help="deney anahtarları (?exp=nobots,noanim,nohud; --probe ile; T-61)")
     ap.add_argument("--long-ms", type=float, default=100.0, help="uzun kare eşiği (ms)")
     ap.add_argument("--mobile", action="store_true",
                     help="Chrome cihaz emülasyonu Pixel 7 (dokunmatik, 412x915 @2,625x) (T-58)")
@@ -153,13 +154,16 @@ def main():
 
     url = join(join(args.root, "games/"), args.game + "/")
     if args.probe:
-        url += "?perf=1" + (f"&warm={args.warm}" if args.warm else "")
+        url += "?perf=1" + (f"&warm={args.warm}" if args.warm else "") + (f"&exp={args.exp}" if args.exp else "")
     if args.screenshots:
         os.makedirs(args.screenshots, exist_ok=True)
 
     def shot(page, name):
         if args.screenshots:
-            page.screenshot(path=os.path.join(args.screenshots, f"perf_{name}.png"))
+            try:   # CPU kısıtlı + HiDPI'da ekran görüntüsü zaman aşımına düşebilir; ölçümü bozmasın
+                page.screenshot(path=os.path.join(args.screenshots, f"perf_{name}.png"), timeout=90000)
+            except Exception as exc:  # noqa: BLE001
+                print(f"uyarı: ekran görüntüsü alınamadı ({name}): {type(exc).__name__}", file=sys.stderr)
 
     launch_args = ["--ignore-gpu-blocklist"]
     if not args.headed:
@@ -170,8 +174,8 @@ def main():
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=not args.headed, args=launch_args)
         if args.mobile:
-            ctx = browser.new_context(**pw.devices["Pixel 7"])
-            result["device"] = "Pixel 7 (emülasyon)"
+            ctx = browser.new_context(**pw.devices["Pixel 7 landscape"])
+            result["device"] = "Pixel 7 yatay (emülasyon)"
         else:
             ctx = browser.new_context(viewport={"width": args.width, "height": args.height})
         ctx.add_init_script(SAMPLER_JS)
