@@ -1,0 +1,295 @@
+## Çevrimiçi maç HUD katmanı: oyuncu ping'leri, emoji gönderme (1-8 + dokunmatik ızgara),
+## karakter üstü emoji balonu (1.5 sn yükselip söner), bağlantı kopma ve desync mesajları.
+## hud.gd'ye dokunmadan çalışır; yalnız çevrimiçi maçta ArenaView tarafından eklenir.
+class_name OnlineHud
+extends CanvasLayer
+
+const BUBBLE_DURATION := 1.5
+const EMOJI_COOLDOWN := 1.0
+const SLOT_COLORS := [Color("#4285F4"), Color("#EA4335"), Color("#FBBC04"), Color("#34A853")]
+
+var _client: NetClient
+var _view: ArenaView
+var _state: GameState
+var _root: Control
+var _ping_bar: HBoxContainer
+var _ping_labels: Dictionary = {}   # slot -> Label
+var _emoji_btn: Button
+var _emoji_grid: PanelContainer
+var _bubble_layer: Control
+var _bubbles: Array = []            # {node: Control, slot: int, age: float}
+var _modal: Control
+var _last_emoji_sent := -10.0
+var _names_by_slot: Dictionary = {}
+
+
+func setup(view: ArenaView, state: GameState, client: NetClient, start_msg: Dictionary) -> void:
+	_view = view
+	_state = state
+	_client = client
+	layer = 25
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	for entry: Dictionary in start_msg.get("slots", []):
+		_names_by_slot[int(entry.get("slot", 0))] = str(entry.get("name", "P%d" % (int(entry.get("slot", 0)) + 1)))
+	_build()
+	_refresh_pings(client.current_lobby)
+	client.lobby_updated.connect(_on_lobby_updated)
+	client.emoji_received.connect(_on_emoji_received)
+	client.ws_disconnected.connect(_on_disconnected)
+	client.server_error.connect(_on_server_error)
+	client.match_ended_net.connect(_on_net_ended)
+	state.match_ended.connect(_on_local_match_ended)
+
+
+func _build() -> void:
+	_root = Control.new()
+	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.theme = UiKit.theme()
+	add_child(_root)
+
+	_bubble_layer = Control.new()
+	_bubble_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_bubble_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(_bubble_layer)
+
+	# Üst orta altında her oyuncunun ping şeridi
+	var bar_panel := PanelContainer.new()
+	bar_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	bar_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	bar_panel.position.y = 48
+	bar_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(bar_panel)
+
+	_ping_bar = HBoxContainer.new()
+	_ping_bar.add_theme_constant_override("separation", 14)
+	_ping_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar_panel.add_child(_ping_bar)
+
+	for p: PlayerState in _state.players():
+		var l := Label.new()
+		l.add_theme_font_size_override("font_size", 16)
+		var pname: String = _names_by_slot.get(p.id, "P%d" % (p.id + 1))
+		l.text = "%s: -- ms" % pname
+		l.add_theme_color_override("font_color", SLOT_COLORS[p.id % SLOT_COLORS.size()])
+		_ping_bar.add_child(l)
+		_ping_labels[p.id] = l
+
+	# Sağ üstte emoji düğmesi (dokunmatik + fare) ve 1-8 kısayol ipucu
+	_emoji_btn = Button.new()
+	_emoji_btn.text = "Emoji"
+	_emoji_btn.custom_minimum_size = Vector2(96, 44)
+	_emoji_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_emoji_btn.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_emoji_btn.position = Vector2(-116, 92)
+	_emoji_btn.pressed.connect(_toggle_emoji_grid)
+	_root.add_child(_emoji_btn)
+
+	_emoji_grid = PanelContainer.new()
+	_emoji_grid.visible = false
+	_emoji_grid.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_emoji_grid.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_emoji_grid.position = Vector2(-340, 144)
+	_root.add_child(_emoji_grid)
+
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 6)
+	grid.add_theme_constant_override("v_separation", 6)
+	_emoji_grid.add_child(grid)
+
+	for i in NetProtocol.EMOJIS.size():
+		var e: Dictionary = NetProtocol.EMOJIS[i]
+		var k := str(e["k"])
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(72, 54)
+		var tex := _emoji_texture(k)
+		if tex:
+			b.icon = tex
+			b.expand_icon = true
+			b.tooltip_text = str(e["label"])
+		else:
+			b.text = str(e["label"])
+			b.add_theme_font_size_override("font_size", 14)
+		b.pressed.connect(func() -> void:
+			_send_emoji(k)
+			_emoji_grid.visible = false)
+		grid.add_child(b)
+
+
+func _emoji_texture(key: String) -> Texture2D:
+	return UiKit.tex("res://assets/ui/emoji/%s.png" % key)
+
+
+func _toggle_emoji_grid() -> void:
+	_emoji_grid.visible = not _emoji_grid.visible
+
+
+func _send_emoji(key: String) -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - _last_emoji_sent < EMOJI_COOLDOWN:
+		return
+	_last_emoji_sent = now
+	if is_instance_valid(_client):
+		_client.send_emoji(key)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if _modal != null:
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		var kc: int = event.keycode
+		if kc >= KEY_1 and kc <= KEY_8:
+			var idx := kc - KEY_1
+			if idx < NetProtocol.EMOJIS.size():
+				_send_emoji(str(NetProtocol.EMOJIS[idx]["k"]))
+				get_viewport().set_input_as_handled()
+
+
+func _process(delta: float) -> void:
+	var alive_bubbles: Array = []
+	for b: Dictionary in _bubbles:
+		b["age"] = float(b["age"]) + delta
+		var age: float = b["age"]
+		var node: Control = b["node"]
+		if age >= BUBBLE_DURATION or not is_instance_valid(node):
+			if is_instance_valid(node):
+				node.queue_free()
+			continue
+		var slot: int = int(b["slot"])
+		var screen_pos := _player_screen_pos(slot)
+		var t := age / BUBBLE_DURATION
+		node.position = screen_pos + Vector2(-node.size.x * 0.5, -56.0 - 48.0 * t)
+		node.modulate.a = clampf(1.0 - maxf(0.0, (t - 0.6) / 0.4), 0.0, 1.0)
+		alive_bubbles.append(b)
+	_bubbles = alive_bubbles
+
+
+func _player_screen_pos(slot: int) -> Vector2:
+	if is_instance_valid(_view) and is_instance_valid(_view.camera) and _state != null:
+		var players := _state.players()
+		if slot >= 0 and slot < players.size():
+			var p: PlayerState = players[slot]
+			var world_pos := GameState.cell_to_world(p.pos) + Vector3(0, 1.8, 0)
+			return _view.camera.unproject_position(world_pos)
+	return get_viewport().get_visible_rect().size * 0.5
+
+
+func _on_emoji_received(slot: int, key: String) -> void:
+	var panel := PanelContainer.new()
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var tex := _emoji_texture(key)
+	if tex:
+		var r := TextureRect.new()
+		r.texture = tex
+		r.custom_minimum_size = Vector2(56, 56)
+		r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		r.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		panel.add_child(r)
+	else:
+		var l := Label.new()
+		l.text = NetProtocol.emoji_label(key)
+		l.add_theme_font_size_override("font_size", 20)
+		l.add_theme_color_override("font_color", Color("#7ee0ff"))
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		panel.add_child(l)
+	_bubble_layer.add_child(panel)
+	var pos := _player_screen_pos(slot)
+	panel.position = pos + Vector2(-32, -56)
+	_bubbles.append({"node": panel, "slot": slot, "age": 0.0})
+
+
+func _on_lobby_updated(lobby: Dictionary) -> void:
+	_refresh_pings(lobby)
+
+
+func _refresh_pings(lobby: Dictionary) -> void:
+	if lobby.is_empty():
+		return
+	var by_slot := {}
+	for p: Dictionary in lobby.get("players", []):
+		by_slot[int(p.get("slot", -1))] = p
+	for slot in _ping_labels.keys():
+		var l: Label = _ping_labels[slot]
+		if by_slot.has(slot):
+			var info: Dictionary = by_slot[slot]
+			var ms := int(info.get("ping_ms", 0))
+			var pname := str(info.get("name", _names_by_slot.get(slot, "P%d" % (int(slot) + 1))))
+			l.text = "%s · %d ms" % [pname, ms]
+			l.add_theme_color_override("font_color", NetProtocol.ping_color(ms))
+		else:
+			var pname := str(_names_by_slot.get(slot, "Bot %d" % (int(slot) + 1)))
+			l.text = "%s · BOT" % pname
+			l.add_theme_color_override("font_color", Color(0.65, 0.7, 0.8))
+
+
+func _on_disconnected(_code: int, reason: String) -> void:
+	var msg := "Sunucu bağlantısı koptu."
+	if not reason.is_empty():
+		msg += "\n" + reason
+	_show_modal("Bağlantı Koptu", msg, false)
+
+
+func _on_server_error(code: String, msg: String) -> void:
+	if code == "desync":
+		_show_modal("Senkron Bozuldu", "Oyuncular arasında durum uyuşmazlığı tespit edildi.\nBekleme odasına dönebilirsiniz.", true)
+	elif code == "rate":
+		_show_modal("Bağlantı Kesildi", "Çok fazla mesaj gönderildi.", false)
+	else:
+		_show_modal("Sunucu Hatası", msg, is_instance_valid(_client) and _client.is_ws_open())
+
+
+func _on_net_ended(reason: String) -> void:
+	var msg := "Maç sona erdi."
+	if reason == "kicked":
+		msg = "Ev sahibi tarafından odadan çıkarıldın."
+	elif not reason.is_empty():
+		msg = "Oturum kapandı: " + reason
+	_show_modal("Oturum Bitti", msg, false)
+
+
+func _on_local_match_ended(winner_id: int) -> void:
+	var wname := str(_names_by_slot.get(winner_id, "P%d" % (winner_id + 1)))
+	_show_modal("Maç Bitti!", "%s maçı kazandı!" % wname, is_instance_valid(_client) and _client.is_ws_open())
+
+
+func _show_modal(title: String, body: String, can_return_room: bool) -> void:
+	if _modal != null:
+		_modal.queue_free()
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.65)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root.add_child(dim)
+	_modal = dim
+	var col := UiKit.column(dim, 540)
+	col.add_child(UiKit.title(title, 44))
+	var t := UiKit.text(body, 22)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(t)
+	if can_return_room:
+		col.add_child(UiKit.button("Bekleme odasına dön", func() -> void:
+			OnlineSession.end_match_to_room(title)
+			get_tree().paused = false
+			Audio.unbind_state()
+			get_tree().change_scene_to_file("res://scenes/online.tscn")))
+	col.add_child(UiKit.button("Ana menü", func() -> void:
+		OnlineSession.clear_all()
+		get_tree().paused = false
+		Audio.unbind_state()
+		get_tree().change_scene_to_file("res://scenes/menu.tscn")))
+	UiKit.focus_first(dim)
+
+
+func _exit_tree() -> void:
+	if is_instance_valid(_client):
+		if _client.lobby_updated.is_connected(_on_lobby_updated):
+			_client.lobby_updated.disconnect(_on_lobby_updated)
+		if _client.emoji_received.is_connected(_on_emoji_received):
+			_client.emoji_received.disconnect(_on_emoji_received)
+		if _client.ws_disconnected.is_connected(_on_disconnected):
+			_client.ws_disconnected.disconnect(_on_disconnected)
+		if _client.server_error.is_connected(_on_server_error):
+			_client.server_error.disconnect(_on_server_error)
+		if _client.match_ended_net.is_connected(_on_net_ended):
+			_client.match_ended_net.disconnect(_on_net_ended)
