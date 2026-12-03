@@ -3,10 +3,7 @@
 /games/*
   Content-Security-Policy: frame-ancestors 'self' https://tkara0.github.io https://gdgoncampusselcuk.com.tr https://*.gdgoncampusselcuk.com.tr
 
-# Godot web export: doğru MIME (streaming compile için) ve uzun cache.
-/games/*/index.wasm
-  Cache-Control: public, max-age=604800
-
-/games/*/index.pck
-  Cache-Control: public, max-age=604800
+# Godot web export: dosyalar içerik özetli adlarla yayınlanır (tools/hash_web_assets.py); varsayılan
+# önbellek (max-age=0, must-revalidate + ETag) kullanılır. Eski sabit adlı index.wasm/index.pck 7 gün
+# önbellekte kalıp yeni index.js ile karışınca mobilde oyun açılmıyordu (2026-12-03).
 
