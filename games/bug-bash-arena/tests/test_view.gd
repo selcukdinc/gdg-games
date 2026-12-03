@@ -104,3 +104,27 @@ func test_new_round_resets_poses_and_faces_camera_in_countdown() -> void:
 		var fwd := n.global_transform.basis.z
 		assert_gt(fwd.z, 0.9, "geri sayımda +Z'ye bakar")
 		assert_almost_eq(n.global_transform.basis.get_scale().x, ArenaView.CHAR_SCALE, 0.001)
+
+
+func test_touch_layout_moves_all_hud_cards_to_top_and_speed_has_decimal() -> void:
+	_view.get_node("Touch")._set_active(true)
+	await wait_seconds(5.0)
+	var vh: float = _view.get_viewport().get_visible_rect().size.y
+	var panels: Array = []
+	for d: Dictionary in _view.hud._panels:
+		panels.append(d["panel"])
+	assert_eq(panels.size(), 4)
+	for p: PanelContainer in panels:
+		assert_lt(p.get_global_rect().end.y, vh * 0.5, "dokunmatikte kart üstte: %s" % p.get_global_rect())
+	var texts: Array = []
+	for l: Label in _view.hud.find_children("*", "Label", true, false):
+		texts.append(l.text)
+	assert_has(texts, "4.0", "hız ondalıklı gösterilir")
+
+
+func test_touch_controls_hidden_without_touchscreen() -> void:
+	var t: TouchControls = _view.get_node("Touch")
+	if DisplayServer.is_touchscreen_available():
+		pass_test("dokunmatik cihaz")
+		return
+	assert_false(t._root.visible, "masaüstünde dokunmatik kontroller gizli")
