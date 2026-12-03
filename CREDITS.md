@@ -71,6 +71,20 @@ GDG on Campus topluluk projesi olarak Google maskotları kullanıldı (proje sah
 
 Diğer GDG emojileri (`bug`, `merge_conflict`, `ship_it`, `lgtm`, `fire`, `gg`, `thinking`, `coffee`) proje tarafından özgün olarak üretilmiştir (`generate_emoji.py`). Emoji anahtarları ve yazıları için [docs/CONTROLS.md](docs/CONTROLS.md) dosyasına bakın.
 
+## Araç logoları ve geliştirici fotoğrafı (v1.1, T-67)
+
+"Hakkında" ekranında (oyun içi ve sitenin altbilgisi) araç teşekkürü için iki logo gösterilir. Logolar ilgili markaların sahiplerine aittir; bu projenin lisansı (MIT) bu logolara uygulanmaz. Logolar yalnızca tanıtım ve teşekkür amacıyla, tek renk ve küçük boyutta kullanılır; resmi sayfalarına bağlanır. Google, Anthropic ya da bu markaların onayı yoktur.
+
+| Dosya | Marka | Kaynak | Bağlantı |
+| --- | --- | --- | --- |
+| `games/bug-bash-arena/assets/ui/about/logo_antigravity.svg`, `site/assets/img/logo-antigravity.svg` | Antigravity (Google) | Tek renkli SVG, LobeHub simge paketi (`@lobehub/icons-static-svg`, MIT paket lisansı; marka hakları Google'a aittir) | https://antigravity.google |
+| `games/bug-bash-arena/assets/ui/about/logo_claude.svg`, `site/assets/img/logo-claude.svg` | Claude (Anthropic) | Tek renkli SVG, Simple Icons paketi (CC0 paket lisansı; marka hakları Anthropic'e aittir) | https://claude.ai |
+
+- Logolar tek renge (`#9AA0A6`) çevrildi; marka renkleri kullanılmadı.
+- Logo dosyaları üçüncü taraf paketlerden alındı. Resmi marka varlıkları için kaynak sayfalar (`antigravity.google`, `anthropic.com`) esas alınmalı; kullanım koşulları değişebilir.
+
+**Geliştirici fotoğrafı:** `games/bug-bash-arena/assets/ui/about/dev_avatar.webp` ve `site/assets/img/dev-avatar.webp`, proje sahibinin GitHub profil fotoğrafından (256×256 WebP) alındı. Çalışma anında dış kaynaktan çekilmez; proje sahibinin kendi fotoğrafıdır.
+
 ## Kod
 
 Oyun ve vitrin kodu (GDScript, Python, shell, HTML/CSS/JS) Opus, Sonnet ve Haiku (Claude, Anthropic) ile birlikte Selçuk Dinç tarafından yazılmıştır ve MIT lisansı altındadır (repo `LICENSE` dosyasına bakın).
