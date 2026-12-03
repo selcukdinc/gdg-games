@@ -111,6 +111,20 @@ Yalnız çizerek ısındırmayla (5 koşu, headed, Kolay, 60 sn) ort FPS 59,9 ve
 
 Kabul: ilk 12 sn ≤0,5 ✔, toplam ≤1/koşu ✔, ort FPS ≥57 ✔; GUT + `GODOT_WEB_TEMPLATE=… sh tools/ci_local.sh` geçti. Arta kalan tek 117 ms kare (1/5 koşu) tanımlanmadı; ölçüm gürültüsü sınırında.
 
+## 3c. Mobil emülasyon (T-58): menüdeki dönen 3D arena + maç
+
+`perf_web.py --headed --probe --mobile --cpu-slowdown 4 --menu-seconds 20 --level easy --seconds 60` (Playwright Pixel 7 cihaz tanımı: 412×915 @2,625×, dokunmatik, mobil UA; CDP `Emulation.setCPUThrottlingRate=4`). v1.1.0-dev (T-51 arkaplan SubViewport menü).
+
+| Koşu (3 temiz koşu) | Menü 20 sn ort FPS (min 1 sn) | Menü ≥100 ms | Maç 60 sn ort FPS (min 1 sn) | Maç ≥100 ms kare |
+|---|---|---:|---|---:|
+| 1 | 53,3 (44,7) | 0 | 57,2 (37,6) | 0 |
+| 2 | 59,6 (56,8) | 0 | 55,8 (32,0) | 3 (101–118 ms, ilk 4 sn'de 2) |
+| 3 | 59,9 (57,9) | 0 | 59,9 (51,8) | 1 (117 ms) |
+
+Konsol hatası 0. (Ekran görüntüsü alınan ilk koşuda 30 ve 61. sn'deki 117/216 ms kareler ekran görüntüsü kaynaklıydı; tablo dışı.)
+- **Menü FPS ≥ 45 → T-51b için öneri gerekmiyor** (ort 53–60, en kötü 1 sn'lik pencere 44,7).
+- Önemli sınırlama: CPU 4× yavaşlatıldı ama **GPU gerçek M1**; Pixel 7'nin Mali GPU'su ve 2,625× piksel yoğunluğundaki dolgu hızı (fill-rate) bu ölçümde taklit edilmiyor. Gerçek cihaz sonucu daha kötü olabilir; kesin sonuç için gerçek telefonda `?perf=1` ile denenmeli.
+
 ## 4. Tekrarlama
 
 ```

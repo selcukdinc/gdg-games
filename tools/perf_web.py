@@ -131,6 +131,11 @@ def main():
                     help="URL'ye ?perf=1 ekler: oyundaki PerfProbe olayları (window.__perfEvents) toplanır ve uzun karelerle eşleştirilir")
     ap.add_argument("--warm", default="", help="deney: oyun içi ön ısıtma (?warm=audio) ile ilk-kullanım takılmasını A/B ölç (--probe ile)")
     ap.add_argument("--long-ms", type=float, default=100.0, help="uzun kare eşiği (ms)")
+    ap.add_argument("--mobile", action="store_true",
+                    help="Chrome cihaz emülasyonu Pixel 7 (dokunmatik, 412x915 @2,625x) (T-58)")
+    ap.add_argument("--cpu-slowdown", type=float, default=1.0, help="CDP Emulation.setCPUThrottlingRate (ör. 4)")
+    ap.add_argument("--menu-seconds", type=int, default=0,
+                    help="menü açıldıktan sonra bu kadar sn FPS ölç (arkada dönen 3D arena; T-51/T-58)")
     ap.add_argument("--width", type=int, default=1280)
     ap.add_argument("--height", type=int, default=720)
     ap.add_argument("--start-text", default="Oynamak için tıkla")
@@ -164,9 +169,17 @@ def main():
 
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=not args.headed, args=launch_args)
-        ctx = browser.new_context(viewport={"width": args.width, "height": args.height})
+        if args.mobile:
+            ctx = browser.new_context(**pw.devices["Pixel 7"])
+            result["device"] = "Pixel 7 (emülasyon)"
+        else:
+            ctx = browser.new_context(viewport={"width": args.width, "height": args.height})
         ctx.add_init_script(SAMPLER_JS)
         page = ctx.new_page()
+        if args.cpu_slowdown > 1.0:
+            cdp = ctx.new_cdp_session(page)
+            cdp.send("Emulation.setCPUThrottlingRate", {"rate": args.cpu_slowdown})
+            result["cpu_slowdown"] = args.cpu_slowdown
         page.on("console", lambda m: console_lines.append((m.type, m.text)) if m.type in ("error", "warning") else None)
         page.on("pageerror", lambda e: console_lines.append(("pageerror", str(e))))
 
@@ -192,6 +205,14 @@ def main():
         kb.press("Enter")            # "Başlamak için tıkla / bir tuşa bas"
         page.wait_for_timeout(2000)
         shot(page, "3_menu")
+        if args.menu_seconds:
+            page.evaluate("window.__perf.on = true")
+            page.wait_for_timeout(args.menu_seconds * 1000)
+            page.evaluate("window.__perf.on = false")
+            menu_frames = page.evaluate("window.__perf.frames.slice()")
+            result["menu_fps"] = summarize_frames(menu_frames)
+            page.evaluate("window.__perf.frames.length = 0; window.__perf.longtasks.length = 0")
+            shot(page, "3b_menu_after")
         kb.press("Enter")            # Oyna
         page.wait_for_timeout(1000)
         kb.press("Enter")            # Botlara karşı (1 oyuncu + 3 bot)
@@ -259,6 +280,9 @@ def main():
         print("  >=100 ms kare sayısı: {spikes_ge_100ms_count}; en kötü 10 (ölçüm başından sn, ms): {spikes_top10_t_s_and_ms}".format(**summary))
     else:
         print("FPS: ölçüm yok (kare toplanamadı)")
+    if result.get("menu_fps"):
+        print("MENÜ FPS: ort {fps_avg} · medyan {fps_median} · min(1 sn) {fps_min_1s} · p99 {frame_ms_p99} ms · "
+              ">=100 ms kare {spikes_ge_100ms_count} ({frames} kare / {seconds} sn)".format(**result["menu_fps"]))
     if "js_heap_mib" in result:
         print("JS heap (MiB): {start} -> en yüksek {max} -> son {end}".format(**result["js_heap_mib"]))
     print(f"Konsol hata/uyarı: {len(noisy)}")
