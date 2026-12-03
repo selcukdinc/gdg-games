@@ -20,7 +20,7 @@ const PLAYER_HALF := 0.4          # oyuncu çarpışma kutusunun yarı genişli�
 const BASE_SPEED := 4.0
 const SPEED_PER_CACHE := 0.6
 const MAX_SPEED := 7.0
-const SLIDE_TOLERANCE := 0.35     # köşe kaydırma: dik eksende hizadan en çok sapma
+const SLIDE_TOLERANCE := 0.5      # köşe kaydırma: dik eksende en yakın şeride hizadan en çok sapma (T-66: 0.35 → 0.5; ölü bant kalmaz)
 const FIRE_TIME := 0.5
 const CHAIN_DELAY := 0.06
 const MAX_RANGE := 8
@@ -313,7 +313,7 @@ func _tick_playing(commands: Array) -> void:
 
 
 func _apply_command(p: PlayerState, cmd: PlayerCommand) -> void:
-	var dir := _single_axis(cmd.move)
+	var dir := _resolve_axis(p, cmd.move)
 	if p.effects.has("hotfix"):
 		dir = -dir   # Hotfix: kontroller ters
 	if dir != Vector2i.ZERO:
@@ -332,6 +332,45 @@ func _single_axis(v: Vector2i) -> Vector2i:
 	if v.x != 0 and v.y != 0:
 		return Vector2i(v.x, 0)
 	return v
+
+
+## Çapraz giriş (dokunmatik joystick) tek eksene iner (T-66). Durumsuz ve kararlı kural: bakış ekseninde ilerlenebiliyorsa
+## orada devam edilir; o eksen kapalıysa (köşe/duvar) diğer eksen, yani "dönmek istenen" yön seçilir. Böylece köşede durmaz, köşeyi döner.
+func _resolve_axis(p: PlayerState, v: Vector2i) -> Vector2i:
+	if v.x == 0 or v.y == 0:
+		return v
+	var xd := Vector2i(v.x, 0)
+	var yd := Vector2i(0, v.y)
+	var keep := xd if p.facing.x != 0 else yd
+	var turn := yd if p.facing.x != 0 else xd
+	var inv := -1 if p.effects.has("hotfix") else 1   # çağıran sonra tersler; gerçek yön = komut * inv
+	if _can_enter(p, keep * inv):
+		return keep
+	return turn if _can_enter(p, turn * inv) else keep
+
+
+## Bu (gerçek) yönde şu an ilerlenebilir mi (doğrudan ya da köşe kaydırmayla)?
+func _can_enter(p: PlayerState, dir: Vector2i) -> bool:
+	var d := Vector2(dir)
+	if not _collides(p.pos + d * 0.02, p):
+		return true
+	return not is_nan(_pick_lane(p, dir))
+
+
+## Dik eksende hizalanılacak şerit (merkez koordinatı): en yakın şerit, tam yarıda (eşitlikte) öteki şerit de denenir.
+## Şeridin ilerisi boş değilse ya da sapma SLIDE_TOLERANCE'ı aşıyorsa NAN.
+func _pick_lane(p: PlayerState, dir: Vector2i) -> float:
+	var perp := Vector2(0, 1) if dir.x != 0 else Vector2(1, 0)
+	var coord := p.pos.dot(perp)
+	var near := roundf(coord)
+	var cur := p.cell()
+	for lane in [near, near + (1.0 if coord > near else -1.0)]:
+		if absf(coord - lane) > SLIDE_TOLERANCE + 1e-6:
+			continue
+		var ahead := Vector2i(cur.x, int(lane)) + dir if dir.x != 0 else Vector2i(int(lane), cur.y) + dir
+		if not _is_solid(ahead, p):
+			return lane
+	return NAN
 
 
 # ---------------------------------------------------------------- hareket
@@ -357,15 +396,19 @@ func _move_player(p: PlayerState, dir: Vector2i, dist: float) -> void:
 		_try_kick(p, dir)
 	# Köşe kaydırma: dik eksendeki sapma küçükse ve gerçek koridor boşsa hizaya kaydır
 	var perp := Vector2(0, 1) if dir.x != 0 else Vector2(1, 0)
-	var coord := p.pos.dot(perp)
-	var off := coord - roundf(coord)
-	if absf(off) > 1e-5 and absf(off) <= SLIDE_TOLERANCE:
-		var lane_cell := p.cell()
-		if not _is_solid(lane_cell + dir, p):
-			var slide := minf(dist, absf(off)) * (-signf(off))
-			var sp := p.pos + perp * slide
-			if not _collides(sp, p):
-				p.pos = sp
+	var lane := _pick_lane(p, dir)
+	if is_nan(lane):
+		return
+	var off := p.pos.dot(perp) - lane
+	if absf(off) > 1e-5:
+		var slide := minf(dist, absf(off)) * (-signf(off))
+		var sp := p.pos + perp * slide
+		if not _collides(sp, p):
+			p.pos = sp
+			# Hız korunur: kaymaya harcanmayan mesafe ileri gider (T-66; köşede yavaşlama/takılma hissi olmasın)
+			var rest := dist - absf(slide)
+			if rest > 1e-6 and not _collides(p.pos + d * rest, p):
+				p.pos += d * rest
 
 
 func _collides(center: Vector2, p: PlayerState) -> bool:
