@@ -1,0 +1,288 @@
+## Kilit adımlı (lockstep) maç sürücüsü. Sözleşme: docs/NETWORK.md §5.
+## Saf RefCounted — Node bağımlılığı yok; kare tamponu, input_delay, tick-tick sim ve FNV-1a özet.
+class_name LockstepEngine
+extends RefCounted
+
+const FNV_OFFSET := 2166136261
+const FNV_PRIME := 16777619
+const MAX_BUFFER_BEFORE_CATCHUP := 6
+
+var state: GameState
+var match_seed: int = 0
+var ticks_per_frame: int = NetProtocol.TICKS_PER_FRAME
+var input_delay: int = NetProtocol.DEFAULT_INPUT_DELAY
+var local_slot: int = 0
+var current_frame: int = 0
+var tick_in_frame: int = 0
+
+var slots_info: Array = []          # start mesajındaki slots dizisi
+var human_slots: Dictionary = {}    # slot -> true
+var bots: Dictionary = {}           # slot -> BotBrain
+
+var _frame_buffer: Dictionary = {}  # frame: int -> Array (slot -> [[mx,my,b,a]x3] | null)
+var _active_frame: Variant = null   # şu an 3 tick'i koşulan kare (Array veya null)
+var _pending_left: Dictionary = {}  # from_f: int -> Array[int] (bot'a devredilecek slotlar)
+
+var _local_tick_buf: Array = []     # yerel oyuncunun biriken tick komutları
+var _next_send_frame: int = 0
+var _pending_hash: String = ""
+var _last_hash: String = ""
+var _last_hash_frame: int = -1
+
+var stall_ticks: int = 0
+var dropped_late_frames: int = 0
+var total_ticks_run: int = 0
+var _round_over_ticks: int = 0
+const ROUND_OVER_WAIT_TICKS := 210   # 3.5 sn @ 60 Hz — tüm istemcilerde aynı tick'te yeni tur
+
+
+func setup_from_start(start_msg: Dictionary, p_local_slot: int) -> void:
+	match_seed = int(start_msg.get("seed", 0))
+	ticks_per_frame = maxi(1, int(start_msg.get("ticks_per_frame", NetProtocol.TICKS_PER_FRAME)))
+	input_delay = maxi(0, int(start_msg.get("input_delay", NetProtocol.DEFAULT_INPUT_DELAY)))
+	current_frame = int(start_msg.get("start_frame", 0))
+	local_slot = p_local_slot
+	tick_in_frame = 0
+	_active_frame = null
+	_frame_buffer.clear()
+	_pending_left.clear()
+	_local_tick_buf.clear()
+	_pending_hash = ""
+	_last_hash = ""
+	_last_hash_frame = -1
+	stall_ticks = 0
+	dropped_late_frames = 0
+	total_ticks_run = 0
+	_next_send_frame = current_frame + input_delay
+
+	slots_info = start_msg.get("slots", [])
+	human_slots.clear()
+	bots.clear()
+
+	var cfg := MatchConfig.new()
+	cfg.player_count = clampi(slots_info.size(), 2, 4)
+	cfg.seed = match_seed
+	cfg.arena = NetProtocol.net_arena_to_local(str(start_msg.get("arena", "hackathon")))
+	state = GameState.new(cfg)
+
+	for entry: Dictionary in slots_info:
+		var sl := int(entry.get("slot", 0))
+		var kind := str(entry.get("kind", "human"))
+		if kind == "bot":
+			var lvl := int(entry.get("level", BotBrain.Level.MEDIUM))
+			bots[sl] = BotBrain.new(sl, lvl, match_seed + sl * 7919)
+		else:
+			human_slots[sl] = true
+
+
+func start_round() -> void:
+	if state:
+		state.start_round()
+
+
+## Maç başında input_delay kadar boş giriş paketi üretir (ilk karelerin beklemeden kesinleşmesi için).
+func initial_input_packets() -> Array:
+	var out: Array = []
+	var empty_cmds := NetProtocol.encode_frame_commands([], ticks_per_frame)
+	for f in range(current_frame, current_frame + input_delay):
+		out.append({"f": f, "c": empty_cmds, "h": ""})
+	return out
+
+
+## Sunucudan gelen `fr` karesini tampona koyar. Geç kalmış (zaten simüle edilmiş) kareyi atar.
+func push_frame(frame: int, commands_by_slot: Array) -> bool:
+	if frame < current_frame:
+		dropped_late_frames += 1
+		return false
+	if frame == current_frame and _active_frame != null:
+		dropped_late_frames += 1
+		return false
+	if _frame_buffer.has(frame):
+		return false
+	_frame_buffer[frame] = commands_by_slot
+	return true
+
+
+## Oyuncu ayrıldı: from_f karesinden itibaren o slot bot (level 1) olarak devam eder.
+func schedule_player_left(slot: int, from_frame: int) -> void:
+	var target := maxi(from_frame, current_frame)
+	if not _pending_left.has(target):
+		_pending_left[target] = []
+	var arr: Array = _pending_left[target]
+	if not arr.has(slot):
+		arr.append(slot)
+
+
+func buffered_frame_count() -> int:
+	return _frame_buffer.size()
+
+
+func is_stalled() -> bool:
+	return _active_frame == null and not _frame_buffer.has(current_frame)
+
+
+## Yerel oyuncunun tek tick'lik komutunu kaydeder. ticks_per_frame dolunca gönderilecek `in` sözlüğü döner, yoksa {}.
+func record_local_tick(cmd: PlayerCommand) -> Dictionary:
+	_local_tick_buf.append(cmd if cmd != null else PlayerCommand.new())
+	if _local_tick_buf.size() < ticks_per_frame:
+		return {}
+	var encoded := NetProtocol.encode_frame_commands(_local_tick_buf, ticks_per_frame)
+	_local_tick_buf.clear()
+	var packet := {
+		"f": _next_send_frame,
+		"c": encoded,
+		"h": _pending_hash,
+	}
+	_pending_hash = ""
+	_next_send_frame += 1
+	return packet
+
+
+## 60 Hz'de bir çağrılır: bir sonraki kesinleşmiş kare hazırsa 1 sim tick'i (GameState.step(TICK, cmds)) koşar.
+## Tampon çok birikirse (MAX_BUFFER_BEFORE_CATCHUP üstü) 1 ekstra yakalama tick'i koşabilir.
+## Gerçekleşen tick sayısını (0, 1 veya 2) döndürür.
+func step_tick() -> int:
+	var ran := _run_one_tick()
+	if ran > 0 and _frame_buffer.size() > MAX_BUFFER_BEFORE_CATCHUP:
+		ran += _run_one_tick()
+	return ran
+
+
+## Tek bir kesinleşmiş kareyi (tüm 3 tick'ini) senkron olarak uygular (testler ve determinizm kontrolü için).
+func apply_frame_sync(frame: int, commands_by_slot: Array) -> bool:
+	if not push_frame(frame, commands_by_slot):
+		return false
+	for _i in ticks_per_frame:
+		if _run_one_tick() == 0:
+			return false
+	return true
+
+
+func _run_one_tick() -> int:
+	if state == null:
+		return 0
+	if _active_frame == null:
+		if not _frame_buffer.has(current_frame):
+			stall_ticks += 1
+			return 0
+		_active_frame = _frame_buffer[current_frame]
+		_frame_buffer.erase(current_frame)
+		tick_in_frame = 0
+		_apply_pending_left(current_frame)
+
+	var frame_slots: Array = _active_frame
+	var cmds: Array = []
+	var count := state.players().size()
+	for slot in count:
+		if bots.has(slot):
+			cmds.append((bots[slot] as BotBrain).command(state))
+		else:
+			var slot_raw: Variant = frame_slots[slot] if slot < frame_slots.size() else null
+			var tick_cmd := PlayerCommand.new()
+			if slot_raw is Array and tick_in_frame < (slot_raw as Array).size():
+				tick_cmd = NetProtocol.decode_command((slot_raw as Array)[tick_in_frame])
+			cmds.append(tick_cmd)
+
+	state.step(GameState.TICK, cmds)
+	if state.phase() == GameState.Phase.ROUND_OVER:
+		_round_over_ticks += 1
+		if _round_over_ticks >= ROUND_OVER_WAIT_TICKS:
+			_round_over_ticks = 0
+			state.start_round()
+	else:
+		_round_over_ticks = 0
+	total_ticks_run += 1
+	tick_in_frame += 1
+
+	if tick_in_frame >= ticks_per_frame:
+		current_frame += 1
+		_active_frame = null
+		tick_in_frame = 0
+		if current_frame > 0 and current_frame % NetProtocol.HASH_INTERVAL_FRAMES == 0:
+			_last_hash = compute_state_hash(state)
+			_last_hash_frame = current_frame
+			_pending_hash = _last_hash
+	return 1
+
+
+func _apply_pending_left(frame: int) -> void:
+	if not _pending_left.has(frame):
+		return
+	var leavers: Array = _pending_left[frame]
+	_pending_left.erase(frame)
+	for slot in leavers:
+		var sl := int(slot)
+		human_slots.erase(sl)
+		if not bots.has(sl):
+			bots[sl] = BotBrain.new(sl, BotBrain.Level.MEDIUM, match_seed + sl * 7919)
+
+
+func last_hash() -> String:
+	return _last_hash
+
+
+func last_hash_frame() -> int:
+	return _last_hash_frame
+
+
+# ---------------------------------------------------------------- FNV-1a 32-bit özet
+
+static func _fnv_int(h: int, v: int) -> int:
+	var x := v & 0xFFFFFFFF
+	for shift in [0, 8, 16, 24]:
+		h = ((h ^ ((x >> shift) & 0xFF)) * FNV_PRIME) & 0xFFFFFFFF
+	return h
+
+
+static func _fnv_str(h: int, s: String) -> int:
+	var bytes := s.to_utf8_buffer()
+	for b in bytes:
+		h = ((h ^ int(b)) * FNV_PRIME) & 0xFFFFFFFF
+	return h
+
+
+static func compute_state_hash(gs: GameState) -> String:
+	var h := FNV_OFFSET
+	h = _fnv_int(h, gs.round_index())
+	h = _fnv_int(h, gs.phase())
+	h = _fnv_int(h, roundi(gs.time_left() * 1000.0))
+	h = _fnv_int(h, 1 if gs.is_sudden_death() else 0)
+
+	for y in GameState.H:
+		for x in GameState.W:
+			var cell := Vector2i(x, y)
+			h = _fnv_int(h, gs.tile_at(cell))
+			var pwr := gs.powerup_at(cell)
+			if pwr != "":
+				h = _fnv_int(h, x * 31 + y)
+				h = _fnv_str(h, pwr)
+
+	for p: PlayerState in gs.players():
+		h = _fnv_int(h, p.id)
+		h = _fnv_int(h, 1 if p.alive else 0)
+		h = _fnv_int(h, p.wins)
+		h = _fnv_int(h, roundi(p.pos.x * 1000.0))
+		h = _fnv_int(h, roundi(p.pos.y * 1000.0))
+		h = _fnv_int(h, p.facing.x)
+		h = _fnv_int(h, p.facing.y)
+		h = _fnv_int(h, p.bombs_active)
+		h = _fnv_int(h, int(p.stats.get("range", 1)))
+		h = _fnv_int(h, int(p.stats.get("max_bombs", 1)))
+		h = _fnv_int(h, roundi(float(p.stats.get("speed", 4.0)) * 100.0))
+
+	var bomb_list := gs.bombs().duplicate()
+	bomb_list.sort_custom(func(a: BombState, b: BombState) -> bool: return a.id < b.id)
+	for b: BombState in bomb_list:
+		h = _fnv_int(h, b.id)
+		h = _fnv_int(h, b.owner)
+		h = _fnv_int(h, b.cell.x)
+		h = _fnv_int(h, b.cell.y)
+		h = _fnv_int(h, roundi(b.pos.x * 1000.0))
+		h = _fnv_int(h, roundi(b.pos.y * 1000.0))
+		h = _fnv_int(h, roundi(b.fuse_left * 1000.0))
+		h = _fnv_int(h, b.range)
+		h = _fnv_int(h, b.moving_dir.x)
+		h = _fnv_int(h, b.moving_dir.y)
+		h = _fnv_int(h, 1 if b.remote else 0)
+
+	return "%08x" % h

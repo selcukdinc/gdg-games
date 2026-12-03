@@ -36,4 +36,7 @@ func _input(event: InputEvent) -> void:
 		_go = true
 		Audio.unlock()
 		Audio.ui_select()
-		get_tree().change_scene_to_file("res://scenes/menu.tscn")
+		if not NetProtocol.get_web_join_params().is_empty():
+			get_tree().change_scene_to_file("res://scenes/online.tscn")
+		else:
+			get_tree().change_scene_to_file("res://scenes/menu.tscn")

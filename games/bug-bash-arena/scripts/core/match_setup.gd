@@ -22,7 +22,11 @@ static func preset_vs_bots() -> void:
 
 
 static func preset_local() -> void:
-	slots = [slot(Kind.KEYBOARD1), slot(Kind.KEYBOARD2), slot(Kind.OFF), slot(Kind.OFF)]
+	var pads := InputRouter.connected_gamepads()
+	if pads.size() >= 2:
+		slots = [slot(Kind.PAD, 1, int(pads[0])), slot(Kind.PAD, 1, int(pads[1])), slot(Kind.OFF), slot(Kind.OFF)]
+	else:
+		slots = [slot(Kind.KEYBOARD1), slot(Kind.KEYBOARD2), slot(Kind.OFF), slot(Kind.OFF)]
 
 
 static func ensure() -> void:
@@ -47,21 +51,47 @@ static func valid() -> bool:
 
 
 ## Aktif oyuncular için InputRouter girişini kurar; oyuncu -> InputRouter slotu eşlemesini döndürür.
-## Klavye 1 = slot 0, Klavye 2 = slot 1, gamepad'ler = slot 2, 3.
+## Klavye 1 = slot 0, Klavye 2 = slot 1; gamepad'ler boş slotlara (klavye yoksa P1/P2 doğrudan slot 0/1'e) atanır.
 static func bind_inputs() -> Dictionary:
+	var act := active()
+	var uses_kb1 := false
+	var uses_kb2 := false
+	for s: Dictionary in act:
+		if s["kind"] == Kind.KEYBOARD1:
+			uses_kb1 = true
+		elif s["kind"] == Kind.KEYBOARD2:
+			uses_kb2 = true
+	InputRouter.reset_default_assignments()
+	var pad_slots: Array = []
+	if not uses_kb1 and not uses_kb2:
+		pad_slots = [0, 1, 2, 3]
+	else:
+		pad_slots = [2, 3]
+		if not uses_kb1:
+			pad_slots.append(0)
+		if not uses_kb2:
+			pad_slots.append(1)
 	var map: Dictionary = {}
-	var pad_slot := 2
+	var pad_idx := 0
 	var pid := 0
-	for s: Dictionary in active():
+	for s: Dictionary in act:
 		match s["kind"]:
 			Kind.KEYBOARD1:
+				InputRouter.assign_slot(0, InputRouter.DeviceKind.KEYBOARD1)
 				map[pid] = 0
 			Kind.KEYBOARD2:
+				InputRouter.assign_slot(1, InputRouter.DeviceKind.KEYBOARD2)
 				map[pid] = 1
 			Kind.PAD:
-				InputRouter.set_pad(pad_slot, s["device"])
-				map[pid] = pad_slot
-				pad_slot += 1
+				if pad_idx < pad_slots.size():
+					var target_slot: int = pad_slots[pad_idx]
+					var pad_kind := InputRouter.DeviceKind.GAMEPAD1 if pad_idx == 0 else InputRouter.DeviceKind.GAMEPAD2
+					if target_slot < 2:
+						InputRouter.assign_slot(target_slot, pad_kind, int(s["device"]))
+					else:
+						InputRouter.set_pad(target_slot, int(s["device"]))
+					map[pid] = target_slot
+					pad_idx += 1
 		pid += 1
 	return map
 

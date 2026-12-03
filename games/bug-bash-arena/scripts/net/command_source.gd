@@ -1,0 +1,83 @@
+## ArenaView için komut kaynağı soyutlaması (yerel veya çevrimiçi kilit adımlı).
+## Yerel modda mevcut davranış birebir korunur; çevrimiçi modda LockstepEngine + NetClient sürer.
+class_name CommandSource
+extends RefCounted
+
+
+func is_online() -> bool:
+	return false
+
+
+func step(_delta: float) -> void:
+	pass
+
+
+func cleanup() -> void:
+	pass
+
+
+class Local extends CommandSource:
+	var state: GameState
+	var human_slots: Dictionary
+	var bots: Dictionary
+
+	func _init(p_state: GameState, p_human_slots: Dictionary, p_bots: Dictionary) -> void:
+		state = p_state
+		human_slots = p_human_slots
+		bots = p_bots
+
+	func step(delta: float) -> void:
+		var commands: Array = []
+		for p: PlayerState in state.players():
+			if human_slots.has(p.id):
+				commands.append(InputRouter.poll(human_slots[p.id]))
+			elif bots.has(p.id):
+				commands.append((bots[p.id] as BotBrain).command(state))
+			else:
+				commands.append(null)
+		state.step(delta, commands)
+
+
+class Online extends CommandSource:
+	var engine: LockstepEngine
+	var client: NetClient
+	var local_input_slot: int = 0
+
+	func _init(p_client: NetClient, start_msg: Dictionary, p_input_slot := 0) -> void:
+		client = p_client
+		local_input_slot = p_input_slot
+		engine = LockstepEngine.new()
+		engine.setup_from_start(start_msg, client.my_slot)
+		client.frame_received.connect(_on_frame)
+		client.player_left.connect(_on_player_left)
+
+	func is_online() -> bool:
+		return true
+
+	func send_initial_inputs() -> void:
+		if not is_instance_valid(client):
+			return
+		for pkt: Dictionary in engine.initial_input_packets():
+			client.send_input(int(pkt["f"]), pkt["c"], str(pkt["h"]))
+
+	func step(_delta: float) -> void:
+		if not is_instance_valid(client):
+			return
+		var cmd := InputRouter.poll(local_input_slot)
+		var pkt := engine.record_local_tick(cmd)
+		if not pkt.is_empty():
+			client.send_input(int(pkt["f"]), pkt["c"], str(pkt["h"]))
+		engine.step_tick()
+
+	func _on_frame(frame: int, commands: Array) -> void:
+		engine.push_frame(frame, commands)
+
+	func _on_player_left(slot: int, from_frame: int) -> void:
+		engine.schedule_player_left(slot, from_frame)
+
+	func cleanup() -> void:
+		if is_instance_valid(client):
+			if client.frame_received.is_connected(_on_frame):
+				client.frame_received.disconnect(_on_frame)
+			if client.player_left.is_connected(_on_player_left):
+				client.player_left.disconnect(_on_player_left)
