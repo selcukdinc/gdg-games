@@ -1,0 +1,444 @@
+// Pure lobby state machine (waiting room + match start/leave/settings/kick).
+// No Cloudflare Workers runtime dependencies.
+
+import { buildInviteUrl } from "./auth.js";
+import {
+  INPUT_DELAY,
+  TICK_RATE,
+  TICKS_PER_FRAME,
+  recordPingSample,
+  type Arena,
+  type ErrCode,
+  type Visibility,
+} from "./limits.js";
+
+export type LobbyStatus = "waiting" | "playing";
+
+export interface LobbyConfig {
+  id: string;
+  name: string;
+  visibility: Visibility;
+  listed: boolean;
+  password_hash: string | null;
+  password_salt: string | null;
+  invite_code: string;
+  host_key: string;
+  max_players: number;
+  arena: Arena;
+  fill_bots: boolean;
+}
+
+export interface PlayerRecord {
+  slot: number;
+  client_id: string;
+  name: string;
+  ping_ms: number;
+  ping_samples: number[];
+  ready: boolean;
+  host: boolean;
+  connected: boolean;
+}
+
+export interface PublicPlayerView {
+  slot: number;
+  name: string;
+  ping_ms: number;
+  ready: boolean;
+  host: boolean;
+  connected: boolean;
+}
+
+export interface LobbyStatePayload {
+  id: string;
+  name: string;
+  visibility: Visibility;
+  listed: boolean;
+  has_password: boolean;
+  max_players: number;
+  arena: Arena;
+  fill_bots: boolean;
+  state: LobbyStatus;
+  players: PublicPlayerView[];
+  invite_url?: string;
+}
+
+export interface LobbySummary {
+  id: string;
+  name: string;
+  visibility: Visibility;
+  listed: boolean;
+  has_password: boolean;
+  players: number;
+  max_players: number;
+  state: LobbyStatus;
+  arena: Arena;
+}
+
+export interface MatchSlot {
+  slot: number;
+  kind: "human" | "bot";
+  client_id?: string;
+  name: string;
+  level?: number;
+}
+
+export interface StartMatchPayload {
+  t: "start";
+  seed: number;
+  arena: Arena;
+  slots: MatchSlot[];
+  tick_rate: number;
+  ticks_per_frame: number;
+  input_delay: number;
+  start_frame: number;
+}
+
+export interface SettingsPatch {
+  arena?: Arena;
+  max_players?: number;
+  fill_bots?: boolean;
+  visibility?: Visibility;
+  listed?: boolean;
+  password_hash?: string | null;
+  password_salt?: string | null;
+}
+
+export class LobbyStateMachine {
+  config: LobbyConfig;
+  state: LobbyStatus = "waiting";
+  private readonly playersByClientId = new Map<string, PlayerRecord>();
+
+  constructor(config: LobbyConfig) {
+    this.config = { ...config };
+  }
+
+  get players(): PlayerRecord[] {
+    return [...this.playersByClientId.values()].sort((a, b) => a.slot - b.slot);
+  }
+
+  getPlayer(clientId: string): PlayerRecord | undefined {
+    return this.playersByClientId.get(clientId);
+  }
+
+  getPlayerBySlot(slot: number): PlayerRecord | undefined {
+    for (const p of this.playersByClientId.values()) {
+      if (p.slot === slot) return p;
+    }
+    return undefined;
+  }
+
+  get connectedCount(): number {
+    let n = 0;
+    for (const p of this.playersByClientId.values()) {
+      if (p.connected) n++;
+    }
+    return n;
+  }
+
+  addPlayer(
+    clientId: string,
+    name: string,
+    hasHostKey: boolean
+  ): { ok: true; player: PlayerRecord } | { ok: false; code: ErrCode; msg: string } {
+    const existing = this.playersByClientId.get(clientId);
+    if (existing) {
+      existing.name = name;
+      existing.connected = true;
+      if (hasHostKey) {
+        this.assignHost(clientId);
+      }
+      return { ok: true, player: existing };
+    }
+
+    if (this.state === "playing") {
+      return { ok: false, code: "full", msg: "Maç devam ediyor" };
+    }
+
+    const usedSlots = new Set<number>();
+    for (const p of this.playersByClientId.values()) {
+      usedSlots.add(p.slot);
+    }
+
+    let freeSlot = -1;
+    for (let s = 0; s < this.config.max_players; s++) {
+      if (!usedSlots.has(s)) {
+        freeSlot = s;
+        break;
+      }
+    }
+    if (freeSlot === -1) {
+      return { ok: false, code: "full", msg: "Lobi dolu" };
+    }
+
+    const hasAnyHost = [...this.playersByClientId.values()].some((p) => p.host && p.connected);
+    const shouldBeHost = hasHostKey || (!hasAnyHost && this.playersByClientId.size === 0);
+
+    const player: PlayerRecord = {
+      slot: freeSlot,
+      client_id: clientId,
+      name,
+      ping_ms: 0,
+      ping_samples: [],
+      ready: false,
+      host: false,
+      connected: true,
+    };
+    this.playersByClientId.set(clientId, player);
+
+    if (shouldBeHost) {
+      this.assignHost(clientId);
+    }
+
+    return { ok: true, player };
+  }
+
+  private assignHost(clientId: string): void {
+    for (const p of this.playersByClientId.values()) {
+      p.host = p.client_id === clientId;
+    }
+  }
+
+  removePlayer(clientId: string): { removed: boolean; slot?: number; wasPlaying: boolean } {
+    const player = this.playersByClientId.get(clientId);
+    if (!player) {
+      return { removed: false, wasPlaying: false };
+    }
+    const wasPlaying = this.state === "playing";
+    const slot = player.slot;
+    const wasHost = player.host;
+
+    if (wasPlaying) {
+      player.connected = false;
+      player.ready = false;
+    } else {
+      this.playersByClientId.delete(clientId);
+    }
+
+    if (wasHost) {
+      player.host = false;
+      const nextHost = this.players.find((p) => p.connected);
+      if (nextHost) {
+        nextHost.host = true;
+      }
+    }
+
+    // If all human players disconnected during a match, return to waiting room.
+    if (wasPlaying && this.connectedCount === 0) {
+      this.endMatch();
+    }
+
+    return { removed: true, slot, wasPlaying };
+  }
+
+  setReady(
+    clientId: string,
+    on: boolean
+  ): { ok: true } | { ok: false; code: ErrCode; msg: string } {
+    const player = this.playersByClientId.get(clientId);
+    if (!player || !player.connected) {
+      return { ok: false, code: "bad_msg", msg: "Oyuncu lobide değil" };
+    }
+    if (this.state !== "waiting") {
+      return { ok: false, code: "bad_msg", msg: "Maç sırasında hazır durumu değiştirilemez" };
+    }
+    player.ready = Boolean(on);
+    return { ok: true };
+  }
+
+  updatePing(clientId: string, rttMs: number): number | null {
+    const player = this.playersByClientId.get(clientId);
+    if (!player) return null;
+    player.ping_ms = recordPingSample(player.ping_samples, rttMs);
+    return player.ping_ms;
+  }
+
+  updateSettings(
+    clientId: string,
+    patch: SettingsPatch
+  ): { ok: true } | { ok: false; code: ErrCode; msg: string } {
+    const player = this.playersByClientId.get(clientId);
+    if (!player || !player.host) {
+      return { ok: false, code: "not_host", msg: "Yalnız ev sahibi ayarları değiştirebilir" };
+    }
+    if (this.state !== "waiting") {
+      return { ok: false, code: "bad_msg", msg: "Maç sırasında ayar değiştirilemez" };
+    }
+
+    if (patch.max_players !== undefined) {
+      const highestOccupied = this.players.reduce((max, p) => Math.max(max, p.slot), -1);
+      if (patch.max_players <= highestOccupied || patch.max_players < this.playersByClientId.size) {
+        return { ok: false, code: "bad_msg", msg: "Mevcut oyuncu sayısından küçük kapasite seçilemez" };
+      }
+      this.config.max_players = patch.max_players;
+    }
+    if (patch.arena !== undefined) {
+      this.config.arena = patch.arena;
+    }
+    if (patch.fill_bots !== undefined) {
+      this.config.fill_bots = patch.fill_bots;
+    }
+    if (patch.listed !== undefined) {
+      this.config.listed = patch.listed;
+    }
+    if (patch.visibility !== undefined) {
+      this.config.visibility = patch.visibility;
+      if (patch.visibility === "public") {
+        this.config.password_hash = null;
+        this.config.password_salt = null;
+      }
+    }
+    if (patch.password_hash !== undefined && this.config.visibility === "private") {
+      this.config.password_hash = patch.password_hash;
+      this.config.password_salt = patch.password_salt ?? null;
+    }
+
+    return { ok: true };
+  }
+
+  kickSlot(
+    hostClientId: string,
+    slot: number
+  ): { ok: true; kickedClientId: string } | { ok: false; code: ErrCode; msg: string } {
+    const host = this.playersByClientId.get(hostClientId);
+    if (!host || !host.host) {
+      return { ok: false, code: "not_host", msg: "Yalnız ev sahibi oyuncu atabilir" };
+    }
+    if (this.state !== "waiting") {
+      return { ok: false, code: "bad_msg", msg: "Maç sırasında oyuncu atılamaz" };
+    }
+    const target = this.getPlayerBySlot(slot);
+    if (!target) {
+      return { ok: false, code: "bad_msg", msg: "Slot boş" };
+    }
+    if (target.client_id === hostClientId) {
+      return { ok: false, code: "bad_msg", msg: "Ev sahibi kendini atamaz" };
+    }
+    this.playersByClientId.delete(target.client_id);
+    return { ok: true, kickedClientId: target.client_id };
+  }
+
+  startMatch(
+    hostClientId: string,
+    seed: number
+  ):
+    | { ok: true; payload: StartMatchPayload; humanSlots: number[] }
+    | { ok: false; code: ErrCode; msg: string } {
+    const host = this.playersByClientId.get(hostClientId);
+    if (!host || !host.host) {
+      return { ok: false, code: "not_host", msg: "Yalnız ev sahibi maçı başlatabilir" };
+    }
+
+    // Remove any disconnected players from a prior match before starting a new one
+    for (const [cid, p] of this.playersByClientId.entries()) {
+      if (!p.connected) {
+        this.playersByClientId.delete(cid);
+      }
+    }
+
+    const connectedHumans = this.players.filter((p) => p.connected);
+    const canStart =
+      connectedHumans.length >= 2 ||
+      (connectedHumans.length >= 1 && this.config.fill_bots && this.config.max_players >= 2);
+
+    if (!canStart) {
+      return {
+        ok: false,
+        code: "bad_msg",
+        msg: "Başlatmak için en az 2 insan oyuncu veya bot doluluğu gerekir",
+      };
+    }
+
+    this.state = "playing";
+    const bySlot = new Map<number, PlayerRecord>();
+    for (const p of connectedHumans) {
+      p.ready = false;
+      bySlot.set(p.slot, p);
+    }
+
+    const slots: MatchSlot[] = [];
+    const humanSlots: number[] = [];
+    for (let s = 0; s < this.config.max_players; s++) {
+      const human = bySlot.get(s);
+      if (human) {
+        humanSlots.push(s);
+        slots.push({
+          slot: s,
+          kind: "human",
+          client_id: human.client_id,
+          name: human.name,
+        });
+      } else if (this.config.fill_bots) {
+        slots.push({
+          slot: s,
+          kind: "bot",
+          name: `Bot ${s + 1}`,
+          level: 1,
+        });
+      }
+    }
+
+    const payload: StartMatchPayload = {
+      t: "start",
+      seed,
+      arena: this.config.arena,
+      slots,
+      tick_rate: TICK_RATE,
+      ticks_per_frame: TICKS_PER_FRAME,
+      input_delay: INPUT_DELAY,
+      start_frame: 0,
+    };
+
+    return { ok: true, payload, humanSlots };
+  }
+
+  endMatch(): void {
+    this.state = "waiting";
+    for (const [cid, p] of this.playersByClientId.entries()) {
+      if (!p.connected) {
+        this.playersByClientId.delete(cid);
+      } else {
+        p.ready = false;
+      }
+    }
+  }
+
+  toLobbyState(forHost: boolean): LobbyStatePayload {
+    const payload: LobbyStatePayload = {
+      id: this.config.id,
+      name: this.config.name,
+      visibility: this.config.visibility,
+      listed: this.config.listed,
+      has_password: Boolean(this.config.password_hash),
+      max_players: this.config.max_players,
+      arena: this.config.arena,
+      fill_bots: this.config.fill_bots,
+      state: this.state,
+      players: this.players.map((p) => ({
+        slot: p.slot,
+        name: p.name,
+        ping_ms: p.ping_ms,
+        ready: p.ready,
+        host: p.host,
+        connected: p.connected,
+      })),
+    };
+    if (forHost) {
+      payload.invite_url = buildInviteUrl(this.config.id, this.config.invite_code);
+    }
+    return payload;
+  }
+
+  toSummary(): LobbySummary {
+    return {
+      id: this.config.id,
+      name: this.config.name,
+      visibility: this.config.visibility,
+      listed: this.config.listed,
+      has_password: Boolean(this.config.password_hash),
+      players: this.connectedCount,
+      max_players: this.config.max_players,
+      state: this.state,
+      arena: this.config.arena,
+    };
+  }
+}

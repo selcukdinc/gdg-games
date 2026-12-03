@@ -55,6 +55,16 @@ Oyunun görselleri ve 3B modelleri (`games/bug-bash-arena/assets/` altındaki UI
 - Konsept ve moodboard görselleri (`games/bug-bash-arena/assets/concepts/`, `games/bug-bash-arena/assets/style/`) **yapay zekâ ile üretilmiştir**.
 - Site görselleri (`site/assets/img/`): `og-image.png`, `favicon-32.png`, `favicon.svg`, `hero-grid.svg` proje içindir. `gdg-logo.png` ise **istisnadır** (bkz. Açık noktalar).
 
+## Google maskotları (v1.1, T-50)
+
+GDG on Campus topluluk projesi olarak Google maskotları kullanıldı (proje sahibinin beyanı; resmi Google ürünü değildir).
+
+| Varlık | Kaynak / Lisans | Atıf |
+| --- | --- | --- |
+| `games/bug-bash-arena/assets/models/chr_green.glb` — Android robotu | Google, CC BY 3.0 | The Android robot is reproduced or modified from work created and shared by Google and used according to terms described in the Creative Commons 3.0 Attribution License. |
+| `games/bug-bash-arena/assets/models/chr_blue.glb` — Dash esinli kuş | Flutter'ın maskotu Dash'ten esinlenen topluluk yapımı model | Flutter ve Dash, Google LLC'nin markalarıdır. Bu proje Google tarafından onaylanmamıştır. |
+| `chr_red.glb`, `chr_yellow.glb` — GDG `<` ve `>` maskotları | Bu proje için özgün (MIT) | GDG adı ve logosu Google'a aittir; topluluk kullanımı. |
+
 ## Kod
 
 Oyun ve vitrin kodu (GDScript, Python, shell, HTML/CSS/JS) Opus, Sonnet ve Haiku (Claude, Anthropic) ile birlikte Selçuk Dinç tarafından yazılmıştır ve MIT lisansı altındadır (repo `LICENSE` dosyasına bakın).

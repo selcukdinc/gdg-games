@@ -1,0 +1,127 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  AbuseTracker,
+  EmojiRateLimiter,
+  MAX_MESSAGE_BYTES,
+  MAX_MESSAGES_PER_SEC,
+  SlidingWindowRateLimiter,
+  computeMedianPing,
+  isMessageWithinSizeLimit,
+  isValidEmojiKey,
+  recordPingSample,
+  sanitizeLobbyName,
+  sanitizePlayerName,
+} from "../dist/limits.js";
+
+test("message size limit enforces 2 KB UTF-8 cap", () => {
+  assert.equal(isMessageWithinSizeLimit("a".repeat(MAX_MESSAGE_BYTES)), true);
+  assert.equal(isMessageWithinSizeLimit("a".repeat(MAX_MESSAGE_BYTES + 1)), false);
+  // Multi-byte UTF-8 characters (2 bytes each)
+  assert.equal(isMessageWithinSizeLimit("ş".repeat(1024)), true);
+  assert.equal(isMessageWithinSizeLimit("ş".repeat(1025)), false);
+});
+
+test("SlidingWindowRateLimiter enforces 40 msg/sec and resets after 1s", () => {
+  const limiter = new SlidingWindowRateLimiter(MAX_MESSAGES_PER_SEC, 1000);
+  const t0 = 10_000;
+  for (let i = 0; i < 40; i++) {
+    assert.equal(limiter.allow("c1", t0 + i), true);
+  }
+  // 41st message within 1s is rejected
+  assert.equal(limiter.allow("c1", t0 + 500), false);
+  // Different client unaffected
+  assert.equal(limiter.allow("c2", t0 + 500), true);
+  // After 1000ms past first message, allowed again
+  assert.equal(limiter.allow("c1", t0 + 1000), true);
+});
+
+test("EmojiRateLimiter enforces 1 emoji/sec per player", () => {
+  const limiter = new EmojiRateLimiter(1000);
+  assert.equal(limiter.allow("c1", 5000), true);
+  assert.equal(limiter.allow("c1", 5500), false);
+  assert.equal(limiter.allow("c1", 5999), false);
+  assert.equal(limiter.allow("c1", 6000), true);
+});
+
+test("name and emoji validation follow NETWORK §2 and §6", () => {
+  assert.equal(sanitizePlayerName("  Selçuk\x00\x07  "), "Selçuk");
+  assert.equal(sanitizePlayerName("A"), null);
+  assert.equal(sanitizePlayerName("12345678901234567890"), "1234567890123456");
+
+  assert.equal(sanitizeLobbyName("  GDG Arena\n "), "GDG Arena");
+  assert.equal(sanitizeLobbyName("   "), null);
+  assert.equal(sanitizeLobbyName("x".repeat(30)), "x".repeat(24));
+
+  assert.equal(isValidEmojiKey("dash_wave"), true);
+  assert.equal(isValidEmojiKey("gg_123"), true);
+  assert.equal(isValidEmojiKey("BadUpper"), false);
+  assert.equal(isValidEmojiKey("bad-dash"), false);
+  assert.equal(isValidEmojiKey("a".repeat(25)), false);
+});
+
+test("ping median keeps last 5 samples", () => {
+  const samples = [];
+  assert.equal(recordPingSample(samples, 40), 40);
+  assert.equal(recordPingSample(samples, 100), 70);
+  assert.equal(recordPingSample(samples, 20), 40);
+  assert.equal(recordPingSample(samples, 80), 60);
+  assert.equal(recordPingSample(samples, 60), 60); // [20, 40, 60, 80, 100] -> 60
+  // 6th sample drops 40 -> [100, 20, 80, 60, 10] sorted [10, 20, 60, 80, 100] -> 60
+  assert.equal(recordPingSample(samples, 10), 60);
+  assert.equal(samples.length, 5);
+  assert.equal(computeMedianPing([]), 0);
+});
+
+test("AbuseTracker enforces <= 3 open lobbies/IP, <= 5 creates/min/IP, and <= 200 total", () => {
+  const tracker = new AbuseTracker({ maxCreatePerMinPerIp: 5, maxOpenLobbiesPerIp: 3 });
+  const t0 = 100_000;
+
+  // 3 open lobbies allowed for ip1
+  assert.equal(tracker.reserveLobby("ip1", "l1", 0, t0).ok, true);
+  assert.equal(tracker.reserveLobby("ip1", "l2", 1, t0 + 100).ok, true);
+  assert.equal(tracker.reserveLobby("ip1", "l3", 2, t0 + 200).ok, true);
+
+  // 4th concurrent open lobby for ip1 rejected
+  const r4 = tracker.reserveLobby("ip1", "l4", 3, t0 + 300);
+  assert.equal(r4.ok, false);
+  if (!r4.ok) assert.equal(r4.code, "rate");
+
+  // Release 2 lobbies so concurrent count is 1, then create 2 more (total 5 creates in 1 min)
+  tracker.releaseLobby("l1");
+  tracker.releaseLobby("l2");
+  assert.equal(tracker.reserveLobby("ip1", "l4", 1, t0 + 400).ok, true);
+  assert.equal(tracker.reserveLobby("ip1", "l5", 2, t0 + 500).ok, true);
+
+  // Release l3 so concurrent count is 2 (< 3), but 6th create within 60s must be rejected
+  tracker.releaseLobby("l3");
+  const r6 = tracker.reserveLobby("ip1", "l6", 2, t0 + 600);
+  assert.equal(r6.ok, false);
+  if (!r6.ok) assert.equal(r6.code, "rate");
+
+  // After 60 seconds, ip1 can create again
+  assert.equal(tracker.reserveLobby("ip1", "l6", 2, t0 + 60_001).ok, true);
+
+  // Total open lobbies cap (200) blocks even a fresh IP
+  const rFull = tracker.reserveLobby("ip2", "l201", 200, t0 + 60_100);
+  assert.equal(rFull.ok, false);
+  if (!rFull.ok) assert.equal(rFull.code, "rate");
+});
+
+test("AbuseTracker enforces <= 8 WebSocket connections per IP and releases cleanly", () => {
+  const tracker = new AbuseTracker({ maxWsPerIp: 8 });
+  for (let i = 0; i < 8; i++) {
+    assert.equal(tracker.acquireWs("ip1", `c${i}`).ok, true);
+  }
+  const over = tracker.acquireWs("ip1", "c8");
+  assert.equal(over.ok, false);
+  if (!over.ok) assert.equal(over.code, "rate");
+
+  // Another IP is unaffected
+  assert.equal(tracker.acquireWs("ip2", "other0").ok, true);
+
+  // Releasing one slot allows a new connection
+  tracker.releaseWs("c0");
+  assert.equal(tracker.acquireWs("ip1", "c8").ok, true);
+  assert.equal(tracker.activeWsCount, 9);
+});

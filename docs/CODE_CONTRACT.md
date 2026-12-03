@@ -139,7 +139,7 @@ Tüm sinyaller `GameState` üzerinde. Parametre adları ve sırası sabittir.
 | Patlama süresi (ateş hücrede kalır) | 0.5 sn |
 | Zincir gecikmesi | 0.06 sn |
 | Kutu yoğunluğu | %70 |
-| Güçlendirme düşme olasılığı | %30; ağırlıklar: range 25, batch 25, cache 18, push 10, firewall 8, deploy 6, hotfix 8 |
+| Güçlendirme düşme olasılığı | %45 (T-56); ağırlıklar: range 24, batch 22, cache 12, push 14, firewall 9, deploy 13, hotfix 6 |
 | Hotfix | 10 sn ters kontrol |
 | Deploy | 15 sn; süre içinde koyulan bombalar fitille patlamaz, `action` ile patlar (sürenin sonunda hepsi patlar) |
 | Köşe kaydırma | hedef hücre doluysa ve dik eksende sapma ≤ 0.35 hücre ise oyuncu hizaya kaydırılır |

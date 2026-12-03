@@ -23,6 +23,9 @@ Değişiklik gerekiyorsa şefe sorulur; iki taraf da bu belgeye göre yazar.
 - Parola: yalnız SHA-256 özeti DO'da saklanır; düz metin loglanmaz.
 - Sınırlar: mesaj ≤ 2 KB; istemci başına ≤ 40 mesaj/sn (aşan bağlantı kapatılır, kod 4008); emoji ≤ 1/sn/oyuncu;
   lobi adı ≤ 24 karakter; boşta 10 dk kalan lobi kapanır; maç bitince lobi bekleme odasına döner.
+- Kötüye kullanım sınırları (IP `CF-Connecting-IP` SHA-256 özeti ile, düz IP saklanmaz): IP başına lobi oluşturma ≤ 20/dk,
+  aynı anda açık lobi ≤ 12, sunucu genelinde toplam açık lobi ≤ 200 (aşım → HTTP 429); IP başına eşzamanlı WS bağlantısı ≤ 48 (kampüs NAT: bir salon tek IP)
+  (aşım → `err: rate`, kapatma kodu 4008). `LobbyIndex`'te 2 dk boyunca durum güncellemesi gelmeyen bayat lobiler listeden düşer.
 
 ## 3. HTTP uç noktaları (JSON)
 
@@ -107,3 +110,27 @@ players: [{slot, name, ping_ms, ready, host, connected}], invite_url?}` (`invite
   parola, davet) — `node --test` ile; ve `wrangler dev` üzerinde 2 sahte istemcili uçtan uca betik `tools/net_e2e.py`.
 - İstemci: GUT — komut kodlama/çözme, kare tamponu, aynı `fr` dizisini iki ayrı `GameState`'e uygulayınca aynı özet
   (determinizm testi, botlu 4 oyuncu, 2000 tick).
+
+## 9. Çalıştırma
+
+### Yerel geliştirme
+```bash
+# 1. Sunucu geliştirme bağımlılıklarını kur (yalnız @cloudflare/workers-types ve typescript)
+npm --prefix server install
+
+# 2. Yerel Worker + Durable Objects + statik site sunucusunu başlat (varsayılan http://127.0.0.1:8787)
+npx --yes wrangler@4 dev
+```
+
+### Testler ve derleme doğrulama
+```bash
+# Saf mantık birim testleri (Workers çalışma zamanına bağımlı değil)
+npx tsc -p server
+node --test server/test
+
+# Uçtan uca test (wrangler dev üzerinde 2 sahte istemci, yalnız Python 3 stdlib)
+python3 tools/net_e2e.py
+
+# Worker paketleme doğrulaması (canlıya yükleme yapmaz)
+npx --yes wrangler@4 deploy --dry-run --outdir /tmp/gdg-games-worker-dryrun
+```
