@@ -10,6 +10,7 @@ const MAX_DECODE_BYTES := 16 * 1024 # sunucudan gelen en fazla ham boyut
 const LOCAL_PATH := "user://avatar.bin"
 const PREFS_PATH := "user://online_prefs.cfg"
 
+const MAX_DIM := 256                # sunucu ile aynı üst sınır (MAX_AVATAR_DIM)
 const WEBP_QUALITIES := [0.82, 0.72, 0.60, 0.48, 0.36, 0.24, 0.14]
 const JPEG_QUALITIES := [0.82, 0.70, 0.55, 0.40, 0.25, 0.15]
 
@@ -137,8 +138,63 @@ static func load_from_file(path: String) -> PackedByteArray:
 
 
 ## Sunucudan veya yerel dosyadan gelen baytları güvenli şekilde ImageTexture'a çözer.
+## Başlıktan genişlik/yükseklik okur (PNG / JPEG / WebP). Bilinmiyor/bozuksa (-1, -1).
+static func peek_dims(bytes: PackedByteArray) -> Vector2i:
+	var unknown := Vector2i(-1, -1)
+	var n := bytes.size()
+	match detect_mime(bytes):
+		"image/png":
+			if n < 24:
+				return unknown
+			var w := (bytes[16] << 24) | (bytes[17] << 16) | (bytes[18] << 8) | bytes[19]
+			var h := (bytes[20] << 24) | (bytes[21] << 16) | (bytes[22] << 8) | bytes[23]
+			return Vector2i(w, h)
+		"image/webp":
+			if n < 30:
+				return unknown
+			var fourcc := bytes.slice(12, 16).get_string_from_ascii()
+			if fourcc == "VP8X":
+				var cw := 1 + (bytes[24] | (bytes[25] << 8) | (bytes[26] << 16))
+				var ch := 1 + (bytes[27] | (bytes[28] << 8) | (bytes[29] << 16))
+				return Vector2i(cw, ch)
+			if fourcc == "VP8 ":
+				var vw := (bytes[26] | (bytes[27] << 8)) & 0x3fff
+				var vh := (bytes[28] | (bytes[29] << 8)) & 0x3fff
+				return Vector2i(vw, vh)
+			if fourcc == "VP8L" and bytes[20] == 0x2f:
+				var b1 := bytes[21]
+				var b2 := bytes[22]
+				var b3 := bytes[23]
+				var b4 := bytes[24]
+				var lw := (b1 | ((b2 & 0x3f) << 8)) + 1
+				var lh := (((b2 >> 6) | (b3 << 2) | ((b4 & 0x0f) << 10))) + 1
+				return Vector2i(lw, lh)
+			return unknown
+		"image/jpeg":
+			var i := 2
+			while i + 9 < n:
+				if bytes[i] != 0xFF:
+					return unknown
+				var m := bytes[i + 1]
+				if m == 0xFF:
+					i += 1
+					continue
+				if m >= 0xC0 and m <= 0xCF and m != 0xC4 and m != 0xC8 and m != 0xCC:
+					var jh := (bytes[i + 5] << 8) | bytes[i + 6]
+					var jw := (bytes[i + 7] << 8) | bytes[i + 8]
+					return Vector2i(jw, jh)
+				var seg := (bytes[i + 2] << 8) | bytes[i + 3]
+				i += 2 + seg
+			return unknown
+	return unknown
+
+
 static func decode_bytes(bytes: PackedByteArray) -> ImageTexture:
 	if not is_valid_avatar_bytes(bytes, MAX_DECODE_BYTES):
+		return null
+	# Savunma derinliği: decode'dan ÖNCE başlıktaki boyutu oku (decompression bomb: küçük dosya, dev piksel).
+	var hdr := peek_dims(bytes)
+	if hdr.x <= 0 or hdr.y <= 0 or hdr.x > MAX_DIM or hdr.y > MAX_DIM:
 		return null
 	var img := Image.new()
 	var err := ERR_FILE_UNRECOGNIZED
@@ -151,7 +207,7 @@ static func decode_bytes(bytes: PackedByteArray) -> ImageTexture:
 			err = img.load_png_from_buffer(bytes)
 	if err != OK or img.is_empty():
 		return null
-	if img.get_width() > 256 or img.get_height() > 256:
+	if img.get_width() > MAX_DIM or img.get_height() > MAX_DIM:
 		return null
 	return ImageTexture.create_from_image(img)
 

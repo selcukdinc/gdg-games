@@ -150,3 +150,20 @@ func test_fake_server_avatar_broadcast_late_join_remove_and_rate_limit() -> void
 
 	host.free()
 	guest.free()
+
+
+func test_peek_dims_reads_png_header_and_rejects_oversized_before_decode() -> void:
+	var small := Image.create(96, 96, false, Image.FORMAT_RGBA8)
+	var png_small := small.save_png_to_buffer()
+	assert_eq(AvatarStore.peek_dims(png_small), Vector2i(96, 96))
+	assert_not_null(AvatarStore.decode_bytes(png_small), "96x96 PNG kabul edilmeli")
+	# 300x10: küçük dosya ama sınır dışı boyut — decode'a girmeden reddedilmeli
+	var wide := Image.create(300, 10, false, Image.FORMAT_RGBA8)
+	var png_wide := wide.save_png_to_buffer()
+	assert_eq(AvatarStore.peek_dims(png_wide), Vector2i(300, 10))
+	assert_null(AvatarStore.decode_bytes(png_wide), "256 px üstü PNG reddedilmeli")
+
+
+func test_peek_dims_unknown_for_garbage() -> void:
+	var junk := PackedByteArray([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+	assert_eq(AvatarStore.peek_dims(junk), Vector2i(-1, -1))
