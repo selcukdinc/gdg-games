@@ -41,13 +41,18 @@ class Local extends CommandSource:
 class Online extends CommandSource:
 	var engine: LockstepEngine
 	var client: NetClient
+	## Yerel oyuncunun maç içindeki slotu (ev sahibi 0, misafir 1..3)
+	var local_player_slot: int = 0
+	## Yerel klavye/gamepad/dokunmatik girdisinin okunduğu InputRouter slotu
 	var local_input_slot: int = 0
 
 	func _init(p_client: NetClient, start_msg: Dictionary, p_input_slot := 0) -> void:
 		client = p_client
-		local_input_slot = p_input_slot
+		local_player_slot = client.my_slot
+		local_input_slot = clampi(p_input_slot, 0, 3)
+		InputRouter.setup_online_local(local_input_slot)
 		engine = LockstepEngine.new()
-		engine.setup_from_start(start_msg, client.my_slot)
+		engine.setup_from_start(start_msg, local_player_slot)
 		client.frame_received.connect(_on_frame)
 		client.catchup_received.connect(_on_catchup)
 		client.player_left.connect(_on_player_left)
@@ -80,6 +85,7 @@ class Online extends CommandSource:
 		engine.schedule_player_left(slot, from_frame)
 
 	func cleanup() -> void:
+		InputRouter.reset_default_assignments()
 		if is_instance_valid(client):
 			if client.frame_received.is_connected(_on_frame):
 				client.frame_received.disconnect(_on_frame)

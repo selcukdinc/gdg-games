@@ -4,7 +4,7 @@
 class_name TouchControls
 extends CanvasLayer
 
-const SLOT := 0
+var _slot: int = 0
 const DIR := "res://assets/ui/touch/"
 const JOY_SIZE := 180.0
 const KNOB_SIZE := 84.0
@@ -27,6 +27,15 @@ var _joy_origin := Vector2.ZERO
 var _dir := ""
 var _btn_touch := {}   # dokunuş index -> "bomb" | "action"
 var _active := false
+
+
+func set_slot(slot: int) -> void:
+	_set_dir("")
+	_slot = clampi(slot, 0, 3)
+
+
+func get_slot() -> int:
+	return _slot
 
 
 func setup(overlay: Node, hud: Node) -> void:
@@ -129,11 +138,11 @@ func _on_touch(e: InputEventScreenTouch) -> void:
 		elif _hit(_bomb, e.position):
 			_btn_touch[e.index] = "bomb"
 			_bomb.texture = _tex.get("btn_bomb_pressed", _bomb.texture)
-			InputRouter.touch_edge(SLOT, "bomb")
+			InputRouter.touch_edge(_slot, "bomb")
 		elif _hit(_action, e.position):
 			_btn_touch[e.index] = "action"
 			_action.texture = _tex.get("btn_action_pressed", _action.texture)
-			InputRouter.touch_edge(SLOT, "action")
+			InputRouter.touch_edge(_slot, "action")
 		elif e.position.x < _vp().x * 0.5 and _joy_touch == -1:
 			_joy_touch = e.index
 			_joy_origin = e.position
@@ -168,10 +177,10 @@ func _set_dir(d: String) -> void:
 	if d == _dir:
 		return
 	if _dir != "":
-		Input.action_release(InputRouter.action_name(SLOT, _dir))
+		Input.action_release(InputRouter.action_name(_slot, _dir))
 	_dir = d
 	if _dir != "":
-		Input.action_press(InputRouter.action_name(SLOT, _dir))
+		Input.action_press(InputRouter.action_name(_slot, _dir))
 
 
 func _release_all() -> void:

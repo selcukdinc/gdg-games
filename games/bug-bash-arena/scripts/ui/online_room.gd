@@ -120,6 +120,7 @@ func _build() -> void:
 		else:
 			eb.text = str(e["label"])
 			eb.add_theme_font_size_override("font_size", 13)
+		eb.focus_entered.connect(Audio.ui_move)
 		eb.pressed.connect(func() -> void: _client.send_emoji(k))
 		_emoji_grid.add_child(eb)
 
@@ -266,6 +267,7 @@ func _refresh() -> void:
 				kick_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
 				kick_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 				kick_btn.add_theme_font_size_override("font_size", 14)
+				kick_btn.focus_entered.connect(Audio.ui_move)
 				kick_btn.pressed.connect(func() -> void: _client.send_kick(s))
 				row.add_child(kick_btn)
 		else:
@@ -280,6 +282,15 @@ func _refresh() -> void:
 	_start_btn.disabled = not can_start
 	_copy_btn.visible = _lobby.has("invite_url") and not str(_lobby.get("invite_url", "")).is_empty()
 	_ready_btn.text = "Hazır Değil" if _ready_on else "Hazır"
+	if get_viewport() != null and get_viewport().gui_get_focus_owner() == null:
+		UiKit.focus_first(self)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel"):
+		get_viewport().set_input_as_handled()
+		Audio.ui_back()
+		_leave()
 
 
 func _process(_delta: float) -> void:

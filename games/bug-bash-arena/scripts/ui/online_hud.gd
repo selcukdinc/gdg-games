@@ -37,6 +37,10 @@ func setup(view: ArenaView, state: GameState, client: NetClient, start_msg: Dict
 	for entry: Dictionary in start_msg.get("slots", []):
 		_names_by_slot[int(entry.get("slot", 0))] = str(entry.get("name", "P%d" % (int(entry.get("slot", 0)) + 1)))
 	_build()
+	if is_instance_valid(_view) and _view.command_source is CommandSource.Online:
+		var touch := _view.get_node_or_null("Touch")
+		if touch != null and touch.has_method("set_slot"):
+			touch.call("set_slot", (_view.command_source as CommandSource.Online).local_input_slot)
 	_refresh_pings(client.current_lobby)
 	if get_viewport() != null:
 		get_viewport().size_changed.connect(_layout)
