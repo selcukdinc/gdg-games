@@ -15,7 +15,7 @@ signal welcome_received(you: Dictionary, lobby: Dictionary)
 signal lobby_updated(lobby: Dictionary)
 signal match_started(start_msg: Dictionary)
 signal frame_received(frame: int, commands: Array)
-signal catchup_received(from_frame: int, frames: Array)
+signal catchup_received(from_frame: int, frames: Array, events: Array)
 signal emoji_received(slot: int, key: String)
 signal player_left(slot: int, from_frame: int)
 signal match_ended_net(reason: String)
@@ -29,6 +29,8 @@ var is_host: bool = false
 var host_key: String = ""
 var current_lobby_id: String = ""
 var current_lobby: Dictionary = {}
+## Boşsa NetProtocol.build_id() kullanılır; testlerde sürüm uyuşmazlığı simülasyonu için ezilebilir.
+var client_version: String = ""
 
 ## Testlerde gerçek soket yerine bellekteki FakeServer kullanılır.
 var fake_server: FakeServer = null
@@ -71,6 +73,10 @@ func set_player_name(raw: String) -> String:
 	if NetProtocol.is_valid_name(clean):
 		NetProtocol.save_player_name(clean)
 	return clean
+
+
+func effective_build_id() -> String:
+	return client_version if not client_version.is_empty() else NetProtocol.build_id()
 
 
 func is_ws_open() -> bool:
@@ -119,6 +125,7 @@ func create_lobby(opts: Dictionary) -> void:
 		"max_players": clampi(int(opts.get("max_players", 4)), 2, 4),
 		"arena": NetProtocol.local_arena_to_net(str(opts.get("arena", "hackathon"))),
 		"fill_bots": bool(opts.get("fill_bots", true)),
+		"v": effective_build_id(),
 	}
 	var pw := str(opts.get("password", ""))
 	if not pw.is_empty():
@@ -191,6 +198,7 @@ func _open_ws_attempt() -> void:
 		"password": str(_last_connect_opts.get("password", "")),
 		"invite": str(_last_connect_opts.get("invite", "")),
 		"host_key": str(_last_connect_opts.get("host_key", "")),
+		"v": effective_build_id(),
 	}
 
 	if fake_server != null:
@@ -204,9 +212,9 @@ func _open_ws_attempt() -> void:
 			_fake_connected = false
 			var code_str := str(res.get("code", ""))
 			var msg := str(res.get("msg", "Bağlantı reddedildi."))
-			if code_str in ["bad_password", "not_found", "full", "bad_msg"]:
+			if code_str in ["bad_password", "not_found", "full", "bad_msg", "version"]:
 				_fatal_server_err = true
-				ws_disconnected.emit(4003, msg)
+				ws_disconnected.emit(4010 if code_str == "version" else 4003, msg)
 			else:
 				_handle_unexpected_close(1006, msg)
 		return
@@ -238,7 +246,7 @@ func is_reconnecting() -> bool:
 func _handle_unexpected_close(code: int, reason: String) -> void:
 	_last_disconnect_code = code
 	_last_disconnect_reason = reason
-	var can_retry := not _manual_close and not _fatal_server_err and not _last_connect_opts.is_empty() and code != 4008
+	var can_retry := not _manual_close and not _fatal_server_err and not _last_connect_opts.is_empty() and code != 4008 and code != 4009 and code != 4010
 	if can_retry and _reconnect_attempt < MAX_RECONNECT_ATTEMPTS:
 		_reconnect_attempt += 1
 		var delay_idx := mini(_reconnect_attempt - 1, reconnect_delays.size() - 1)
@@ -354,7 +362,7 @@ func _on_raw_message(raw: String) -> void:
 		"fr":
 			frame_received.emit(int(msg.get("f", 0)), msg.get("c", []))
 		"catchup":
-			catchup_received.emit(int(msg.get("from_f", 0)), msg.get("frames", []))
+			catchup_received.emit(int(msg.get("from_f", 0)), msg.get("frames", []), msg.get("events", []))
 		"emoji":
 			var k := str(msg.get("k", ""))
 			if NetProtocol.is_allowed_emoji(k):
@@ -366,7 +374,7 @@ func _on_raw_message(raw: String) -> void:
 			match_ended_net.emit(str(msg.get("reason", "")))
 		"err":
 			var err_code := str(msg.get("code", "err"))
-			if err_code in ["bad_password", "not_found", "full", "rate"]:
+			if err_code in ["bad_password", "not_found", "full", "rate", "version"]:
 				_fatal_server_err = true
 			server_error.emit(err_code, str(msg.get("msg", "Sunucu hatası.")))
 

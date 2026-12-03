@@ -651,3 +651,94 @@ func test_invite_link_flow_direct_password_and_errors() -> void:
 	await wait_process_frames(2)
 	assert_true(has_back, "Lobilere dön düğmesi görünmeli")
 	assert_eq(menu._status_lbl.text, "Lobi bulunamadı.")
+
+
+# ---- 9. T-54d: Sürüm el sıkışması (build_id + err version -> yenile ekranı)
+
+func test_build_id_is_deterministic_and_includes_version() -> void:
+	var b1 := NetProtocol.build_id()
+	var b2 := NetProtocol.build_id()
+	assert_eq(b1, b2, "build_id çağrılar arasında kararlı olmalı")
+	var app_ver := str(ProjectSettings.get_setting("application/config/version", "0.0.0"))
+	assert_true(b1.begins_with(app_ver + "-"), "build_id proje sürümüyle başlamalı: %s" % b1)
+	assert_eq(b1.length(), app_ver.length() + 1 + 8, "sürüm + '-' + 8 hane hex FNV-1a")
+
+
+func test_version_mismatch_shows_reload_screen_without_retry() -> void:
+	var srv := FakeServer.new()
+	var info := srv.create_lobby({
+		"name": "Yeni Sürüm Odası",
+		"visibility": "public",
+		"listed": true,
+		"max_players": 4,
+		"arena": "hackathon",
+		"fill_bots": true,
+		"v": "9.9.9-deadbeef",
+	})
+	var lid := str(info["id"])
+
+	var cli := OnlineSession.ensure_client(get_tree())
+	cli.fake_server = srv
+	cli.client_id = "old-client-uuid"
+	cli.set_player_name("EskiIstemci")
+	cli.client_version = NetProtocol.build_id()
+	var retry_box := {"n": 0}
+	cli.ws_reconnecting.connect(func(_a: int, _m: int) -> void: retry_box["n"] = int(retry_box["n"]) + 1)
+
+	var menu := _add((load("res://scenes/online.tscn") as PackedScene).instantiate()) as OnlineMenu
+	await wait_process_frames(3)
+	cli.connect_lobby(lid)
+	await wait_process_frames(2)
+
+	assert_eq(menu.current_screen(), "version", "sürüm uyuşmazlığında yenile ekranı açılmalı")
+	assert_eq(int(retry_box["n"]), 0, "sürüm uyuşmazlığında yeniden bağlanma denenmemeli")
+	var has_reload := false
+	var has_msg := false
+	for b in menu.find_children("*", "Button", true, false):
+		if (b as Button).text == "Yenile":
+			has_reload = true
+	for l in menu.find_children("*", "Label", true, false):
+		if (l as Label).text.find("sayfayı yenile") >= 0:
+			has_msg = true
+	assert_true(has_reload, "Yenile düğmesi görünmeli")
+	assert_true(has_msg, "sürüm uyarısı metni görünmeli")
+
+
+func test_lockstep_catchup_applies_left_events_at_exact_from_f() -> void:
+	var start_msg := {
+		"seed": 314159,
+		"arena": "hackathon",
+		"slots": [
+			{"slot": 0, "kind": "human", "name": "P1"},
+			{"slot": 1, "kind": "human", "name": "P2"},
+			{"slot": 2, "kind": "bot", "name": "Bot 3", "level": 1},
+		],
+		"tick_rate": 60,
+		"ticks_per_frame": 3,
+		"input_delay": 2,
+		"start_frame": 0,
+	}
+	var continuous := LockstepEngine.new()
+	var rejoined := LockstepEngine.new()
+	continuous.setup_from_start(start_msg, 0)
+	rejoined.setup_from_start(start_msg, 0)
+	continuous.start_round()
+	rejoined.start_round()
+
+	var catchup_frames: Array = []
+	for f in 50:
+		if f == 15:
+			continuous.schedule_player_left(1, 15)
+		var c := [[[1, 0, 0, 0], [0, 0, 0, 0], [0, 1, 0, 0]], null, null] if f % 3 == 0 else [null, null, null]
+		continuous.apply_frame_sync(f, c)
+		if f < 10:
+			rejoined.apply_frame_sync(f, c)
+		else:
+			catchup_frames.append({"f": f, "c": c})
+
+	var events := [{"t": "left", "slot": 1, "from_f": 15}]
+	var applied := rejoined.apply_catchup(10, catchup_frames, events)
+	assert_eq(applied, 40)
+	assert_true(rejoined.bots.has(1), "slot 1 from_f=15 karesinde bota devredilmiş olmalı")
+	assert_eq(LockstepEngine.compute_state_hash(rejoined.state), LockstepEngine.compute_state_hash(continuous.state),
+		"left olaylı catchup sonrası durum özeti kesintisiz istemciyle birebir eşit olmalı")

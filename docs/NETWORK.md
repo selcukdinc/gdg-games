@@ -33,14 +33,15 @@ Değişiklik gerekiyorsa şefe sorulur; iki taraf da bu belgeye göre yazar.
 | --- | --- | --- | --- |
 | GET | `/api/health` | — | `{ok: true, version}` |
 | GET | `/api/lobbies` | — | `{lobbies: [{id, name, visibility, has_password, players, max_players, state, arena}]}` — yalnız `listed: true` olanlar |
-| POST | `/api/lobbies` | `{name, visibility: "public"\|"private", password?: string, listed: bool, max_players: 2..4, arena: "hackathon"\|"campus", fill_bots: bool}` | `{id, invite_code, invite_url, host_key}` |
+| POST | `/api/lobbies` | `{name, visibility: "public"\|"private", password?: string, listed: bool, max_players: 2..4, arena: "hackathon"\|"campus", fill_bots: bool, v?: string}` | `{id, invite_code, invite_url, host_key}` |
 | GET | `/api/lobbies/:id` | — | tek lobi özeti (listede olmasa da id bilen görür) |
-| GET (WS) | `/api/lobbies/:id/ws` | `?client_id=&name=&password=&invite=&host_key=` | WebSocket yükseltme |
+| GET (WS) | `/api/lobbies/:id/ws` | `?client_id=&name=&password=&invite=&host_key=&v=` | WebSocket yükseltme |
 
 - `visibility: "public"` → parolasız herkes katılır. `"private"` → `password` VEYA geçerli `invite` kodu gerekir.
 - `listed`: private lobi de listede görünebilir (kilit simgesiyle); `false` ise yalnız davet linkiyle bulunur.
 - `invite_url` = `https://games.selcukdinc.dev/games/bug-bash-arena/?join=<id>&invite=<invite_code>`. Oyun açılışta bu
   sorgu parametrelerini okur (web'de `JavaScriptBridge`) ve doğrudan katılma ekranına gider.
+- `v`: istemcinin `NetProtocol.build_id()` değeri (`application/config/version` + BotBrain/MatchConfig/GameState FNV-1a özeti); sürüm uyuşmazlığında (`err: version` / kapatma kodu `4010`) istemci yenileme ekranı gösterir.
 - `host_key` yalnız lobiyi açana döner; ev sahibi yetkisi (başlat, at, ayar) için WS'de gönderilir.
 - CORS: aynı origin; `games.selcukdinc.dev` ve `*.selcukdinc2508.workers.dev` önizlemeleri.
 
@@ -71,7 +72,7 @@ Sunucu → istemci:
 | `emoji` | `slot, k` | herkese yayılır (bekleme odasında ve maçta) |
 | `left` | `slot` | oyuncu ayrıldı; maçta o slot bot olarak devam eder (`level: 1`), herkes aynı karede devralır: `from_f` alanıyla |
 | `end` | `reason` | maç bitti / lobi kapandı |
-| `err` | `code, msg` | `bad_password`, `full`, `not_found`, `not_host`, `rate`, `bad_msg` |
+| `err` | `code, msg` | `bad_password`, `full`, `not_found`, `not_host`, `rate`, `bad_msg`, `version` |
 
 `LobbyState` = `{id, name, visibility, listed, has_password, max_players, arena, fill_bots, state: "waiting"|"playing",
 players: [{slot, name, ping_ms, ready, host, connected}], invite_url?}` (`invite_url` yalnız ev sahibine).

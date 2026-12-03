@@ -78,8 +78,8 @@ class Online extends CommandSource:
 	func _on_frame(frame: int, commands: Array) -> void:
 		engine.push_frame(frame, commands)
 
-	func _on_catchup(from_frame: int, frames: Array) -> void:
-		engine.apply_catchup(from_frame, frames)
+	func _on_catchup(from_frame: int, frames: Array, events: Array) -> void:
+		engine.apply_catchup(from_frame, frames, events)
 
 	func _on_player_left(slot: int, from_frame: int) -> void:
 		engine.schedule_player_left(slot, from_frame)

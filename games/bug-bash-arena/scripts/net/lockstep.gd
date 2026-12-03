@@ -158,9 +158,15 @@ func apply_frame_sync(frame: int, commands_by_slot: Array) -> bool:
 	return true
 
 
-## Maç içi yeniden bağlanmada sunucudan gelen catchup{from_f, frames} karelerini besler ve hızla yakalar.
-## Her eleman `{"f": int, "c": Array}` veya doğrudan `c: Array` (from_f + i) olabilir. Uygulanan kare sayısını döndürür.
-func apply_catchup(from_frame: int, frames: Array) -> int:
+## Maç içi yeniden bağlanmada sunucudan gelen catchup{from_f, frames, events?} karelerini besler ve hızla yakalar.
+## Her eleman `{"f": int, "c": Array}` veya doğrudan `c: Array` (from_f + i) olabilir.
+## `events`: `[{"t": "left", "slot": int, "from_f": int}]` — ilgili from_f karesinde bot devri olarak uygulanır.
+func apply_catchup(from_frame: int, frames: Array, events: Array = []) -> int:
+	for ev_raw: Variant in events:
+		if ev_raw is Dictionary:
+			var ev: Dictionary = ev_raw
+			if str(ev.get("t", "")) == "left":
+				schedule_player_left(int(ev.get("slot", -1)), int(ev.get("from_f", from_frame)))
 	for i in frames.size():
 		var item: Variant = frames[i]
 		if item is Dictionary:
