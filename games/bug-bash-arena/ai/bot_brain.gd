@@ -14,15 +14,29 @@ const PARAMS := {
 	Level.MEDIUM: {"reaction": 0.25, "error": 0.08, "aggression": 0.5, "careless": 0.0},
 	Level.HARD: {"reaction": 0.10, "error": 0.02, "aggression": 0.85, "careless": 0.0},
 }
-const SAFETY_MARGIN := 0.18       # bir hücreye ateşten bu kadar önce varılmalı (sn)
+static var SAFETY_MARGIN := 0.18       # bir hücreye ateşten bu kadar önce varılmalı (sn)
 const SPEED_FACTOR := 0.8         # hizalama payı: gerçek hızın %80'i ile hesapla
-const MIN_OPEN_AREA := 4         # kaçış hedefi çıkmaz sokak olmasın: en az bu kadar bağlı güvenli hücre
-const MAX_ESCAPE_STEPS := 5      # bomba koyduktan sonra güvenli hücreye en çok bu kadar adım (rakip kıstırmasın)
+static var MIN_OPEN_AREA := 4         # kaçış hedefi çıkmaz sokak olmasın: en az bu kadar bağlı güvenli hücre
+static var OPENING_BOMBS := 0            # dar kaçış istisnası yalnız turun ilk bu kadar bombası için
+static var SAFE_ENEMY_DIST := 6         # dar kaçışla bomba için rakip en az bu kadar uzakta olmalı
+static var ENCLOSED_CELLS := 8          # ulaşılabilir bölge bu kadar hücreden küçükse bot sıkışık sayılır
+static var TRAP_REACTION := 0.3          # rakibin tehlikeyi fark edip harekete geçmesi için varsayılan insan tepki süresi (sn)
+static var TRAP_STEPS := 6                # rakibin kaçışını hesaplarken en çok adım
+static var CRATE_OPEN_AREA := 8          # yalnız kutu için koyulan bombada kaçış alanı en az bu kadar
+static var RAMP_START := 9999.0             # tur bu saniyeden sonra bot giderek daha çok risk alır
+static var RAMP_LEN := 40.0               # ...ve bu sürede tam riske ulaşır
+static var RAMP_ENEMY := 4.0              # tam riskte rakibe (kıstırılmamış) bomba değerine eklenen
+static var CARELESS_SCALE := 0.0          # Kolay'ın dikkatsiz bomba olasılığı çarpanı
+static var REFLEX := 0.4                # tehlike fark edilince yeniden planlama gecikmesi = tepki süresi x bu (0 = refleks yok)
+static var BOMB_GAP := 0.0               # kendi iki bombam arasında en az bekleme (sn)
+static var BOMB_CROWD_DIST := 5          # kutu için bomba koyarken çevrede başka bomba olmamalı
+static var MAX_ESCAPE_STEPS := 5      # bomba koyduktan sonra güvenli hücreye en çok bu kadar adım (rakip kıstırmasın)
 const SITE_RADIUS := 12           # bomba yeri/güçlendirme aramasında en çok adım
 const DIRS := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
 
 ## Yalnızca simülasyon/ayar için: >= 0 ise hata olasılığını ezer
 static var debug_error := -1.0
+static var stats := {"trap_sites": 0, "hit_sites": 0, "trap_commits": 0}
 
 var slot: int
 var level: int
@@ -38,9 +52,19 @@ var _goal_cell := Vector2i(-1, -1)
 var _goal_action := ""            # "bomb" | "kick" | ""
 var _kick_dir := Vector2i.ZERO
 var _goal_careless := false
+var _goal_need := -1
+var _risk := 0.0
+var _escape_goal := Vector2i(-1, -1)   # kaçış hedefine bağlılık: iki hedef arasında gidip gelme (titreme) ölümcül
 var _last_round := -1
 var _last_pos := Vector2.ZERO
 var _stuck := 0.0
+var _enclosed := false
+var _clock := 0.0
+var _last_bomb_t := -99.0
+var _escaping := false   # son plan bir kaçış planı mı
+var _kick_spent := 0.0     # bu tekmeleme denemesinde harcanan süre
+var _kick_last := -99.0
+var _opening_bombs := 0   # bu turda koyduğum bomba sayısı (açılış istisnası için)
 
 
 func _init(p_slot: int, p_level: int, p_seed: int = 0) -> void:
@@ -50,7 +74,7 @@ func _init(p_slot: int, p_level: int, p_seed: int = 0) -> void:
 	reaction = prm["reaction"]
 	error_p = prm["error"] if debug_error < 0.0 else debug_error
 	aggression = prm["aggression"]
-	careless_p = prm["careless"]
+	careless_p = prm["careless"] * CARELESS_SCALE
 	rng.seed = p_seed + p_slot * 7919
 
 
@@ -62,9 +86,15 @@ func command(state: GameState) -> PlayerCommand:
 		return cmd
 	if state.round_index() != _last_round:
 		_last_round = state.round_index()
+		_opening_bombs = 0
 		_clear_plan()
 		_timer = reaction * rng.randf_range(0.5, 1.0)
 	_timer -= GameState.TICK
+	_clock += GameState.TICK
+	# Refleks: planım kaçış değilken yeni bir tehlike belirirse (rakip bomba) tepki süresinin bir kısmı sonra yeniden planla
+	if REFLEX > 0.0 and not _escaping and int(_clock * 60.0) % 4 == 0 and _timer > reaction * REFLEX:
+		if state.danger_map()[_idx(p.cell())] != INF:
+			_timer = reaction * REFLEX
 	# Takılma tespiti: yol var ama konum değişmiyor
 	if not _path.is_empty() and p.pos.distance_to(_last_pos) < 0.001:
 		_stuck += GameState.TICK
@@ -135,7 +165,7 @@ func _shuffled_dirs() -> Array:
 	return a
 
 
-func _bfs(state: GameState, dmap: PackedFloat32Array, start: Vector2i, speed: float, bombs: Dictionary, max_steps := 40) -> Dictionary:
+func _bfs(state: GameState, dmap: PackedFloat32Array, start: Vector2i, speed: float, bombs: Dictionary, max_steps := 40, delay := 0.0) -> Dictionary:
 	var dist := {start: 0}
 	var parent := {}
 	var dirs := _shuffled_dirs()
@@ -152,7 +182,7 @@ func _bfs(state: GameState, dmap: PackedFloat32Array, start: Vector2i, speed: fl
 			var n := cur + d
 			if dist.has(n) or not _passable(state, n, bombs, start):
 				continue
-			var t := (k + 1) * step_t
+			var t := delay + (k + 1) * step_t
 			var dn := dmap[_idx(n)]
 			if dn != INF and t + SAFETY_MARGIN >= dn:
 				continue
@@ -199,15 +229,26 @@ func _escape_area(state: GameState, p: PlayerState, cell: Vector2i, bombs: Dicti
 	var best := 0
 	for c: Vector2i in res["dist"]:
 		if hyp[_idx(c)] == INF:
-			best = maxi(best, _open_area(state, hyp, c, hyp_bombs, MIN_OPEN_AREA))
+			best = maxi(best, _open_area(state, hyp, c, hyp_bombs, maxi(MIN_OPEN_AREA, CRATE_OPEN_AREA)))
 	return best
 
 
 ## Kaçış hedefi geniş olmalı (çıkmaz sokakta rakip bomba koyup kıstırabilir). Gevşetme denendi
 ## (açılış istisnası): kendi kendini öldürme %9'dan %24-27'ye çıktı, bu yüzden katı.
-func _escape_exists(state: GameState, p: PlayerState, cell: Vector2i, bombs: Dictionary) -> bool:
+func _nearest_enemy_dist(state: GameState, p: PlayerState, cell: Vector2i) -> int:
+	var best := 999
+	for o: PlayerState in state.players():
+		if o.alive and o.id != p.id:
+			best = mini(best, absi(o.cell().x - cell.x) + absi(o.cell().y - cell.y))
+	return best
+
+
+func _escape_exists(state: GameState, p: PlayerState, cell: Vector2i, bombs: Dictionary, need := -1) -> bool:
 	var area := _escape_area(state, p, cell, bombs)
-	return area >= MIN_OPEN_AREA
+	if area >= (MIN_OPEN_AREA if need < 0 else need):
+		return true
+	# Dar kaçış (ör. doğuş cebi): yalnızca yakında rakip yoksa kıstırılma riski düşüktür
+	return area >= 1 and _enclosed and _opening_bombs < OPENING_BOMBS and _nearest_enemy_dist(state, p, cell) > SAFE_ENEMY_DIST
 
 
 # ------------------------------------------------------------------ karar
@@ -218,13 +259,21 @@ func _replan(state: GameState, p: PlayerState) -> void:
 	var dmap := _danger(state, state.danger_map())
 	var bombs := _bomb_cells(state)
 	var search := _bfs(state, dmap, my, speed, bombs)
+	# Kutularla çevrili dar bölgede (doğuş cebi) sıkışık: dışarı kazmak için dar kaçışlı bomba serbest
+	_enclosed = search["dist"].size() <= ENCLOSED_CELLS
 	_clear_plan()
 
 	# 0) Push: bombayı rakibe doğru tekmele (Orta/Zor); bomba menzilindeysem bile vaktim varsa
-	if level != Level.EASY and p.effects.has("push") and dmap[_idx(my)] > 1.0 and _plan_kick(state, p, search, bombs):
+	if level != Level.EASY and p.effects.has("push") and dmap[_idx(my)] > 1.5 and _kick_allowed() and _plan_kick(state, p, search, bombs):
+		_kick_spent += reaction
+		_kick_last = _clock
 		return
 
 	# 1) Tehlikedeysen kaç
+	_risk = clampf((state.config.round_seconds - state.time_left() - RAMP_START) / maxf(1.0, RAMP_LEN), 0.0, 1.0)
+	_escaping = dmap[_idx(my)] != INF
+	if not _escaping:
+		_escape_goal = Vector2i(-1, -1)
 	if dmap[_idx(my)] != INF:
 		_plan_escape(state, dmap, my, search)
 		return
@@ -237,7 +286,7 @@ func _replan(state: GameState, p: PlayerState) -> void:
 	var sites := _bomb_sites(state, p, my, search, dmap)
 	# 3) Saldırgan: rakibi vuracak yer
 	var enemy_sites := sites.filter(func(s: Dictionary) -> bool: return s["enemy"] > 0)
-	if not enemy_sites.is_empty() and rng.randf() < aggression:
+	if not enemy_sites.is_empty() and rng.randf() < maxf(aggression, _risk):
 		if _commit_site(state, p, enemy_sites, search, bombs):
 			return
 	# 4) Güçlendirme
@@ -251,6 +300,12 @@ func _replan(state: GameState, p: PlayerState) -> void:
 
 
 func _plan_escape(state: GameState, dmap: PackedFloat32Array, my: Vector2i, search: Dictionary) -> void:
+	# Önceki kaçış hedefi hâlâ güvenli ve ulaşılabilirse onda kal
+	if _escape_goal.x >= 0 and _escape_goal != my and search["dist"].has(_escape_goal) and dmap[_idx(_escape_goal)] == INF:
+		_path = _path_to(search["parent"], my, _escape_goal)
+		_goal_cell = _escape_goal
+		if not _path.is_empty():
+			return
 	var best := Vector2i(-1, -1)
 	var best_score := 9999.0
 	var bombs := _bomb_cells(state)
@@ -277,6 +332,7 @@ func _plan_escape(state: GameState, dmap: PackedFloat32Array, my: Vector2i, sear
 	if best.x >= 0 and best != my:
 		_path = _path_to(search["parent"], my, best)
 		_goal_cell = best
+		_escape_goal = best
 
 
 ## Hata: bu aralıkta amaçsız bir adım (zaman kaybı). Tehlikeli hücreye ASLA girmez.
@@ -296,7 +352,7 @@ func _bomb_sites(state: GameState, p: PlayerState, my: Vector2i, search: Diction
 	for o: PlayerState in state.players():
 		if o.alive and o.id != p.id:
 			enemies.append(o)
-	var can_bomb := p.bombs_active < int(p.stats["max_bombs"])
+	var can_bomb := p.bombs_active < int(p.stats["max_bombs"]) and _clock - _last_bomb_t >= BOMB_GAP
 	if not can_bomb:
 		return sites
 	for c: Vector2i in search["dist"]:
@@ -313,13 +369,44 @@ func _bomb_sites(state: GameState, p: PlayerState, my: Vector2i, search: Diction
 		for e: PlayerState in enemies:
 			if blast.has(e.cell()):
 				hit += 1
-		var value := crates + hit * (3.0 + 6.0 * aggression)
+		var trapped := 0
+		if hit > 0:
+			var hyp := state.danger_map_with_bomb(c, rng_cells)
+			for e: PlayerState in enemies:
+				if blast.has(e.cell()) and _is_trapped(state, e, hyp):
+					trapped += 1
+		# Kıstırılan rakip kesin ölür (değer yüksek); kaçabilecek rakip için bomba yalnızca baskı (küçük değer)
+		if hit > 0:
+			stats["hit_sites"] += 1
+		if trapped > 0:
+			stats["trap_sites"] += 1
+		var value := crates + trapped * (12.0 + 12.0 * aggression) + (hit - trapped) * (1.0 + 2.0 * aggression + RAMP_ENEMY * _risk)
 		if value <= 0.0:
 			continue
-		sites.append({"cell": c, "value": value, "enemy": hit, "steps": search["dist"][c],
+		# Kalabalık bomba alanı zincir/kıstırma riski doğurur: yakında başka bomba varsa yalnız rakibi vuracaksa koy
+		if hit == 0 and _bombs_near(state, c) > 0:
+			continue
+		sites.append({"cell": c, "value": value, "enemy": hit, "trap": trapped, "steps": search["dist"][c],
 			"score": value / (float(search["dist"][c]) + 2.0)})
 	sites.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["score"] > b["score"])
 	return sites
+
+
+## Bu hayali bomba haritasında rakibin güvenli hücreye varması mümkün mü? (yoksa kıstırılmıştır)
+func _is_trapped(state: GameState, e: PlayerState, hyp: PackedFloat32Array) -> bool:
+	var res := _bfs(state, hyp, e.cell(), float(e.stats["speed"]), _bomb_cells(state), TRAP_STEPS, TRAP_REACTION)
+	for c: Vector2i in res["dist"]:
+		if hyp[_idx(c)] == INF:
+			return false
+	return true
+
+
+func _bombs_near(state: GameState, c: Vector2i) -> int:
+	var n := 0
+	for b: BombState in state.bombs():
+		if absi(b.cell.x - c.x) + absi(b.cell.y - c.y) <= BOMB_CROWD_DIST:
+			n += 1
+	return n
 
 
 func _commit_site(state: GameState, p: PlayerState, sites: Array, search: Dictionary, bombs: Dictionary) -> bool:
@@ -331,8 +418,12 @@ func _commit_site(state: GameState, p: PlayerState, sites: Array, search: Dictio
 		var c: Vector2i = s["cell"]
 		# Dikkatsiz bomba: kaçış kontrolünü atla (yalnızca hata payı kadar)
 		var careless := careless_p > 0.0 and rng.randf() < careless_p
-		if not careless and not _escape_exists(state, p, c, bombs):
+		var need := MIN_OPEN_AREA if (s["enemy"] > 0 or s["trap"] > 0) else int(round(lerpf(float(CRATE_OPEN_AREA), float(MIN_OPEN_AREA), _risk)))
+		if not careless and not _escape_exists(state, p, c, bombs, need):
 			continue
+		_goal_need = need
+		if s["trap"] > 0:
+			stats["trap_commits"] += 1
 		_goal_cell = c
 		_goal_action = "bomb"
 		_goal_careless = careless
@@ -385,6 +476,13 @@ func _plan_hunt(state: GameState, p: PlayerState, search: Dictionary) -> void:
 
 
 ## Push: bir bombanın arkasına geçip rakibin olduğu çizgi boyunca it
+## Tekmeleme denemesi 0.8 sn'yi aşarsa (bomba kıpırdamıyorsa) 4 sn bırakılır: bombanın yanında beklemek ölümcül
+func _kick_allowed() -> bool:
+	if _clock - _kick_last > 4.0:
+		_kick_spent = 0.0
+	return _kick_spent < 0.8
+
+
 func _plan_kick(state: GameState, p: PlayerState, search: Dictionary, bombs: Dictionary) -> bool:
 	for b: BombState in state.bombs():
 		if b.moving_dir != Vector2i.ZERO:
@@ -404,7 +502,7 @@ func _plan_kick(state: GameState, p: PlayerState, search: Dictionary, bombs: Dic
 				if hit:
 					break
 				c += d
-			if hit and (b.remote or b.fuse_left > 1.0):
+			if hit and (b.remote or b.fuse_left > 1.6):
 				_goal_cell = stand
 				_goal_action = "kick"
 				_kick_dir = d
@@ -447,8 +545,10 @@ func _arrive(state: GameState, p: PlayerState, cmd: PlayerCommand, my: Vector2i)
 	if _goal_action == "bomb" and my == _goal_cell:
 		var bombs := _bomb_cells(state)
 		if p.bombs_active < int(p.stats["max_bombs"]) and not bombs.has(my) \
-				and (_goal_careless or _escape_exists(state, p, my, bombs)):
+				and (_goal_careless or _escape_exists(state, p, my, bombs, _goal_need)):
 			cmd.place_bomb = true
+			_opening_bombs += 1
+			_last_bomb_t = _clock
 			_timer = 0.0   # koyar koymaz kaçışı planla
 		_clear_plan()
 	elif _goal_action == "kick" and my == _goal_cell:
