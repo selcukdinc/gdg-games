@@ -381,6 +381,7 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
       const isPlaying = this.machine.state === "playing";
       const existingPlayer = this.machine.getPlayer(clientId);
       let catchupData: { from_f: number; frames: unknown[]; events: CatchupLeftEvent[] } | null = null;
+      let catchupArgs: { from: number | null; requested: number | undefined } | null = null;
 
       if (isPlaying && existingPlayer) {
         // Rejoin is ONLY allowed before bot takeover (within the 10s grace period)
@@ -416,6 +417,7 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
           frames: catchup.frames,
           events: catchup.events,
         };
+        catchupArgs = { from: existingPlayer.disconnected_at_frame, requested: requestedFromF };
       }
 
       const ipHash = request.headers.get("x-client-ip-hash") || "local";
@@ -473,6 +475,15 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
 
       // If rejoining an active match within grace period: send start + catchup (with missed left events)
       if (isPlaying && added.rejoined && catchupData && this.machine.lastStartPayload) {
+        // Yarış önlemi: yukarıdaki await'ler (WS kota DO çağrısı) sırasında kesinleşen kareler ne ilk
+        // catchup'ta ne de bu sokete yayında olur → catchup'ı soket yayın listesine eklendikten SONRA,
+        // arada await olmadan yeniden hesapla.
+        if (catchupArgs && this.frameBuffer) {
+          const fresh = this.frameBuffer.getCatchup(catchupArgs.from, catchupArgs.requested);
+          if (fresh && fresh.ok) {
+            catchupData = { from_f: fresh.from_f, frames: fresh.frames, events: fresh.events };
+          }
+        }
         this.sendJson(server, this.machine.lastStartPayload);
         this.sendJson(server, {
           t: "catchup",
