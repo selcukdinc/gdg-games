@@ -1,31 +1,135 @@
-## Ana menü sahnesi: Ana menü → Mod → Slot ekranı → maç. Ayarlar, Kontroller, Hakkında.
-## Tamamı klavye (ok/Enter/Esc), gamepad (D-pad, A, B) ve fareyle gezilir; ekranlar kodla kurulur.
+## Ana menü sahnesi: canlı dönen 3D arena arka planı, animasyonlu logo, GDG 4 renk vurgulu
+## ekranlar, 2x2 kartlı lobi (< > düğmeli), sekmeli ayarlar ve sürüm etiketi.
+## Tamamı klavye (ok/Enter/Esc), gamepad (D-pad, A, B), fare ve dokunmatikle gezilir.
 extends Control
 
 const SLOT_OPTIONS := ["Kapalı", "Klavye 1 (WASD)", "Klavye 2 (Oklar)", "Gamepad", "Bot · Kolay", "Bot · Orta", "Bot · Zor"]
 const SLOT_NAMES := ["Mavi", "Kırmızı", "Sarı", "Yeşil"]
+const CHAR_MODELS := ["chr_blue", "chr_red", "chr_yellow", "chr_green"]
+const TOUCH_SIZES := ["Küçük", "Orta (Önerilen)", "Büyük"]
 
 var _content: Control
+var _footer: Control
 var _back: Callable = Callable()
 var _slot_rows: Array = []
+var _slot_tags: Array = []
 var _start_btn: Button
 var _slot_hint: Label
 var _screen := ""
+var _bg_cam: Camera3D
+var _orbit_angle := 0.35
+var _touch_size_idx := 1
 
 
 func _ready() -> void:
 	theme = UiKit.theme()
 	set_anchors_preset(Control.PRESET_FULL_RECT)
-	var bg := ColorRect.new()
-	bg.color = Color(0.05, 0.06, 0.09)
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(bg)
+	_build_background()
 	_content = Control.new()
 	_content.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(_content)
+	_build_footer()
 	MatchSetup.ensure()
 	Audio.music("mus_menu")
 	_main_screen()
+
+
+func _build_background() -> void:
+	var fallback := ColorRect.new()
+	fallback.color = Color(0.06, 0.08, 0.13)
+	fallback.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(fallback)
+
+	# Gerçek 3D dönen arena arka planı (headless GUT testlerinde atlanır)
+	if DisplayServer.get_name() != "headless":
+		var svc := SubViewportContainer.new()
+		svc.set_anchors_preset(Control.PRESET_FULL_RECT)
+		svc.stretch = true
+		svc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(svc)
+
+		var vp := SubViewport.new()
+		vp.own_world_3d = true
+		vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		vp.msaa_3d = Viewport.MSAA_2X
+		svc.add_child(vp)
+
+		var arena := Assets.arena("arn_hackathon")
+		vp.add_child(arena)
+
+		var spots := [
+			Vector3(-2.6, 0.0, -1.8),
+			Vector3(2.6, 0.0, -1.8),
+			Vector3(-2.6, 0.0, 2.0),
+			Vector3(2.6, 0.0, 2.0),
+		]
+		for i in 4:
+			var ch := Assets.model(CHAR_MODELS[i])
+			ch.position = spots[i]
+			ch.scale = Vector3.ONE * 1.25
+			ch.look_at_from_position(spots[i], Vector3(0.0, 0.0, 0.2), Vector3.UP)
+			ch.rotate_y(PI)
+			vp.add_child(ch)
+			var ap := ch.get_node_or_null("AnimationPlayer") as AnimationPlayer
+			if ap and ap.has_animation("idle"):
+				ap.get_animation("idle").loop_mode = Animation.LOOP_LINEAR
+				ap.play("idle")
+
+		_bg_cam = Camera3D.new()
+		_bg_cam.fov = 42.0
+		_bg_cam.current = true
+		vp.add_child(_bg_cam)
+		_update_orbit_camera()
+
+	# Okunurluk için yumuşak koyu perde
+	var scrim := ColorRect.new()
+	scrim.color = Color(0.04, 0.06, 0.10, 0.48)
+	scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	scrim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(scrim)
+
+
+func _update_orbit_camera() -> void:
+	if _bg_cam == null or not is_instance_valid(_bg_cam):
+		return
+	var r := 12.2
+	var cx := sin(_orbit_angle) * r
+	var cz := cos(_orbit_angle) * r
+	_bg_cam.look_at_from_position(Vector3(cx, 7.6, cz), Vector3(0.0, 0.4, 0.0), Vector3.UP)
+
+
+func _build_footer() -> void:
+	_footer = Control.new()
+	_footer.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_footer.custom_minimum_size = Vector2(0, 48)
+	_footer.offset_top = -48
+	_footer.offset_bottom = -8
+	_footer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_footer)
+
+	var left_pill := PanelContainer.new()
+	left_pill.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	left_pill.offset_left = 18
+	left_pill.offset_bottom = -4
+	left_pill.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	left_pill.add_theme_stylebox_override("panel", UiKit.box_style(Color(0.07, 0.09, 0.14, 0.78), Color(1, 1, 1, 0.12), 1, 10, 14, 6))
+	var note := UiKit.text("GDG on Campus topluluk projesi", 18, Color(0.82, 0.87, 0.96))
+	note.autowrap_mode = TextServer.AUTOWRAP_OFF
+	left_pill.add_child(note)
+	_footer.add_child(left_pill)
+
+	var ver_pill := PanelContainer.new()
+	ver_pill.name = "VersionBadge"
+	ver_pill.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	ver_pill.offset_right = -18
+	ver_pill.offset_bottom = -4
+	ver_pill.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	ver_pill.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	ver_pill.add_theme_stylebox_override("panel", UiKit.box_style(Color(0.07, 0.09, 0.14, 0.84), UiKit.ACCENT, 2, 10, 14, 6))
+	var ver := UiKit.text(UiKit.version_text(), 18, Color("#8AB4F8"))
+	ver.autowrap_mode = TextServer.AUTOWRAP_OFF
+	ver_pill.add_child(ver)
+	_footer.add_child(ver_pill)
 
 
 func current_screen() -> String:
@@ -36,9 +140,12 @@ func _clear(screen: String, back: Callable) -> void:
 	_screen = screen
 	_back = back
 	_slot_rows = []
+	_slot_tags = []
 	for c in _content.get_children():
 		_content.remove_child(c)   # hemen çıkar: odak eski düğmelere gitmesin
 		c.queue_free()
+	if _footer:
+		_footer.visible = (screen == "main")
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -53,9 +160,9 @@ func _focus() -> void:
 
 
 func _header(col: Control, text: String, sub := "") -> void:
-	col.add_child(UiKit.title(text, 52))
+	col.add_child(UiKit.title(text, 40))
 	if sub != "":
-		var s := UiKit.text(sub, 22, Color(0.6, 0.65, 0.75))
+		var s := UiKit.text(sub, 18, Color(0.72, 0.78, 0.88))
 		s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		col.add_child(s)
 
@@ -64,16 +171,24 @@ func _header(col: Control, text: String, sub := "") -> void:
 
 func _main_screen() -> void:
 	_clear("main", Callable())
-	var col := UiKit.column(_content)
-	col.add_child(UiKit.logo("MERGE CONFLICT"))
-	var sub := UiKit.text("GDG Games · bomba arenası", 22, Color(0.6, 0.65, 0.75))
+	var col := UiKit.column(_content, 480)
+	var logo_node := UiKit.logo("MERGE CONFLICT", 140)
+	col.add_child(logo_node)
+	if not Settings.reduced_fx and DisplayServer.get_name() != "headless":
+		logo_node.scale = Vector2(0.86, 0.86)
+		logo_node.modulate.a = 0.0
+		var tw := logo_node.create_tween().set_parallel(true)
+		tw.tween_property(logo_node, "scale", Vector2.ONE, 0.34).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_property(logo_node, "modulate:a", 1.0, 0.28)
+	var sub := UiKit.text("GDG Games · 3D Bomba Arenası", 19, Color(0.75, 0.82, 0.94))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(sub)
-	col.add_child(UiKit.button("Oyna", _mode_screen))
+	col.add_child(UiKit.button("Oyna", _mode_screen, true))
 	col.add_child(UiKit.button("Çevrimiçi", func() -> void: get_tree().change_scene_to_file("res://scenes/online.tscn")))
 	col.add_child(UiKit.button("Ayarlar", _settings_screen))
 	col.add_child(UiKit.button("Kontroller", _controls_screen))
 	col.add_child(UiKit.button("Hakkında", _about_screen))
+	UiKit.fade_in(_content)
 	_focus()
 
 
@@ -81,49 +196,120 @@ func _main_screen() -> void:
 
 func _mode_screen() -> void:
 	_clear("mode", _main_screen)
-	var col := UiKit.column(_content)
-	_header(col, "Oyun modu")
+	var col := UiKit.column(_content, 520)
+	_header(col, "Oyun Modu", "Tek başına botlara karşı ya da aynı ekranda arkadaşlarınla oyna")
 	col.add_child(UiKit.button("Botlara karşı (1 oyuncu + 3 bot)", func() -> void:
 		MatchSetup.preset_vs_bots()
-		_slots_screen()))
-	col.add_child(UiKit.button("Yerel çok oyunculu", func() -> void:
+		_slots_screen(), true))
+	col.add_child(UiKit.button("Yerel çok oyunculu (2–4 oyuncu)", func() -> void:
 		MatchSetup.preset_local()
 		_slots_screen()))
 	col.add_child(UiKit.button("Geri", _main_screen))
+	UiKit.fade_in(_content)
 	_focus()
 
 
-# ---------------------------------------------------------------- slotlar
+# ---------------------------------------------------------------- slotlar (lobi)
+
+func _device_tag(s: Dictionary) -> String:
+	match s["kind"]:
+		MatchSetup.Kind.OFF: return "Kapalı"
+		MatchSetup.Kind.KEYBOARD1: return "Klavye · WASD"
+		MatchSetup.Kind.KEYBOARD2: return "Klavye · Oklar"
+		MatchSetup.Kind.PAD:
+			return "Gamepad #%d" % (int(s["device"]) + 1) if int(s["device"]) >= 0 else "Gamepad · A'ya bas"
+		_:
+			var lv: String = ["Kolay", "Orta", "Zor"][clampi(int(s["level"]), 0, 2)]
+			return "Bot · %s" % lv
+
 
 func _slots_screen() -> void:
 	_clear("slots", _mode_screen)
-	var col := UiKit.column(_content, 620)
-	_header(col, "Oyuncular", "Sol/sağ ile değiştir · Gamepad seçiliyken düğmeye A'ya bas")
+	var col := UiKit.column(_content, 860)
+	_header(col, "Yerel Lobi", "Kartlardaki < > düğmeleriyle seç · Gamepad için A'ya bas")
+
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 14)
+	grid.add_theme_constant_override("v_separation", 12)
+	col.add_child(grid)
+
 	for i in 4:
-		var row := UiKit.CycleRow.new("Slot %d · %s" % [i + 1, SLOT_NAMES[i]], SLOT_OPTIONS, 0)
-		row.custom_minimum_size = Vector2(560, 58)
-		row.changed.connect(_on_slot_changed.bind(i))
-		var holder := HBoxContainer.new()
-		holder.add_theme_constant_override("separation", 10)
+		var card := PanelContainer.new()
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.add_theme_stylebox_override("panel", UiKit.box_style(
+			UiKit.BG_CARD, UiKit.GDG_COLORS[i] * Color(1, 1, 1, 0.75), 2, 14, 14, 10))
+		grid.add_child(card)
+
+		var cv := VBoxContainer.new()
+		cv.add_theme_constant_override("separation", 8)
+		card.add_child(cv)
+
+		# Üst satır: portre + renk adı + cihaz etiketi
+		var top := HBoxContainer.new()
+		top.add_theme_constant_override("separation", 10)
+		cv.add_child(top)
 		var badge := UiKit.badge(i, 48)
 		if badge:
-			holder.add_child(badge)
+			top.add_child(badge)
+		var title_col := VBoxContainer.new()
+		title_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		title_col.add_theme_constant_override("separation", 2)
+		top.add_child(title_col)
+		var nm := UiKit.text("Oyuncu %d · %s" % [i + 1, SLOT_NAMES[i]], 19, UiKit.GDG_COLORS[i].lightened(0.2))
+		title_col.add_child(nm)
+		var tag := UiKit.text("", 18, Color(0.76, 0.82, 0.92))
+		title_col.add_child(tag)
+		_slot_tags.append(tag)
+
+		# Alt satır: <  [CycleRow]  > (≥ 48 px dokunmatik dostu)
+		var ctrl := HBoxContainer.new()
+		ctrl.add_theme_constant_override("separation", 8)
+		cv.add_child(ctrl)
+
+		var row := UiKit.CycleRow.new("", SLOT_OPTIONS, 0)
 		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		holder.add_child(row)
-		col.add_child(holder)
+		row.custom_minimum_size = Vector2(210, 50)
+		row.changed.connect(_on_slot_changed.bind(i))
+
+		var prev_btn := UiKit.small_button("<", func() -> void: row.step(-1), 50, 50)
+		var next_btn := UiKit.small_button(">", func() -> void: row.step(1), 50, 50)
+		ctrl.add_child(prev_btn)
+		ctrl.add_child(row)
+		ctrl.add_child(next_btn)
 		_slot_rows.append(row)
+
+	# Arena seçimi (< Arena >)
 	var arena_keys: Array = MatchSetup.ARENAS.keys()
+	var arena_bar := HBoxContainer.new()
+	arena_bar.add_theme_constant_override("separation", 10)
+	col.add_child(arena_bar)
 	var arena_row := UiKit.CycleRow.new("Arena", MatchSetup.ARENAS.values(), maxi(0, arena_keys.find(MatchSetup.arena)))
-	arena_row.custom_minimum_size = Vector2(620, 58)
+	arena_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	arena_row.custom_minimum_size = Vector2(400, 50)
 	arena_row.changed.connect(func(idx: int) -> void: MatchSetup.arena = arena_keys[idx])
-	col.add_child(arena_row)
-	_slot_hint = UiKit.text("", 20, Color(1, 0.6, 0.4))
+	arena_bar.add_child(UiKit.small_button("<", func() -> void: arena_row.step(-1), 52, 50))
+	arena_bar.add_child(arena_row)
+	arena_bar.add_child(UiKit.small_button(">", func() -> void: arena_row.step(1), 52, 50))
+
+	_slot_hint = UiKit.text("", 18, Color(1.0, 0.62, 0.42))
 	_slot_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(_slot_hint)
-	_start_btn = UiKit.button("Başla", _start_match)
-	col.add_child(_start_btn)
-	col.add_child(UiKit.button("Geri", _mode_screen))
+
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation", 14)
+	col.add_child(actions)
+	var back_btn := UiKit.button("Geri", _mode_screen)
+	back_btn.custom_minimum_size = Vector2(200, 54)
+	back_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_start_btn = UiKit.button("Maçı Başlat", _start_match, true)
+	_start_btn.custom_minimum_size = Vector2(320, 54)
+	_start_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	actions.add_child(back_btn)
+	actions.add_child(_start_btn)
+
 	_sync_rows()
+	UiKit.fade_in(_content)
 	_focus()
 
 
@@ -160,12 +346,17 @@ func _row_labels(i: int) -> Array:
 func _sync_rows() -> void:
 	for i in _slot_rows.size():
 		_slot_rows[i].set_options(_row_labels(i), _option_index(MatchSetup.slots[i]))
+		if i < _slot_tags.size():
+			(_slot_tags[i] as Label).text = _device_tag(MatchSetup.slots[i])
 	var n := MatchSetup.active().size()
 	_start_btn.disabled = n < 2
-	_slot_hint.text = "" if n >= 2 else "En az 2 oyuncu gerekli"
+	_slot_hint.text = "" if n >= 2 else "Başlamak için en az 2 oyuncu gerekli"
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	if _bg_cam != null and not Settings.reduced_fx:
+		_orbit_angle += delta * 0.14
+		_update_orbit_camera()
 	if _screen != "slots":
 		return
 	# Çıkarılan gamepad'in slotu yeniden katılım bekler
@@ -209,35 +400,95 @@ func _start_match() -> void:
 	get_tree().change_scene_to_file("res://scenes/match.tscn")
 
 
-# ---------------------------------------------------------------- ayarlar / kontroller / hakkında
+# ---------------------------------------------------------------- sekmeli ayarlar
 
 func _settings_screen() -> void:
 	_clear("settings", _main_screen)
-	var col := UiKit.column(_content, 620)
+	var col := UiKit.column(_content, 680)
 	_header(col, "Ayarlar")
+
+	var tabs_bar := HBoxContainer.new()
+	tabs_bar.add_theme_constant_override("separation", 10)
+	col.add_child(tabs_bar)
+
+	var body := PanelContainer.new()
+	body.add_theme_stylebox_override("panel", UiKit.box_style(UiKit.BG_CARD, Color(1, 1, 1, 0.10), 1, 14, 18, 16))
+	body.custom_minimum_size = Vector2(0, 210)
+	col.add_child(body)
+
+	var tab_audio := VBoxContainer.new()
+	tab_audio.add_theme_constant_override("separation", 14)
+	var tab_video := VBoxContainer.new()
+	tab_video.add_theme_constant_override("separation", 14)
+	var tab_ctrl := VBoxContainer.new()
+	tab_ctrl.add_theme_constant_override("separation", 10)
+
+	var stack := VBoxContainer.new()
+	body.add_child(stack)
+	stack.add_child(tab_audio)
+	stack.add_child(tab_video)
+	stack.add_child(tab_ctrl)
+
+	# Sekme 1: Ses (2 HSlider — GUT test_settings_change_saved_values ile tam uyumlu)
 	var music := UiKit.SliderRow.new("Müzik", Settings.music_volume)
 	music.changed.connect(func(v: float) -> void:
 		Settings.music_volume = v
 		Settings.save_settings()
 		Audio.apply_volumes())
-	col.add_child(music)
+	tab_audio.add_child(music)
+
 	var sfx := UiKit.SliderRow.new("Ses efektleri", Settings.sfx_volume)
 	sfx.changed.connect(func(v: float) -> void:
 		Settings.sfx_volume = v
 		Settings.save_settings()
 		Audio.apply_volumes())
-	col.add_child(sfx)
+	tab_audio.add_child(sfx)
+
+	# Sekme 2: Görüntü & Erişilebilirlik
 	var fx := CheckButton.new()
-	fx.text = "Az efekt (ekran sarsıntısı, parçacık)"
+	fx.text = "Az efekt (sarsıntı, flaş ve parçacık azalt)"
+	fx.custom_minimum_size = Vector2(0, 52)
+	fx.add_theme_font_size_override("font_size", 20)
 	fx.button_pressed = Settings.reduced_fx
 	fx.focus_entered.connect(Audio.ui_move)
 	fx.toggled.connect(func(on: bool) -> void:
 		Audio.ui_select()
 		Settings.reduced_fx = on
 		Settings.save_settings())
-	col.add_child(fx)
-	col.add_child(UiKit.text("Dil: Türkçe", 20, Color(0.6, 0.65, 0.75)))
+	tab_video.add_child(fx)
+
+	var touch_row := UiKit.CycleRow.new("Dokunmatik boyutu", TOUCH_SIZES, _touch_size_idx)
+	touch_row.changed.connect(func(idx: int) -> void: _touch_size_idx = idx)
+	tab_video.add_child(touch_row)
+	tab_video.add_child(UiKit.text("Dil: Türkçe · Sürüm: " + UiKit.version_text(), 18, Color(0.68, 0.74, 0.85)))
+
+	# Sekme 3: Kontroller özeti
+	tab_ctrl.add_child(UiKit.text(
+		"Klavye 1:  W A S D hareket · Boşluk bomba · E eylem\n" +
+		"Klavye 2:  Ok tuşları hareket · Enter bomba · Sağ Shift eylem\n" +
+		"Gamepad:  Sol çubuk / D-pad hareket · A bomba · B eylem\n" +
+		"Dokunmatik:  Sol sanal çubuk · Sağ bomba / eylem düğmeleri", 19))
+
+	var panels := [tab_audio, tab_video, tab_ctrl]
+	var tab_btns: Array[Button] = []
+	var select_tab := func(idx: int) -> void:
+		for i in panels.size():
+			panels[i].visible = (i == idx)
+			if i < tab_btns.size():
+				var active := (i == idx)
+				tab_btns[i].add_theme_stylebox_override("normal",
+					UiKit.box_style(UiKit.ACCENT if active else Color(0.16, 0.20, 0.28, 0.95),
+						Color.WHITE if active else Color(0.32, 0.38, 0.52, 0.7), 2, 12, 18, 10))
+
+	for pair in [[0, "Ses"], [1, "Görüntü"], [2, "Kontroller"]]:
+		var b := UiKit.small_button(pair[1], func() -> void: select_tab.call(pair[0]), 160, 48)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tabs_bar.add_child(b)
+		tab_btns.append(b)
+
+	select_tab.call(0)
 	col.add_child(UiKit.button("Geri", _main_screen))
+	UiKit.fade_in(_content)
 	_focus()
 
 
@@ -245,26 +496,37 @@ func _controls_screen() -> void:
 	_clear("controls", _main_screen)
 	var col := UiKit.column(_content, 760)
 	_header(col, "Kontroller")
-	col.add_child(UiKit.text(
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", UiKit.box_style(UiKit.BG_CARD, Color(1, 1, 1, 0.12), 1, 14, 20, 16))
+	var cv := VBoxContainer.new()
+	cv.add_theme_constant_override("separation", 10)
+	card.add_child(cv)
+	cv.add_child(UiKit.text(
 		"Klavye 1:  W A S D hareket · Boşluk bomba · E eylem\n" +
 		"Klavye 2:  Oklar hareket · Enter bomba · Sağ Shift eylem\n" +
 		"Gamepad:  Sol çubuk / D-pad hareket · A bomba · B eylem\n" +
-		"Duraklat:  Esc veya Start", 24))
-	col.add_child(UiKit.text(
+		"Duraklat:  Esc veya Start", 21))
+	cv.add_child(UiKit.text(
 		"Eylem: Deploy ile koyduğun bombaları patlatır.\n" +
-		"Güçlendirmeler: Range, Batch, Cache, Push (bombayı tekmele), Firewall (kalkan), Deploy, Hotfix (ters kontrol).", 20,
-		Color(0.65, 0.7, 0.8)))
+		"Güçlendirmeler: Range+, Batch+, Cache, Push (tekme), Firewall (kalkan), Deploy, Hotfix (ters kontrol).", 19,
+		Color(0.72, 0.78, 0.88)))
+	col.add_child(card)
 	col.add_child(UiKit.button("Geri", _main_screen))
+	UiKit.fade_in(_content)
 	_focus()
 
 
 func _about_screen() -> void:
 	_clear("about", _main_screen)
-	var col := UiKit.column(_content, 760)
-	_header(col, "Hakkında")
-	col.add_child(UiKit.text(
-		"Merge Conflict, GDG Games vitrininin bomba arenası oyunudur.\n" +
-		"Kutuları (bug) kır, rakipleri patlat, son ayakta kalan turu alır; 3 tur alan maçı kazanır.\n" +
-		"Godot 4 ile yapıldı. Ses ve görsel kaynaklar CREDITS.md dosyasında listelenir.", 24))
+	var col := UiKit.column(_content, 740)
+	_header(col, "Hakkında", "Merge Conflict " + UiKit.version_text())
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", UiKit.box_style(UiKit.BG_CARD, Color(1, 1, 1, 0.12), 1, 14, 20, 16))
+	card.add_child(UiKit.text(
+		"Merge Conflict, GDG on Campus Selçuk University topluluğu için geliştirilen 3D bomba arenası oyunudur.\n\n" +
+		"Bug kutularını kır, güçlendirmeleri topla, rakiplerini patlat! Son ayakta kalan turu alır; 3 tur kazanan şampiyon olur.\n\n" +
+		"Godot 4 (WebGL 2 Compatibility) ile üretildi. Kaynak ve lisanslar CREDITS.md dosyasında listelenir.", 20))
+	col.add_child(card)
 	col.add_child(UiKit.button("Geri", _main_screen))
+	UiKit.fade_in(_content)
 	_focus()

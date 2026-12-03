@@ -77,7 +77,10 @@ function renderGames(filter) {
         ${img ? `<img src="${esc(img)}" alt="${esc(g.title)} kapak" loading="lazy">` : `<span aria-hidden="true">${esc(g.emoji)}</span>`}
       </div>
       <div class="card-body">
-        <span class="card-cat">${esc(cat(g))}</span>
+        <div class="card-meta-row">
+          <span class="card-cat">${esc(cat(g))}</span>
+          ${g.version ? `<span class="card-ver">v${esc(g.version)}</span>` : ''}
+        </div>
         <div class="card-title">${esc(g.title)}</div>
         <div class="card-desc">${esc(g.desc || g.tagline)}</div>
         <span class="card-cta" aria-hidden="true">${esc(t('games.play', 'Oyna'))} →</span>
@@ -166,7 +169,7 @@ function openModal(g, trigger) {
     <div class="modal-facts">
       ${g.players ? `<span>👥 ${esc(t('game_detail.players', 'Oyuncu'))}: ${esc(g.players)}</span>` : ''}
       ${g.engine ? `<span>⚙️ ${esc(g.engine)}</span>` : ''}
-      ${g.version ? `<span>${esc(t('game_detail.version', 'Sürüm'))} ${esc(g.version)}</span>` : ''}
+      ${g.version ? `<span class="version-badge">${esc(t('game_detail.version', 'Sürüm'))} v${esc(g.version)}</span>` : ''}
     </div>
     ${modes.length ? `<h3>${esc(t('game_detail.modes', 'Mod'))}</h3><ul>${modes.map(m => `<li>${esc(m)}</li>`).join('')}</ul>` : ''}
     ${controls.length ? `<h3>${esc(t('game_detail.controls', 'Kontroller'))}</h3>${controlsTable(controls)}` : ''}
