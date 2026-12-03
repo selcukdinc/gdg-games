@@ -23,7 +23,6 @@
       "arena",
       "party"
     ],
-    "version": "1.0.0",
     "controls": [
       {
         "player": 1,
@@ -47,6 +46,7 @@
       }
     ],
     "lang": "tr",
-    "license": "MIT"
+    "license": "MIT",
+    "version": "1.1.0-dev"
   }
 ]
