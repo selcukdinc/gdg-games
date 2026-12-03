@@ -120,8 +120,10 @@ func test_blocked_by_crate() -> void:
 func test_diagonal_input_uses_single_axis() -> void:
 	_clear_crates()
 	_run(0.25, _cmds(Vector2i(1, 1)))
-	assert_eq(gs.players()[0].pos.y, 1.0)
-	assert_gt(gs.players()[0].pos.x, 1.5)
+	var q: Vector2 = gs.players()[0].pos
+	# T-66: çapraz giriş tek eksene iner; hangisi olduğu bakışa bağlı (ikisi birden kaymaz)
+	assert_true(is_equal_approx(q.x, 1.0) != is_equal_approx(q.y, 1.0), "tek eksende ilerler")
+	assert_gt(q.x + q.y, 2.5)
 
 
 func test_corner_slide_aligns_to_free_lane() -> void:
