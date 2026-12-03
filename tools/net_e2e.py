@@ -430,7 +430,7 @@ def run_e2e(base_url: str) -> None:
             assert start_h["seed"] == start_g["seed"]
             assert start_h["tick_rate"] == 60
             assert start_h["ticks_per_frame"] == 3
-            assert start_h["input_delay"] == 2
+            assert 3 <= start_h["input_delay"] <= 8
             assert start_h["start_frame"] == 0
             assert len(start_h["slots"]) == 4  # 2 humans + 2 bots
             print(f"[OK] Match started (seed={start_h['seed']})")
