@@ -8,6 +8,9 @@ const SLOT_OPTIONS := ["Kapalı", "Klavye 1 (WASD)", "Klavye 2 (Oklar)", "Gamepa
 const SLOT_NAMES := ["Mavi", "Kırmızı", "Sarı", "Yeşil"]
 const CHAR_MODELS := ["chr_blue", "chr_red", "chr_yellow", "chr_green"]
 const TOUCH_SIZES := ["Küçük", "Orta (Önerilen)", "Büyük"]
+const DEV_URL := "https://github.com/selcukdinc"
+const ANTIGRAVITY_URL := "https://antigravity.google"
+const CLAUDE_URL := "https://claude.ai"
 
 var _content: Control
 var _footer: Control
@@ -619,6 +622,56 @@ func _about_screen() -> void:
 		"Bug kutularını kır, güçlendirmeleri topla, rakiplerini patlat! Son ayakta kalan turu alır; 3 tur kazanan şampiyon olur.\n\n" +
 		"Godot 4 (WebGL 2 Compatibility) ile üretildi. Kaynak ve lisanslar CREDITS.md dosyasında listelenir.", 20))
 	col.add_child(card)
+	col.add_child(_developer_card())
 	col.add_child(UiKit.button("Geri", _main_screen))
+	col.add_child(_tool_logos_row())
 	UiKit.fade_in(_content)
 	_focus()
+
+
+func _developer_card() -> PanelContainer:
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", UiKit.box_style(UiKit.BG_CARD, Color(1, 1, 1, 0.12), 1, 14, 20, 16))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 18)
+	var avatar := TextureRect.new()
+	avatar.texture = UiKit.tex("res://assets/ui/about/dev_avatar.webp")
+	avatar.custom_minimum_size = Vector2(96, 96)
+	avatar.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	avatar.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	avatar.tooltip_text = "Selçuk Dinç"
+	row.add_child(avatar)
+	var info := VBoxContainer.new()
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.add_theme_constant_override("separation", 8)
+	info.add_child(UiKit.text("Geliştirici: Selçuk Dinç", 20))
+	info.add_child(UiKit.button("github.com/selcukdinc", _open_url.bind(DEV_URL)))
+	row.add_child(info)
+	card.add_child(row)
+	return card
+
+
+## Araç teşekkürü: sağ altta, yazısız, tek renk küçük logolar. Tıklanınca resmi sayfa açılır.
+func _tool_logos_row() -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_END
+	row.add_theme_constant_override("separation", 14)
+	row.add_child(_tool_logo("res://assets/ui/about/logo_antigravity.svg", "Antigravity", ANTIGRAVITY_URL))
+	row.add_child(_tool_logo("res://assets/ui/about/logo_claude.svg", "Claude", CLAUDE_URL))
+	return row
+
+
+func _tool_logo(path: String, label: String, url: String) -> TextureButton:
+	var b := TextureButton.new()
+	b.texture_normal = UiKit.tex(path)
+	b.ignore_texture_size = true
+	b.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
+	b.custom_minimum_size = Vector2(20, 20)
+	b.modulate = Color(1, 1, 1, 0.7)
+	b.tooltip_text = "%s logosu — resmi sayfaya git" % label
+	b.pressed.connect(_open_url.bind(url))
+	return b
+
+
+func _open_url(url: String) -> void:
+	OS.shell_open(url)
