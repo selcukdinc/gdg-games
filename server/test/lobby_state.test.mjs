@@ -64,7 +64,7 @@ test("startMatch requires >=2 humans or 1 human + fill_bots", () => {
   if (okStart.ok) {
     assert.equal(okStart.payload.tick_rate, 60);
     assert.equal(okStart.payload.ticks_per_frame, 3);
-    assert.equal(okStart.payload.input_delay, 2);
+    assert.equal(okStart.payload.input_delay, 3);
     assert.equal(okStart.payload.start_frame, 0);
     assert.equal(okStart.payload.slots.length, 2);
     assert.deepEqual(okStart.humanSlots, [0, 1]);

@@ -125,3 +125,12 @@ test("AbuseTracker enforces <= 8 WebSocket connections per IP and releases clean
   assert.equal(tracker.acquireWs("ip1", "c8").ok, true);
   assert.equal(tracker.activeWsCount, 9);
 });
+
+test("inputDelayForPing: 3..6 kare, ping arttıkça artar", async () => {
+  const { inputDelayForPing } = await import("../dist/limits.js").catch(() => import("../dist/src/limits.js"));
+  assert.equal(inputDelayForPing(0), 3);
+  assert.equal(inputDelayForPing(100), 3);
+  assert.equal(inputDelayForPing(120), 4);
+  assert.equal(inputDelayForPing(220), 6);
+  assert.equal(inputDelayForPing(900), 6);
+});

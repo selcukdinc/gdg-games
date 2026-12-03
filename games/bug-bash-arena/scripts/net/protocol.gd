@@ -4,7 +4,7 @@ class_name NetProtocol
 extends RefCounted
 
 const TICKS_PER_FRAME := 3
-const DEFAULT_INPUT_DELAY := 2
+const DEFAULT_INPUT_DELAY := 3
 const TICK_RATE := 60
 const HASH_INTERVAL_FRAMES := 60
 

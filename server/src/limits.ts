@@ -31,7 +31,13 @@ export const LOBBY_CREATE_WINDOW_MS = 60 * 1000;
 
 export const TICK_RATE = 60;
 export const TICKS_PER_FRAME = 3;
-export const INPUT_DELAY = 2;
+export const INPUT_DELAY = 3; // T-58 ölçümü: 2 karede ~100 ms RTT'de girdilerin %27–87'si geç kalıyordu
+export const MAX_INPUT_DELAY = 6;
+/** En yüksek insan pinginden (RTT, ms) maç başı input_delay: 50 ms kare + 40 ms pay; 3..6 kare. */
+export function inputDelayForPing(maxRttMs: number): number {
+  const need = Math.ceil((Math.max(0, maxRttMs) + 40) / 50);
+  return Math.min(MAX_INPUT_DELAY, Math.max(INPUT_DELAY, need));
+}
 
 export const VALID_ARENAS = ["hackathon", "campus"] as const;
 export type Arena = (typeof VALID_ARENAS)[number];
@@ -265,7 +271,7 @@ export class AbuseTracker {
     }
     const existing = this.ipWs.get(ipHash);
     if (existing && existing.size >= this.maxWsPerIp) {
-      return { ok: false, code: "rate", msg: "IP başına en fazla 8 WebSocket bağlantısı açılabilir" };
+      return { ok: false, code: "rate", msg: `IP başına en fazla ${this.maxWsPerIp} WebSocket bağlantısı açılabilir` };
     }
     this.wsOwner.set(connId, ipHash);
     let set = this.ipWs.get(ipHash);

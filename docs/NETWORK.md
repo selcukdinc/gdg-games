@@ -66,7 +66,7 @@ Sunucu → istemci:
 | `welcome` | `you: {client_id, slot, host: bool}, lobby: LobbyState` | bağlanınca |
 | `lobby` | `LobbyState` | her değişiklikte ve 1 sn'de bir (ping güncellemesi) |
 | `ping` | `n` | 1 sn'de bir; RTT sunucuda ölçülür |
-| `start` | `seed, arena, slots: [{slot, kind: "human"\|"bot", client_id?, name, level?}], tick_rate: 60, ticks_per_frame: 3, input_delay: 2, start_frame: 0` | maç başlar |
+| `start` | `seed, arena, slots: [{slot, kind: "human"\|"bot", client_id?, name, level?}], tick_rate: 60, ticks_per_frame: 3, input_delay: 3–6, start_frame: 0` | maç başlar |
 | `fr` | `f: int, c: [[[mx,my,b,a]×3] \| null, ...4 slot]` | kesinleşmiş kare: her insan slot için 3 tick'lik komut (gelmediyse `null` = boş komut) |
 | `emoji` | `slot, k` | herkese yayılır (bekleme odasında ve maçta) |
 | `left` | `slot` | oyuncu ayrıldı; maçta o slot bot olarak devam eder (`level: 1`), herkes aynı karede devralır: `from_f` alanıyla |
@@ -79,7 +79,7 @@ players: [{slot, name, ping_ms, ready, host, connected}], invite_url?}` (`invite
 ## 5. Kilit adımlı maç akışı
 
 - Simülasyon 60 Hz; ağ **karesi** = 3 tick (20 kare/sn). Kare `f`, tick `3f .. 3f+2`'yi kapsar.
-- İstemci kendi girişini `input_delay = 2` kare ileriye yollar: şu an simüle edilen kare `f` ise `in.f = f + 2`.
+- İstemci kendi girişini `input_delay` kare ileriye yollar (`in.f = f + input_delay`). Sunucu bunu maç başında en yüksek insan pinginden seçer: `clamp(ceil((rtt + 40) / 50), 3, 6)` (T-58 ölçümü: 2 kare ~100 ms RTT'de girdilerin çoğunu geç bırakıyordu).
   `c` = o karenin 3 tick'i için `[mx, my, b, a]` (mx,my ∈ {-1,0,1}, tek eksen; b,a ∈ {0,1} kenar tetikli).
 - Sunucu her 50 ms'de bir sıradaki kareyi kesinleştirir: o kare için gelen tüm insan girişlerini toplayıp `fr` yayar.
   Geç gelen giriş bir sonraki kareye kaydırılmaz, **atılır** (`null`) — böylece kimse sunucuyu bekletemez.

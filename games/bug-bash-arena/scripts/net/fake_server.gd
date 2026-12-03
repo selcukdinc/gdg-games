@@ -308,7 +308,7 @@ func _start_match(lob: Dictionary) -> void:
 		"slots": slots,
 		"tick_rate": 60,
 		"ticks_per_frame": 3,
-		"input_delay": 2,
+		"input_delay": 3,
 		"start_frame": 0,
 	}
 	_broadcast(lob, start_msg)
