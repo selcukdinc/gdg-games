@@ -114,7 +114,7 @@ players: [{slot, name, ping_ms, ready, host, connected}], invite_url?}` (`invite
 
 - İstemci bekleme odasında (`state == "waiting"`) `{t: "avatar", data: "<base64>"}` yollar (`data: ""` mevcut fotoğrafı kaldırır).
 - Boyut sınırları: genel 2 KB WS mesaj sınırı korunur; yalnız `avatar` türü için ham JSON mesajı ≤ 16,5 KB (16.896 B) ve çözülmüş görüntü ≤ 12 KB (12.288 B; 96×96 kare kırpılmış WebP/JPEG önerilir) kabul edilir.
-- Tür doğrulaması (magic byte): yalnız **WebP** (`RIFF....WEBP`), **JPEG** (`FF D8 FF`) veya **PNG** (`89 50 4E 47 0D 0A 1A 0A`) geçirilir; diğer tüm içerikler ve bozuk base64 `err: bad_msg` ile reddedilir.
+- Tür doğrulaması (magic byte): yalnız **WebP** (`RIFF....WEBP`), **JPEG** (`FF D8 FF`) veya **PNG** (`89 50 4E 47 0D 0A 1A 0A`) geçirilir; diğer tüm içerikler ve bozuk base64 `err: bad_msg` ile reddedilir. Başlıktan okunan görüntü boyutu **en çok 256×256 px** olmalıdır (küçük dosyada dev boyut bildiren "decompression bomb" istemcide bellek tüketmesin); boyutu okunamayan başlıklar reddedilir.
 - Hız ve aşama sınırı: oyuncu başına 10 sn'de en fazla 1 değişiklik (aşım → `err: rate`, bağlantı kapanmaz). Maç sürerken (`state == "playing"`) `avatar` mesajı `err: bad_msg` ile reddedilir; kilit adımlı `fr` akışını etkilemez.
 - Depolama ve yaşam döngüsü: yalnız `LobbyRoom` Durable Object belleğinde tutulur (kalıcı depolama yok; 1 sn'lik `lobby` yayınına girmez). Değişiklikte herkese `{t: "avatar", slot, data}` yayılır; lobiye yeni katılana `welcome` hemen ardından mevcut oyuncuların avatarları tek tek gönderilir. Oyuncu lobiden çıkınca veya lobi kapanınca silinir.
 

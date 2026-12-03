@@ -182,19 +182,25 @@ test("validateAvatarData validates WebP/JPEG/PNG magic bytes, 12 KB limit, and c
   const toB64 = (bytes) => Buffer.from(bytes).toString("base64");
 
   // Valid PNG header
-  const png = toB64([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]);
+  const pngHdr = (w, h) => [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, (w >>> 24) & 255, (w >>> 16) & 255, (w >>> 8) & 255, w & 255, (h >>> 24) & 255, (h >>> 16) & 255, (h >>> 8) & 255, h & 255, 8, 2, 0, 0, 0];
+  const png = toB64(pngHdr(96, 96));
   const rPng = validateAvatarData(png);
   assert.equal(rPng.ok, true);
   if (rPng.ok) assert.equal(rPng.mime, "image/png");
 
   // Valid JPEG header
-  const jpg = toB64([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+  // SOI + APP0(len 4) + SOF0(len 11): 96x96
+  const jpgHdr = (w, h) => [0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0x00, 0x00, 0xff, 0xc0, 0x00, 0x0b, 0x08, (h >> 8) & 255, h & 255, (w >> 8) & 255, w & 255, 0x01, 0x01, 0x11, 0x00];
+  const jpg = toB64(jpgHdr(96, 96));
   const rJpg = validateAvatarData(jpg);
   assert.equal(rJpg.ok, true);
   if (rJpg.ok) assert.equal(rJpg.mime, "image/jpeg");
 
   // Valid WebP header (RIFF....WEBP)
-  const webp = toB64([0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50]);
+  // VP8L, 96x96: (w-1) | (h-1) << 14
+  const lbits = (95 | (95 << 14)) >>> 0;
+  const webpL = (bits) => [0x52, 0x49, 0x46, 0x46, 0x24, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x4c, 5, 0, 0, 0, 0x2f, bits & 255, (bits >>> 8) & 255, (bits >>> 16) & 255, (bits >>> 24) & 255, 0, 0, 0, 0, 0];
+  const webp = toB64(webpL(lbits));
   const rWebp = validateAvatarData(webp);
   assert.equal(rWebp.ok, true);
   if (rWebp.ok) assert.equal(rWebp.mime, "image/webp");
@@ -210,18 +216,23 @@ test("validateAvatarData validates WebP/JPEG/PNG magic bytes, 12 KB limit, and c
 
   // Size limit: exactly 12 KB passes, 12 KB + 1 byte fails
   const maxBuf = Buffer.alloc(MAX_AVATAR_BYTES);
-  maxBuf[0] = 0xff;
-  maxBuf[1] = 0xd8;
-  maxBuf[2] = 0xff;
+  Buffer.from(jpgHdr(96, 96)).copy(maxBuf);
   const maxB64 = maxBuf.toString("base64");
   assert.equal(validateAvatarData(maxB64).ok, true);
   assert.equal(isMessageWithinAvatarLimit(JSON.stringify({ t: "avatar", data: maxB64 })), true);
 
   const overBuf = Buffer.alloc(MAX_AVATAR_BYTES + 1);
-  overBuf[0] = 0xff;
-  overBuf[1] = 0xd8;
-  overBuf[2] = 0xff;
+  Buffer.from(jpgHdr(96, 96)).copy(overBuf);
   assert.equal(validateAvatarData(overBuf.toString("base64")).ok, false);
+
+  // Decompression bomb: küçük dosya ama dev boyut → reddedilir (T-68 inceleme)
+  assert.equal(validateAvatarData(toB64(pngHdr(30000, 30000))).ok, false);
+  assert.equal(validateAvatarData(toB64(pngHdr(256, 256))).ok, true);
+  assert.equal(validateAvatarData(toB64(pngHdr(257, 10))).ok, false);
+  assert.equal(validateAvatarData(toB64(jpgHdr(65000, 65000))).ok, false);
+  assert.equal(validateAvatarData(toB64(webpL(((16383) | (16383 << 14)) >>> 0))).ok, false);
+  // boyutu okunamayan (kesik) başlıklar reddedilir
+  assert.equal(validateAvatarData(toB64([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00])).ok, false);
 
   // 10-second cooldown
   const avLimiter = new EmojiRateLimiter(AVATAR_COOLDOWN_MS);

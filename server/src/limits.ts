@@ -7,6 +7,7 @@ export const MAX_MESSAGE_BYTES = 2048;
 export const MAX_AVATAR_BYTES = 12 * 1024; // 12 KB decoded binary image
 export const MAX_AVATAR_BASE64_LEN = 16384; // ceil(12288 / 3) * 4
 export const MAX_AVATAR_MESSAGE_BYTES = 16 * 1024 + 512; // 16.5 KB raw JSON envelope
+export const MAX_AVATAR_DIM = 256; // px; 12 KB'lık sıkıştırılmış PNG/WebP/JPEG çözülünce dev bellek patlatamasın (istemci tarafı decompression bomb)
 export const AVATAR_COOLDOWN_MS = 10 * 1000; // 1 change per 10s per player
 export const MAX_MESSAGES_PER_SEC = 40;
 export const WS_CLOSE_AUTH = 4001;
@@ -130,6 +131,60 @@ export function detectImageMime(bytes: Uint8Array): AvatarMime | null {
   return null;
 }
 
+/** Başlıktan görüntü boyutu (px). Çözümleyemezse null. Tam çözme yapmaz; yalnız boyut başlığını okur. */
+export function imageDimensions(bytes: Uint8Array, mime: AvatarMime): { w: number; h: number } | null {
+  const u16be = (o: number) => (bytes[o] << 8) | bytes[o + 1];
+  const u16le = (o: number) => bytes[o] | (bytes[o + 1] << 8);
+  const u32be = (o: number) => ((bytes[o] << 24) | (bytes[o + 1] << 16) | (bytes[o + 2] << 8) | bytes[o + 3]) >>> 0;
+  if (mime === "image/png") {
+    // IHDR ilk parça olmalı: 8 imza + 4 uzunluk + "IHDR" + w(4) + h(4)
+    if (bytes.length < 24 || bytes[12] !== 0x49 || bytes[13] !== 0x48 || bytes[14] !== 0x44 || bytes[15] !== 0x52) return null;
+    return { w: u32be(16), h: u32be(20) };
+  }
+  if (mime === "image/webp") {
+    if (bytes.length < 30) return null;
+    const tag = String.fromCharCode(bytes[12], bytes[13], bytes[14], bytes[15]);
+    if (tag === "VP8 ") {
+      if (bytes[23] !== 0x9d || bytes[24] !== 0x01 || bytes[25] !== 0x2a) return null;
+      return { w: u16le(26) & 0x3fff, h: u16le(28) & 0x3fff };
+    }
+    if (tag === "VP8L") {
+      if (bytes[20] !== 0x2f) return null;
+      const bits = (bytes[21] | (bytes[22] << 8) | (bytes[23] << 16) | (bytes[24] << 24)) >>> 0;
+      return { w: (bits & 0x3fff) + 1, h: ((bits >>> 14) & 0x3fff) + 1 };
+    }
+    if (tag === "VP8X") {
+      const w = (bytes[24] | (bytes[25] << 8) | (bytes[26] << 16)) + 1;
+      const h = (bytes[27] | (bytes[28] << 8) | (bytes[29] << 16)) + 1;
+      return { w, h };
+    }
+    return null;
+  }
+  // JPEG: işaretçileri gez, ilk SOF'tan (C0–CF; C4/C8/CC hariç) boyutu oku
+  let i = 2;
+  while (i + 4 <= bytes.length) {
+    if (bytes[i] !== 0xff) return null;
+    let m = bytes[i + 1];
+    while (m === 0xff && i + 2 < bytes.length) {
+      i++;
+      m = bytes[i + 1];
+    }
+    if (m === 0x01 || (m >= 0xd0 && m <= 0xd8)) {
+      i += 2;
+      continue;
+    }
+    const len = u16be(i + 2);
+    if (len < 2) return null;
+    if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) {
+      if (i + 9 > bytes.length) return null;
+      return { h: u16be(i + 5), w: u16be(i + 7) };
+    }
+    if (m === 0xd9 || m === 0xda) return null;   // SOF görülmeden veri başladı
+    i += 2 + len;
+  }
+  return null;
+}
+
 const BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 
 export function validateAvatarData(
@@ -163,6 +218,13 @@ export function validateAvatarData(
   const mime = detectImageMime(bytes);
   if (!mime) {
     return { ok: false, msg: "Yalnız WebP, JPEG veya PNG görüntüleri desteklenir" };
+  }
+  const dim = imageDimensions(bytes, mime);
+  if (!dim || dim.w < 1 || dim.h < 1) {
+    return { ok: false, msg: "Görüntü boyutu okunamadı" };
+  }
+  if (dim.w > MAX_AVATAR_DIM || dim.h > MAX_AVATAR_DIM) {
+    return { ok: false, msg: `Profil fotoğrafı en çok ${MAX_AVATAR_DIM}×${MAX_AVATAR_DIM} piksel olabilir` };
   }
   return { ok: true, data: raw, mime };
 }
