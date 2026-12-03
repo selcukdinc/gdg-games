@@ -127,6 +127,7 @@ func create_lobby(opts: Dictionary) -> void:
 
 func _http_json(method: int, url: String, payload: Dictionary, on_done: Callable) -> void:
 	var req := HTTPRequest.new()
+	req.accept_gzip = false   # web: tarayıcı zaten açıyor; Godot ikinci kez açmaya çalışınca StreamPeerGZIP hatası
 	req.timeout = 12.0
 	add_child(req)
 	req.request_completed.connect(func(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
