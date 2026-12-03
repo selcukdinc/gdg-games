@@ -207,7 +207,7 @@ func _path_to(parent: Dictionary, start: Vector2i, goal: Vector2i) -> Array:
 
 
 ## Güvenli hücrenin etrafındaki açık alan (çıkmaz sokak mı?): tehlikesiz bağlı hücre sayısı (en çok limit)
-func _open_area(state: GameState, dmap: PackedFloat32Array, cell: Vector2i, bombs: Dictionary, limit: int) -> int:
+func _open_area(state: GameState, dmap: PackedFloat32Array, cell: Vector2i, bombs: Dictionary, limit: int, memo: Dictionary = {}) -> int:
 	var seen := {cell: true}
 	var queue: Array = [cell]
 	var qi := 0
@@ -220,19 +220,28 @@ func _open_area(state: GameState, dmap: PackedFloat32Array, cell: Vector2i, bomb
 				continue
 			seen[n] = true
 			queue.append(n)
+	for c: Vector2i in seen:   # bileşendeki her hücre aynı alanı paylaşır (üst sınıra takıldıysa hepsi >= limit)
+		memo[c] = seen.size()
 	return seen.size()
 
 
 ## Bu hücreye bomba koyup güvenle kaçabilir miyim? Dönen: kaçış hedefinin açık alanı (0 = kaçış yok)
-func _escape_area(state: GameState, p: PlayerState, cell: Vector2i, bombs: Dictionary) -> int:
+func _escape_area(state: GameState, p: PlayerState, cell: Vector2i, bombs: Dictionary, enough := 1 << 30) -> int:
 	var hyp := _danger(state, state.danger_map_with_bomb(cell, int(p.stats["range"])))
 	var hyp_bombs := bombs.duplicate()
 	hyp_bombs[cell] = true
 	var res := _bfs(state, hyp, cell, float(p.stats["speed"]) * SPEED_FACTOR, bombs, MAX_ESCAPE_STEPS)
 	var best := 0
+	var limit := maxi(MIN_OPEN_AREA, CRATE_OPEN_AREA)
+	var known := {}   # hücre -> bağlı güvenli alan (aynı bileşendeki hücreler aynı değeri paylaşır: yeniden taramayı önler, T-61)
 	for c: Vector2i in res["dist"]:
 		if hyp[_idx(c)] == INF:
-			best = maxi(best, _open_area(state, hyp, c, hyp_bombs, maxi(MIN_OPEN_AREA, CRATE_OPEN_AREA)))
+			var a: int = known.get(c, -1)
+			if a < 0:
+				a = _open_area(state, hyp, c, hyp_bombs, limit, known)
+			best = maxi(best, a)
+			if best >= enough:
+				break   # çağıran yalnızca eşik aşıldı mı diye bakar: kalan hücreleri taramak gereksiz (karar aynı, T-61)
 	return best
 
 
@@ -247,8 +256,9 @@ func _nearest_enemy_dist(state: GameState, p: PlayerState, cell: Vector2i) -> in
 
 
 func _escape_exists(state: GameState, p: PlayerState, cell: Vector2i, bombs: Dictionary, need := -1) -> bool:
-	var area := _escape_area(state, p, cell, bombs)
-	if area >= (MIN_OPEN_AREA if need < 0 else need):
+	var enough := MIN_OPEN_AREA if need < 0 else need
+	var area := _escape_area(state, p, cell, bombs, enough)
+	if area >= enough:
 		return true
 	# Dar kaçış (ör. doğuş cebi): yalnızca yakında rakip yoksa kıstırılma riski düşüktür
 	if _desperate:
