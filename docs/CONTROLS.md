@@ -41,17 +41,22 @@ Dokuzuncu ile on ikinci emoji (`fire`, `gg`, `thinking`, `coffee`; yazıları s�
 
 **Ping.** Çevrimiçi oda ekranında her oyuncunun yanında ping değeri ms cinsinden yazar. 80 ms ve altı yeşil, 81–160 ms sarı, üstü kırmızıdır.
 
-## Dokunmatik kontrol (T-43 v0)
-
-Telefon ve tablette ekran üstü denetimler, dokunmatik ekran algılandığında veya ilk dokunuşta görünür. Klavye veya gamepad girişi gelince gizlenir.
-
-- Sol altta sanal joystick: dört yön.
-- Sağ altta `Bomba` düğmesi, onun solunda `Eylem` düğmesi.
-- Sağ üstte duraklat düğmesi. Çevrimiçi maçta emoji düğmesi onun solunda durur.
-- Dokunmatik denetim, yerel maçta P1'i; çevrimiçi maçta o istemcinin yerel slotunu sürer.
-
 ## Notlar
 
 - P3 ve P4 için gamepad takılı olmalıdır. Gamepad takılıysa her slot gamepad'e atanabilir.
 - Tarayıcı, oyun ekranına ilk tıklamadan sonra tuş girdilerini alır. Ok tuşları ve Boşluk, üst sayfanın kaydırılmasına neden olmaz.
+- Mobil cihazlarda dokunmatik kontrol vardır (aşağıdaki bölüm).
 - Kontrol eşlemeleri `games/bug-bash-arena/game.json` içindeki `controls` alanıyla aynı olmalıdır.
+
+## Dokunmatik (telefon/tablet)
+
+Katman (`TouchControls`) masaüstünde görünmez; dokunmatik ekran algılanınca ya da ilk dokunuşta açılır, klavye/gamepad girişi gelince kapanır. P1'i sürer; lobide slot 1 "Dokunmatik" görünür, yerel varsayılan 1 insan + 3 Orta bot.
+
+| Kontrol | Eylem |
+|---|---|
+| Sol yarıda sürükle (yüzen çubuk) | Hareket — 4 yön, %25 ölü bölge, tek eksen (son/baskın eksen kazanır) |
+| Sağ alttaki büyük düğme | Bomba (kenar tetikli: basılı tutmak tekrar tetiklemez) |
+| Yanındaki küçük düğme | Eylem |
+| Sağ üst | Duraklat (çevrimiçi maçta emoji düğmesi onun solunda) |
+
+Çoklu dokunma desteklenir (çubuk + bomba aynı anda). Ayarlar > Görüntü: dokunmatik boyutu (Küçük/Orta/Büyük), opaklık, el (solak modunda çubuk sağa, düğmeler sola geçer). Dikey tutulunca "Telefonu yatay çevir" katmanı çıkar. Çevrimiçi maçta yerel oyuncuyu hem WASD hem oklar sürer.

@@ -18,7 +18,6 @@ var _slot_hint: Label
 var _screen := ""
 var _bg_cam: Camera3D
 var _orbit_angle := 0.35
-var _touch_size_idx := 1
 
 
 func _ready() -> void:
@@ -214,7 +213,7 @@ func _mode_screen() -> void:
 func _device_tag(s: Dictionary) -> String:
 	match s["kind"]:
 		MatchSetup.Kind.OFF: return "Kapalı"
-		MatchSetup.Kind.KEYBOARD1: return "Klavye · WASD"
+		MatchSetup.Kind.KEYBOARD1: return "Dokunmatik" if MatchSetup.touch_mode() else "Klavye · WASD"
 		MatchSetup.Kind.KEYBOARD2: return "Klavye · Oklar"
 		MatchSetup.Kind.PAD:
 			return "Gamepad #%d" % (int(s["device"]) + 1) if int(s["device"]) >= 0 else "Gamepad · A'ya bas"
@@ -337,6 +336,8 @@ func _on_slot_changed(idx: int, slot: int) -> void:
 
 func _row_labels(i: int) -> Array:
 	var labels := SLOT_OPTIONS.duplicate()
+	if MatchSetup.touch_mode():
+		labels[1] = "Dokunmatik"
 	var s: Dictionary = MatchSetup.slots[i]
 	if s["kind"] == MatchSetup.Kind.PAD:
 		labels[3] = MatchSetup.label(s)
@@ -457,9 +458,25 @@ func _settings_screen() -> void:
 		Settings.save_settings())
 	tab_video.add_child(fx)
 
-	var touch_row := UiKit.CycleRow.new("Dokunmatik boyutu", TOUCH_SIZES, _touch_size_idx)
-	touch_row.changed.connect(func(idx: int) -> void: _touch_size_idx = idx)
+	var touch_row := UiKit.CycleRow.new("Dokunmatik boyutu", TOUCH_SIZES, Settings.touch_size)
+	touch_row.changed.connect(func(idx: int) -> void:
+		Settings.touch_size = idx
+		Settings.save_settings()
+		Settings.touch_changed.emit())
 	tab_video.add_child(touch_row)
+	var touch_op := UiKit.SliderRow.new("Dokunmatik opaklık", Settings.touch_opacity)
+	touch_op.changed.connect(func(v: float) -> void:
+		Settings.touch_opacity = clampf(v, 0.3, 1.0)
+		Settings.save_settings()
+		Settings.touch_changed.emit())
+	touch_op.slider.custom_minimum_size.y = 48
+	tab_video.add_child(touch_op)
+	var touch_hand := UiKit.CycleRow.new("Dokunmatik el", ["Sağ el (çubuk solda)", "Sol el (çubuk sağda)"], 1 if Settings.touch_left_handed else 0)
+	touch_hand.changed.connect(func(idx: int) -> void:
+		Settings.touch_left_handed = idx == 1
+		Settings.save_settings()
+		Settings.touch_changed.emit())
+	tab_video.add_child(touch_hand)
 	tab_video.add_child(UiKit.text("Dil: Türkçe · Sürüm: " + UiKit.version_text(), 18, Color(0.68, 0.74, 0.85)))
 
 	# Sekme 3: Kontroller özeti

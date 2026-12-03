@@ -17,11 +17,22 @@ static func slot(kind: int, level := 1, device := -1) -> Dictionary:
 	return {"kind": kind, "level": level, "device": device}
 
 
+## Dokunmatik cihaz (ya da ilk dokunuş görüldü): slot 1 "Dokunmatik" diye gösterilir, yerel varsayılan 1 insan + 3 Orta bot.
+static var touch_seen := false
+
+
+static func touch_mode() -> bool:
+	return touch_seen or DisplayServer.is_touchscreen_available()
+
+
 static func preset_vs_bots() -> void:
 	slots = [slot(Kind.KEYBOARD1), slot(Kind.BOT, 1), slot(Kind.BOT, 1), slot(Kind.BOT, 1)]
 
 
 static func preset_local() -> void:
+	if touch_mode():
+		preset_vs_bots()
+		return
 	var pads := InputRouter.connected_gamepads()
 	if pads.size() >= 2:
 		slots = [slot(Kind.PAD, 1, int(pads[0])), slot(Kind.PAD, 1, int(pads[1])), slot(Kind.OFF), slot(Kind.OFF)]
@@ -99,7 +110,7 @@ static func bind_inputs() -> Dictionary:
 static func label(s: Dictionary) -> String:
 	match s["kind"]:
 		Kind.OFF: return "Kapalı"
-		Kind.KEYBOARD1: return "Klavye 1 (WASD)"
+		Kind.KEYBOARD1: return "Dokunmatik" if touch_mode() else "Klavye 1 (WASD)"
 		Kind.KEYBOARD2: return "Klavye 2 (Oklar)"
 		Kind.PAD:
 			return "Gamepad %d" % (s["device"] + 1) if s["device"] >= 0 else "Gamepad: A'ya bas, katıl"
