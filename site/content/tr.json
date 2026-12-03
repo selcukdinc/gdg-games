@@ -23,7 +23,8 @@
     "filter_all": "Tümü",
     "empty": "Bu kategoride henüz oyun yok. 🎮",
     "play": "Oyna",
-    "add_to_site": "Bu oyunu sitene ekle"
+    "add_to_site": "Bu oyunu sitene ekle",
+    "new_badge": "Yeni: Çevrimiçi"
   },
   "game_page": {
     "back": "Geri",
@@ -40,7 +41,14 @@
     "mode_labels": {
       "bot": "Botlara karşı",
       "local": "Yerel çok oyunculu"
-    }
+    },
+    "whats_new_heading": "v1.1 Yenilikleri",
+    "whats_new": [
+      "Çevrimiçi lobi (herkese açık, parolalı, davet linki) ve canlı ping göstergesi",
+      "GDG temalı anlık emojiler (masaüstünde 1–8 kısayolları)",
+      "2 gamepad yerel desteği ve mobil dokunmatik kontroller",
+      "Yenilenen arayüz, sürüm rozeti ve daha dengeli güçlendirmeler"
+    ]
   },
   "about": {
     "heading": "GDG on Campus",

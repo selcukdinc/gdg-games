@@ -66,6 +66,7 @@ export class LobbyIndex extends DurableObject<unknown> {
 
     if (request.method === "GET" && url.pathname === "/list") {
       this.pruneStale(now);
+      this.abuse.pruneExpiredWs(now);
 
       const rows = this.ctx.storage.sql
         .exec(
@@ -102,11 +103,18 @@ export class LobbyIndex extends DurableObject<unknown> {
 
     if (request.method === "POST" && url.pathname === "/ws-acquire") {
       const body = (await request.json()) as { ip_hash: string; conn_id: string };
-      const res = this.abuse.acquireWs(body.ip_hash, body.conn_id);
+      const res = this.abuse.acquireWs(body.ip_hash, body.conn_id, now);
       if (!res.ok) {
         return Response.json({ error: res.code, msg: res.msg }, { status: 429 });
       }
       return Response.json({ ok: true });
+    }
+
+    if (request.method === "POST" && url.pathname === "/ws-heartbeat") {
+      const body = (await request.json()) as { conn_ids?: string[] };
+      const ids = Array.isArray(body.conn_ids) ? body.conn_ids : [];
+      const pruned = this.abuse.heartbeatWs(ids, now);
+      return Response.json({ ok: true, pruned });
     }
 
     if (request.method === "POST" && url.pathname === "/ws-release") {

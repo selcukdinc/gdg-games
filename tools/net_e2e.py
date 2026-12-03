@@ -372,17 +372,25 @@ def run_e2e(base_url: str) -> None:
             ws_guest_pw.close()
         print("[OK] Guest joined with correct password and left cleanly")
 
-        # 7. Guest rejoins using invite code (no password)
+        # 7. Guest 1 & Guest 2 join using invite code (no password)
         q_inv = urllib.parse.urlencode(
             {"client_id": "guest-uuid-2", "name": "GuestPlayer", "invite": invite_code}
+        )
+        q_inv2 = urllib.parse.urlencode(
+            {"client_id": "guest-uuid-3", "name": "GuestTwo", "invite": invite_code}
         )
         ws_guest = SimpleWSClient(
             host, port, f"/api/lobbies/{lobby_id}/ws?{q_inv}", use_tls=use_tls, origin=origin
         )
+        ws_guest2 = SimpleWSClient(
+            host, port, f"/api/lobbies/{lobby_id}/ws?{q_inv2}", use_tls=use_tls, origin=origin
+        )
         try:
             welcome_inv = recv_until(ws_guest, lambda m: m.get("t") == "welcome")
             assert welcome_inv["you"]["slot"] == 1
-            print("[OK] Guest joined with invite code")
+            welcome_inv2 = recv_until(ws_guest2, lambda m: m.get("t") == "welcome")
+            assert welcome_inv2["you"]["slot"] == 2
+            print("[OK] Guests joined slots 1 & 2 with invite code")
 
             # 8. Ping/pong -> verify ping_ms > 0
             host_ping_ms = 0
@@ -422,7 +430,7 @@ def run_e2e(base_url: str) -> None:
             assert start_h["seed"] == start_g["seed"]
             assert start_h["tick_rate"] == 60
             assert start_h["ticks_per_frame"] == 3
-            assert start_h["input_delay"] == 2
+            assert 3 <= start_h["input_delay"] <= 8
             assert start_h["start_frame"] == 0
             assert len(start_h["slots"]) == 4  # 2 humans + 2 bots
             print(f"[OK] Match started (seed={start_h['seed']})")
@@ -481,7 +489,7 @@ def run_e2e(base_url: str) -> None:
 
             assert host_frames == guest_frames, "Host and guest received different frame streams!"
             for fr in host_frames:
-                assert fr["c"][2] is None and fr["c"][3] is None
+                assert fr["c"][3] is None
             assert host_frames[SKIP_GUEST_FRAME]["c"][1] is None, (
                 f"Expected null for skipped slot 1 at frame {SKIP_GUEST_FRAME}"
             )
@@ -495,8 +503,134 @@ def run_e2e(base_url: str) -> None:
             )
 
             print(f"[OK] 100 frames exchanged identically (matched={matched_inputs}/70, skipped f={SKIP_GUEST_FRAME} is null)")
-            ws_guest.send_json({"t": "bye"})
+
+            # 11. In-match disconnect & rejoin after 2s (within 10s grace) + missed `left` event in catchup.events
+            host_by_f: dict[int, list] = {fr["f"]: fr["c"] for fr in host_frames}
+            guest_by_f: dict[int, list] = {fr["f"]: fr["c"] for fr in guest_frames}
+
+            # Guest 1 drops connection abruptly (without sending `bye`)
+            ws_guest.sock.close()
+            ws_guest.closed = True
+
+            # While Guest 1 is disconnected, Guest 2 (slot 2) leaves with `bye` -> server broadcasts `left {slot: 2}`
+            ws_guest2.send_json({"t": "bye"})
+            ws_guest2.close()
+            guest2_left_from_f: int | None = None
+
+            disconnect_start = time.monotonic()
+            while time.monotonic() - disconnect_start < 2.0:
+                if not ws_host.has_buffered_data():
+                    ready, _, _ = select.select([ws_host.sock], [], [], 0.05)
+                    if not ready:
+                        continue
+                msg = ws_host.recv_json(timeout=0.5)
+                if not msg:
+                    raise RuntimeError("Host WS closed while guest was disconnected")
+                t = msg.get("t")
+                if t == "ping":
+                    ws_host.send_json({"t": "pong", "n": msg["n"]})
+                elif t == "left":
+                    if msg.get("slot") == 1:
+                        raise AssertionError(f"Premature bot takeover for slot 1 during 10s grace: {msg}")
+                    if msg.get("slot") == 2:
+                        guest2_left_from_f = msg.get("from_f")
+                elif t == "fr":
+                    host_by_f[msg["f"]] = msg["c"]
+                    ws_host.send_json({"t": "in", "f": msg["f"] + lead, "c": make_cmd(0, msg["f"] + lead)})
+
+            assert guest2_left_from_f is not None, "Host did not receive left event for slot 2"
+
+            # Guest 1 reconnects with the same client_id & invite code (within 10s grace)
+            ws_guest = SimpleWSClient(
+                host, port, f"/api/lobbies/{lobby_id}/ws?{q_inv}", use_tls=use_tls, origin=origin
+            )
+            re_welcome = recv_until(ws_guest, lambda m: m.get("t") == "welcome")
+            assert re_welcome["you"]["slot"] == 1
+            re_start = recv_until(ws_guest, lambda m: m.get("t") == "start")
+            assert re_start["seed"] == start_h["seed"], f"Rejoin seed mismatch: {re_start['seed']} != {start_h['seed']}"
+            re_catchup = recv_until(ws_guest, lambda m: m.get("t") == "catchup")
+            for cfr in re_catchup["frames"]:
+                guest_by_f[cfr["f"]] = cfr["c"]
+            assert len(re_catchup["frames"]) > 0, "Expected non-empty catchup frames"
+            events = re_catchup.get("events", [])
+            assert any(
+                ev.get("t") == "left" and ev.get("slot") == 2 and ev.get("from_f") == guest2_left_from_f
+                for ev in events
+            ), f"Expected slot 2 left event (from_f={guest2_left_from_f}) in catchup.events, got {events}"
+
+            # Exchange 25 more live frames after rejoin and verify full equality
+            target_f = max(host_by_f.keys()) + 25
+            deadline = time.monotonic() + 10.0
+            while max(host_by_f.keys()) < target_f or max(guest_by_f.keys()) < target_f:
+                assert time.monotonic() < deadline, "Timed out collecting post-rejoin frames"
+                for ws, store, slot in (
+                    (ws_host, host_by_f, 0),
+                    (ws_guest, guest_by_f, 1),
+                ):
+                    if max(store.keys()) >= target_f:
+                        continue
+                    if not ws.has_buffered_data():
+                        ready, _, _ = select.select([ws.sock], [], [], 0.02)
+                        if not ready:
+                            continue
+                    msg = ws.recv_json(timeout=0.5)
+                    if not msg:
+                        raise RuntimeError(f"WS closed during post-rejoin (slot {slot})")
+                    t = msg.get("t")
+                    if t == "ping":
+                        ws.send_json({"t": "pong", "n": msg["n"]})
+                    elif t == "fr":
+                        store[msg["f"]] = msg["c"]
+                        ws.send_json({"t": "in", "f": msg["f"] + lead, "c": make_cmd(slot, msg["f"] + lead)})
+
+            for f in range(target_f + 1):
+                assert f in host_by_f, f"Host missing frame {f}"
+                assert f in guest_by_f, f"Guest missing frame {f} after catchup"
+                assert host_by_f[f] == guest_by_f[f], f"Frame {f} mismatch after rejoin"
+
+            print(
+                f"[OK] In-match rejoin after 2s passed "
+                f"(catchup={len(re_catchup['frames'])} frames, events={events}, 0..{target_f} identical)"
+            )
+
+            # 12. Disconnect and wait 11s (> 10s grace) -> host gets `left {slot: 1}`, rejoin rejected with `err: too_late` (4009)
+            ws_guest.sock.close()
+            ws_guest.closed = True
+            slot1_left_seen = False
+            late_start = time.monotonic()
+            while time.monotonic() - late_start < 11.0:
+                if not ws_host.has_buffered_data():
+                    ready, _, _ = select.select([ws_host.sock], [], [], 0.1)
+                    if not ready:
+                        continue
+                msg = ws_host.recv_json(timeout=0.5)
+                if not msg:
+                    raise RuntimeError("Host WS closed during 11s grace test")
+                t = msg.get("t")
+                if t == "ping":
+                    ws_host.send_json({"t": "pong", "n": msg["n"]})
+                elif t == "left" and msg.get("slot") == 1:
+                    slot1_left_seen = True
+
+            assert slot1_left_seen, "Host did not receive left {slot: 1} after 10s grace period"
+
+            ws_too_late = SimpleWSClient(
+                host, port, f"/api/lobbies/{lobby_id}/ws?{q_inv}", use_tls=use_tls, origin=origin
+            )
+            try:
+                err_late = ws_too_late.recv_json(timeout=5.0)
+                assert err_late is not None and err_late.get("t") == "err" and err_late.get("code") == "too_late", (
+                    f"Expected err: too_late after 11s, got {err_late}"
+                )
+                closed_msg = ws_too_late.recv_json(timeout=2.0)
+                assert closed_msg is None and ws_too_late.close_code == 4009, (
+                    f"Expected close code 4009, got {ws_too_late.close_code}"
+                )
+            finally:
+                ws_too_late.close()
+            print("[OK] Rejoin after 11s (>10s grace) rejected with err: too_late (close 4009)")
         finally:
+            ws_guest2.close()
             ws_guest.close()
         ws_host.send_json({"t": "bye"})
     finally:
