@@ -22,7 +22,13 @@ import argparse
 import glob
 import json
 import os
+import re
 import sys
+
+# "version" Godot oyunlarında game.json'da TUTULMAZ: tek kaynak games/<slug>/project.godot application/config/version
+# (oyun içi sürüm etiketi de bunu okur). Godot projesi olmayan oyunlarda game.json "version" zorunlu kalır.
+GODOT_VERSION_RE = re.compile(r'^config/version="([^"]*)"\s*$', re.MULTILINE)
+SOURCE_FIELD = "version"
 
 REQUIRED_FIELDS = [
     "slug",
@@ -35,10 +41,19 @@ REQUIRED_FIELDS = [
     "engine",
     "authors",
     "tags",
-    "version",
 ]
 
 DEFAULT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def godot_version(project_godot):
+    """project.godot içindeki application/config/version değerini döndürür (yoksa None)."""
+    with open(project_godot, encoding="utf-8") as fh:
+        text = fh.read()
+    m = re.search(r"^\[application\]\s*$(.*?)(?=^\[|\Z)", text, re.MULTILINE | re.DOTALL)
+    section = m.group(1) if m else ""
+    v = GODOT_VERSION_RE.search(section)
+    return v.group(1) if v else None
 
 
 def load_games(root, errors):
@@ -61,6 +76,20 @@ def load_games(root, errors):
         missing = [field for field in REQUIRED_FIELDS if field not in game]
         if missing:
             errors.append(f"{rel}: eksik alan(lar): {', '.join(missing)}")
+            continue
+        project_godot = os.path.join(os.path.dirname(path), "project.godot")
+        if os.path.isfile(project_godot):
+            source = godot_version(project_godot)
+            if not source:
+                errors.append(f"{os.path.relpath(project_godot, root)}: application/config/version bulunamadı (sürümün tek kaynağı)")
+                continue
+            if SOURCE_FIELD in game and game[SOURCE_FIELD] != source:
+                errors.append(f"{rel}: \"version\" ({game[SOURCE_FIELD]}) project.godot ({source}) ile çelişiyor; "
+                              f"game.json'dan \"version\" alanını silin (sürüm tek kaynaktan gelir)")
+                continue
+            game[SOURCE_FIELD] = source
+        elif SOURCE_FIELD not in game:
+            errors.append(f"{rel}: eksik alan(lar): {SOURCE_FIELD} (Godot projesi yoksa game.json'da zorunlu)")
             continue
         if game["slug"] != folder:
             errors.append(f"{rel}: slug \"{game['slug']}\" klasör adıyla (\"{folder}\") aynı olmalı")

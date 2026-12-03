@@ -75,6 +75,7 @@ if [ "$gut_ran" = 1 ]; then pass; else skip "test içeren proje yok"; fi
 # ── 2. games.json tutarlılığı (kaynak games/*/game.json ↔ site/games.json) ──
 begin "games.json --check"
 python3 tools/build_games_json.py --check
+python3 tools/test_build_games_json.py   # sürüm tek kaynak (T-63)
 pass
 
 if [ "$QUICK" = 1 ]; then
