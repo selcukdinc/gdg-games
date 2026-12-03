@@ -216,6 +216,7 @@ func _device_tag(s: Dictionary) -> String:
 		MatchSetup.Kind.OFF: return "Kapalı"
 		MatchSetup.Kind.KEYBOARD1: return "Dokunmatik" if MatchSetup.touch_mode() else "Klavye · WASD"
 		MatchSetup.Kind.KEYBOARD2: return "Klavye · Oklar"
+		MatchSetup.Kind.TOUCH2: return "Dokunmatik 2"
 		MatchSetup.Kind.PAD:
 			return "Gamepad #%d" % (int(s["device"]) + 1) if int(s["device"]) >= 0 else "Gamepad · A'ya bas"
 		_:

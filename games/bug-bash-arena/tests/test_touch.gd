@@ -251,3 +251,13 @@ func test_render_scale_index_and_mobile_defaults() -> void:
 	Settings.render_scale = 1.0
 	assert_eq(Settings.render_scale_index(), 0)
 	Settings.render_scale = old
+
+
+func test_split_controls_tinted_with_player_colors_single_not() -> void:
+	var pair := _split_pair()
+	var a: TouchControls = pair[0]
+	var b: TouchControls = pair[1]
+	assert_ne(a._joy.self_modulate, Color.WHITE, "iki oyuncuda tonlu")
+	assert_ne(a._bomb.self_modulate, b._bomb.self_modulate, "renkler farklı")
+	assert_eq(_t._joy.self_modulate, Color.WHITE, "tek oyuncuda değişiklik yok")
+	assert_eq(_t._bomb.self_modulate, Color.WHITE)

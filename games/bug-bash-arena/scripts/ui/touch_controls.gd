@@ -50,10 +50,20 @@ func configure_split(zone: int, slot: int, has_pause: bool) -> void:
 	_has_pause = has_pause
 	_sticky = true
 	set_slot(slot)
+	_tint_for_slot()
 	if _pause:
 		_pause.visible = has_pause
 	_set_active(true)
 	_layout()
+
+
+## İki dokunmatik oyuncuda kimin kontrolü olduğu belli olsun: çubuk ve bomba düğmesi oyuncu rengine tonlanır
+func _tint_for_slot() -> void:
+	var key: String = ["chr_blue", "chr_red", "chr_yellow", "chr_green"][clampi(_slot, 0, 3)]
+	var c: Color = Assets.PLAYER_COLORS.get(key, Color.WHITE).lerp(Color.WHITE, 0.25)
+	for r: TextureRect in [_joy, _knob, _bomb]:
+		if r:
+			r.self_modulate = c
 
 
 func _zone_rect() -> Rect2:
