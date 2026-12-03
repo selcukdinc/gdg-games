@@ -121,39 +121,121 @@ def make_pill_btn(name, fill, shadow_col, pressed=False, outline_only=False):
 
 
 def make_badge(name, bg_col, accessory):
-    """96x96 player badge (rendered at 256x256 -> 96x96) with color + distinct head accessory icon."""
-    im = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
+    """192x192 (2x/4x mobile crisp) player badge rendered at 512x512 -> 192x192.
+    T-64: P1 = Flutter mavi kuş Dash, P4 = Android robotu, P2/P3 = mevcut kırmızı/sarı robotlar.
+    """
+    im = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
-    # Outer dark ring + player color fill
-    d.ellipse([10, 10, 246, 246], fill=DARK)
-    d.ellipse([22, 22, 234, 234], fill=bg_col)
-    # Mini robot head silhouette in center
-    d.rounded_rectangle([74, 96, 182, 186], radius=24, fill=WHITE, outline=DARK, width=7)
-    d.rounded_rectangle([88, 112, 168, 168], radius=14, fill=DARK)
-    # Two LED eyes
-    d.ellipse([104, 130, 120, 148], fill=bg_col)
-    d.ellipse([136, 130, 152, 148], fill=bg_col)
+    # Outer dark ring + player color fill (same framing & ratio as original)
+    d.ellipse([20, 20, 492, 492], fill=DARK)
+    d.ellipse([44, 44, 468, 468], fill=bg_col)
+    # Subtle inner highlight ring for crispness on both light & dark UI panels
+    d.ellipse([52, 52, 460, 460], outline=(255, 255, 255, 55), width=6)
 
-    if accessory == "headphones":
-        d.arc([58, 56, 198, 178], start=180, end=360, fill=WHITE, width=16)
-        d.rounded_rectangle([48, 110, 76, 166], radius=12, fill=WHITE, outline=DARK, width=6)
-        d.rounded_rectangle([180, 110, 208, 166], radius=12, fill=WHITE, outline=DARK, width=6)
-    elif accessory == "cap":
-        d.pieslice([70, 56, 186, 136], start=180, end=360, fill=WHITE, outline=DARK, width=7)
-        # Prominent side/front brim
-        d.rounded_rectangle([96, 86, 212, 108], radius=10, fill=WHITE, outline=DARK, width=7)
-    elif accessory == "antenna":
-        # Spring stem + glowing orb
-        d.line([(128, 96), (128, 54)], fill=DARK, width=12)
-        d.line([(128, 96), (128, 54)], fill=WHITE, width=6)
-        d.ellipse([108, 28, 148, 68], fill=WHITE, outline=DARK, width=7)
-    elif accessory == "glasses":
-        # Oversized thick round dark glasses
-        d.ellipse([70, 106, 126, 162], outline=DARK, width=12)
-        d.ellipse([130, 106, 186, 162], outline=DARK, width=12)
-        d.line([(122, 134), (134, 134)], fill=DARK, width=10)
+    if accessory == "dash":
+        # Flutter mavi kuş Dash — koyu konturlu, yüksek kontrastlı 2B portre
+        dash_sky = (79, 195, 247, 255)      # #4FC3F7 açık gök mavisi kafa
+        dash_mid = (41, 182, 246, 255)      # #29B6F6 kanat / tepe tüyü gölgesi
+        dash_belly = (232, 248, 255, 255)   # #E8F8FF açık göğüs/yanak vurgusu
+        beak_col = (255, 179, 0, 255)       # #FFB300 sıcak altın gaga
+        beak_hi = (255, 213, 79, 255)
 
-    im.resize((96, 96), Image.Resampling.LANCZOS).save(os.path.join(UI_DIR, name), "PNG", optimize=True)
+        # Üst 3 karakteristik tepe tüyü (arkadan öne)
+        d.ellipse([186, 62, 246, 172], fill=dash_mid, outline=DARK, width=14)
+        d.ellipse([266, 62, 326, 172], fill=dash_mid, outline=DARK, width=14)
+        d.ellipse([222, 46, 290, 168], fill=dash_sky, outline=DARK, width=14)
+
+        # Yan minik kanat uçları (silueti kuş olarak güçlendirir)
+        d.ellipse([86, 268, 166, 378], fill=dash_mid, outline=DARK, width=14)
+        d.ellipse([346, 268, 426, 378], fill=dash_mid, outline=DARK, width=14)
+
+        # Ana yuvarlak Dash kafası & gövde üstü
+        d.ellipse([116, 128, 396, 404], fill=dash_sky, outline=DARK, width=16)
+
+        # Açık renk göğüs / alt yüz kavisi (pürüzsüz alpha_composite — gökyüzü mavisi korunur!)
+        belly_mask = Image.new("L", (512, 512), 0)
+        ImageDraw.Draw(belly_mask).ellipse([124, 136, 388, 396], fill=255)
+        belly_layer = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+        ImageDraw.Draw(belly_layer).ellipse([146, 274, 366, 434], fill=dash_belly)
+        belly_clipped = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+        belly_clipped.paste(belly_layer, (0, 0), belly_mask)
+        im = Image.alpha_composite(im, belly_clipped)
+        d = ImageDraw.Draw(im)
+        # Dış konturu tekrar temiz kapat
+        d.ellipse([116, 128, 396, 404], outline=DARK, width=16)
+
+        # İki büyük sevimli göz (beyaz halka + koyu gözbebeği + parlak beyaz ışıltı)
+        d.ellipse([156, 190, 242, 282], fill=WHITE, outline=DARK, width=12)
+        d.ellipse([270, 190, 356, 282], fill=WHITE, outline=DARK, width=12)
+        d.ellipse([182, 214, 232, 268], fill=DARK)
+        d.ellipse([280, 214, 330, 268], fill=DARK)
+        d.ellipse([194, 224, 212, 242], fill=WHITE)
+        d.ellipse([292, 224, 310, 242], fill=WHITE)
+
+        # Karakteristik turuncu-altın gaga (elmas/üçgen yuvarlak)
+        d.polygon([(256, 256), (294, 286), (256, 336), (218, 286)], fill=beak_col, outline=DARK)
+        d.line([(256, 256), (294, 286), (256, 336), (218, 286), (256, 256)], fill=DARK, width=12, joint="curve")
+        d.polygon([(256, 268), (278, 286), (256, 300), (234, 286)], fill=beak_hi)
+
+    elif accessory == "android":
+        # Android robotu — koyu konturlu, yüksek kontrastlı 2B portre
+        and_green = (61, 220, 132, 255)     # #3DDC84 parlak Android yeşili (rozet yeşilinden ayrışır)
+        and_hi = (146, 242, 186, 255)       # üst kubbe parlama şeridi
+
+        # İki açılı anten (koyu kalın dış çizgi + parlak yeşil iç, çember içinde ferah boşluk)
+        d.line([(194, 186), (154, 114)], fill=DARK, width=30)
+        d.line([(318, 186), (358, 114)], fill=DARK, width=30)
+        d.ellipse([139, 99, 169, 129], fill=DARK)
+        d.ellipse([343, 99, 373, 129], fill=DARK)
+        d.line([(194, 186), (154, 114)], fill=and_green, width=13)
+        d.line([(318, 186), (358, 114)], fill=and_green, width=13)
+        d.ellipse([147, 107, 161, 121], fill=and_green)
+        d.ellipse([351, 107, 365, 121], fill=and_green)
+
+        # Gövde üstü ipucu (boyun boşluğu altında)
+        d.rounded_rectangle([130, 326, 382, 412], radius=24, fill=and_green, outline=DARK, width=14)
+        # Minik kollar
+        d.rounded_rectangle([84, 328, 122, 398], radius=18, fill=and_green, outline=DARK, width=12)
+        d.rounded_rectangle([390, 328, 428, 398], radius=18, fill=and_green, outline=DARK, width=12)
+
+        # Klasik yarım kubbe Android kafası
+        d.pieslice([104, 140, 408, 434], start=180, end=360, fill=and_green, outline=DARK, width=16)
+        # Alt kenar düz çizgisi
+        d.rounded_rectangle([104, 274, 408, 314], radius=12, fill=and_green, outline=DARK, width=14)
+        # İç birleşim çizgisini temizle
+        d.rectangle([120, 266, 392, 298], fill=and_green)
+        # Üst parlama yayı
+        d.arc([132, 162, 380, 396], start=210, end=330, fill=and_hi, width=10)
+
+        # İki net parlak beyaz göz (koyu ince kontur ile mobilde jilet gibi)
+        d.ellipse([172, 206, 220, 254], fill=WHITE, outline=DARK, width=10)
+        d.ellipse([292, 206, 340, 254], fill=WHITE, outline=DARK, width=10)
+
+    else:
+        # Mevcut kırmızı (<) ve sarı (>) robot rozetleri (2x/4x keskin 192x192)
+        d.rounded_rectangle([148, 192, 364, 372], radius=48, fill=WHITE, outline=DARK, width=14)
+        d.rounded_rectangle([176, 224, 336, 336], radius=28, fill=DARK)
+        # İki LED göz
+        d.ellipse([208, 260, 240, 296], fill=bg_col)
+        d.ellipse([272, 260, 304, 296], fill=bg_col)
+
+        if accessory == "headphones":
+            d.arc([116, 112, 396, 356], start=180, end=360, fill=WHITE, width=32)
+            d.rounded_rectangle([96, 220, 152, 332], radius=24, fill=WHITE, outline=DARK, width=12)
+            d.rounded_rectangle([360, 220, 416, 332], radius=24, fill=WHITE, outline=DARK, width=12)
+        elif accessory == "cap":
+            d.pieslice([140, 112, 372, 272], start=180, end=360, fill=WHITE, outline=DARK, width=14)
+            d.rounded_rectangle([192, 172, 424, 216], radius=20, fill=WHITE, outline=DARK, width=14)
+        elif accessory == "antenna":
+            d.line([(256, 192), (256, 108)], fill=DARK, width=24)
+            d.line([(256, 192), (256, 108)], fill=WHITE, width=12)
+            d.ellipse([216, 56, 296, 136], fill=WHITE, outline=DARK, width=14)
+        elif accessory == "glasses":
+            d.ellipse([140, 212, 252, 324], outline=DARK, width=24)
+            d.ellipse([260, 212, 372, 324], outline=DARK, width=24)
+            d.line([(244, 268), (268, 268)], fill=DARK, width=20)
+
+    im.resize((192, 192), Image.Resampling.LANCZOS).save(os.path.join(UI_DIR, name), "PNG", optimize=True)
 
 
 def make_star(name, filled=True):
@@ -231,18 +313,22 @@ def make_logo_merge_conflict(p2p_path):
 
 
 if __name__ == "__main__":
-    p2p_path = build_fonts()
-    make_9slice_panel("panel_dark.png", PANEL_DK, BORDER_DK, radius=12, border_w=2)
-    make_9slice_panel("panel_light.png", WHITE, BORDER_LT, radius=12, border_w=2)
-    make_pill_btn("btn_normal.png", BLUE, BLUE_DK, pressed=False)
-    make_pill_btn("btn_hover.png", BLUE_HV, BLUE, pressed=False)
-    make_pill_btn("btn_pressed.png", BLUE_DK, BLUE_DK, pressed=True)
-    make_pill_btn("btn_focus.png", YELLOW, YELLOW, outline_only=True)
-    make_badge("badge_p1_blue.png", BLUE, "headphones")
+    import sys
+    badges_only = "--badges-only" in sys.argv
+    if not badges_only:
+        p2p_path = build_fonts()
+        make_9slice_panel("panel_dark.png", PANEL_DK, BORDER_DK, radius=12, border_w=2)
+        make_9slice_panel("panel_light.png", WHITE, BORDER_LT, radius=12, border_w=2)
+        make_pill_btn("btn_normal.png", BLUE, BLUE_DK, pressed=False)
+        make_pill_btn("btn_hover.png", BLUE_HV, BLUE, pressed=False)
+        make_pill_btn("btn_pressed.png", BLUE_DK, BLUE_DK, pressed=True)
+        make_pill_btn("btn_focus.png", YELLOW, YELLOW, outline_only=True)
+    make_badge("badge_p1_blue.png", BLUE, "dash")
     make_badge("badge_p2_red.png", RED, "cap")
     make_badge("badge_p3_yellow.png", YELLOW, "antenna")
-    make_badge("badge_p4_green.png", GREEN, "glasses")
-    make_star("star_filled.png", filled=True)
-    make_star("star_empty.png", filled=False)
-    make_logo_merge_conflict(p2p_path)
-    print("All T-23 UI textures & fonts generated successfully.")
+    make_badge("badge_p4_green.png", GREEN, "android")
+    if not badges_only:
+        make_star("star_filled.png", filled=True)
+        make_star("star_empty.png", filled=False)
+        make_logo_merge_conflict(p2p_path)
+    print("UI badge assets generated successfully.")
