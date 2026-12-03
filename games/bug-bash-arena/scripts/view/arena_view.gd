@@ -87,6 +87,10 @@ func _ready() -> void:
 	overlay.name = "Overlay"
 	add_child(overlay)
 	overlay.setup(self, state, players)
+	var touch := TouchControls.new()
+	touch.name = "Touch"
+	add_child(touch)
+	touch.setup(overlay, hud)
 	InputRouter.clear_latches()
 	state.start_round()
 

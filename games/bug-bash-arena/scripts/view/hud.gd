@@ -90,7 +90,27 @@ func _build() -> void:
 		stats.add_theme_constant_override("separation", 4)
 		box.add_child(stats)
 		root.add_child(panel)
-		_panels.append({"stars": stars, "stats": stats, "name": name_l, "sig": ""})
+		_panels.append({"stars": stars, "stats": stats, "name": name_l, "sig": "", "panel": panel, "id": p.id})
+
+
+## Dokunmatik modda alt köşedeki kartlar (P2, P4) joystick/bomba düğmesiyle çakışmasın diye üst şeride taşınır.
+func set_touch_layout(on: bool) -> void:
+	for d: Dictionary in _panels:
+		var id: int = d["id"]
+		if id != 1 and id != 3:
+			continue
+		var panel: PanelContainer = d["panel"]
+		var right := id == 1
+		var w := panel.get_combined_minimum_size().x
+		if on:
+			panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT if right else Control.PRESET_TOP_LEFT,
+				Control.PRESET_MODE_MINSIZE, 16)
+			panel.position.y = 8
+			panel.position.x += -(w + 8) if right else (w + 8)
+		else:
+			panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT if right else Control.PRESET_BOTTOM_LEFT,
+				Control.PRESET_MODE_MINSIZE, 16)
+			panel.position.y -= 48
 
 
 ## İkon + sayı grubu (ikon yoksa kısaltma yazısı)

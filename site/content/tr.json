@@ -28,7 +28,7 @@
   "game_page": {
     "back": "Geri",
     "fullscreen": "Tam ekran",
-    "mobile_warning": "Bu oyun mobilde oynanamaz. Klavye veya gamepad gerekir."
+    "mobile_warning": "Mobilde dokunmatik kontrolle oynanır; telefonu yatay çevir."
   },
   "game_detail": {
     "players": "Oyuncu",

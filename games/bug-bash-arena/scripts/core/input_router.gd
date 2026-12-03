@@ -134,6 +134,14 @@ func poll(slot: int) -> PlayerCommand:
 	return cmd
 
 
+## Dokunmatik kontrol (TouchControls) için kenar tetiklemeli bomba/eylem: klavye/gamepad latch'iyle aynı yol.
+func touch_edge(slot: int, what: String) -> void:
+	if what == "bomb":
+		_bomb_latch[slot] = true
+	elif what == "action":
+		_action_latch[slot] = true
+
+
 func clear_latches() -> void:
 	for slot in 4:
 		_bomb_latch[slot] = false
