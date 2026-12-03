@@ -25,6 +25,29 @@ static func version_text() -> String:
 	return v if v.begins_with("v") else "v" + v
 
 
+static func viewport_size(node: Node) -> Vector2:
+	if node and node.is_inside_tree() and node.get_viewport():
+		var s := node.get_viewport().get_visible_rect().size
+		if s.x > 0.0 and s.y > 0.0:
+			return s
+	return Vector2(1280, 720)
+
+
+static func is_portrait(node: Node) -> bool:
+	var s := viewport_size(node)
+	return s.y > s.x
+
+
+static func is_compact(node: Node) -> bool:
+	var s := viewport_size(node)
+	return s.x < 720.0 or s.y < 520.0
+
+
+static func fit_width(node: Node, ideal: float, margin := 56.0) -> float:
+	var s := viewport_size(node)
+	return clampf(ideal, 260.0, maxf(260.0, s.x - margin))
+
+
 static func tex(path: String) -> Texture2D:
 	return load(path) as Texture2D if ResourceLoader.exists(path) else null
 
@@ -209,14 +232,15 @@ static func fade_in(ctl: Control, offset_y := 14.0, dur := 0.25) -> void:
 static func button(label: String, on_press: Callable, primary := false) -> Button:
 	var b := Button.new()
 	b.text = label
-	b.custom_minimum_size = Vector2(360, 54)
-	b.add_theme_font_size_override("font_size", 22)
+	b.custom_minimum_size = Vector2(220, 50)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.add_theme_font_size_override("font_size", 21)
 	if primary:
-		b.add_theme_stylebox_override("normal", box_style(ACCENT, Color(0.55, 0.78, 1.0, 0.85), 2, 26, 28, 12, 8))
-		b.add_theme_stylebox_override("hover", box_style(Color("#5A97F7"), Color.WHITE, 2, 26, 28, 12, 10))
-		b.add_theme_stylebox_override("pressed", box_style(Color("#2B6CE0"), Color.WHITE, 2, 26, 28, 12, 4))
-		b.add_theme_stylebox_override("focus", box_style(Color("#5A97F7"), FOCUS_RING, 3, 26, 28, 12, 10))
-		b.add_theme_stylebox_override("disabled", box_style(Color(0.18, 0.22, 0.30, 0.8), Color(0.3, 0.35, 0.45, 0.5), 1, 26, 28, 12))
+		b.add_theme_stylebox_override("normal", box_style(ACCENT, Color(0.55, 0.78, 1.0, 0.85), 2, 25, 24, 10, 8))
+		b.add_theme_stylebox_override("hover", box_style(Color("#5A97F7"), Color.WHITE, 2, 25, 24, 10, 10))
+		b.add_theme_stylebox_override("pressed", box_style(Color("#2B6CE0"), Color.WHITE, 2, 25, 24, 10, 4))
+		b.add_theme_stylebox_override("focus", box_style(Color("#5A97F7"), FOCUS_RING, 3, 25, 24, 10, 10))
+		b.add_theme_stylebox_override("disabled", box_style(Color(0.18, 0.22, 0.30, 0.8), Color(0.3, 0.35, 0.45, 0.5), 1, 25, 24, 10))
 	b.focus_entered.connect(Audio.ui_move)
 	b.pressed.connect(func() -> void:
 		Audio.ui_select()
@@ -243,19 +267,82 @@ static func small_button(label: String, on_press: Callable, min_w := 50, min_h :
 	return b
 
 
-## Dikey menü kutusu (ortada, üstte GDG 4 renkli şeritli buzlu cam panel)
+## Dikey menü kutusu (ortada, kaydırılabilir, üstte GDG 4 renkli şeritli buzlu cam panel)
 static func column(parent: Control, width := 520) -> VBoxContainer:
+	var scroll := ScrollContainer.new()
+	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	parent.add_child(scroll)
+
 	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	parent.add_child(center)
+	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.add_child(center)
+
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 14)
+	margin.add_theme_constant_override("margin_right", 14)
+	margin.add_theme_constant_override("margin_top", 12)
+	margin.add_theme_constant_override("margin_bottom", 46)
+	center.add_child(margin)
+
 	var panel := PanelContainer.new()
-	center.add_child(panel)
+	margin.add_child(panel)
 	var v := VBoxContainer.new()
-	v.custom_minimum_size = Vector2(width, 0)
-	v.add_theme_constant_override("separation", 12)
+	var target_w: float = maxf(float(width), 960.0) if is_portrait(parent) else float(width)
+	var w := fit_width(parent, target_w, 64.0)
+	v.custom_minimum_size = Vector2(w, 0)
+	v.add_theme_constant_override("separation", 16 if is_portrait(parent) else 10)
 	panel.add_child(v)
-	v.add_child(gdg_bar(5))
+	v.add_child(gdg_bar(6 if is_portrait(parent) else 5))
 	return v
+
+
+## Çevrimiçi lobi / form ekranları için etiket + kontrol satırı (T-54b yardımcısı)
+static func form_row(label_text: String, ctl: Control, label_w := 160) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.custom_minimum_size = Vector2(0, 48)
+	row.add_theme_constant_override("separation", 12)
+	var l := text(label_text, 19, Color(0.84, 0.89, 0.97))
+	l.custom_minimum_size = Vector2(label_w, 0)
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(l)
+	ctl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if ctl.custom_minimum_size.y < 48.0:
+		ctl.custom_minimum_size.y = 48.0
+	row.add_child(ctl)
+	return row
+
+
+## Çevrimiçi lobi / bekleme odası için oyuncu satırı (T-54b yardımcısı: portre, ad, durum, ping ms)
+static func player_row(slot: int, name_text: String, status_text := "", ping_ms := -1) -> PanelContainer:
+	var idx := clampi(slot, 0, GDG_COLORS.size() - 1)
+	var card := PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.custom_minimum_size = Vector2(0, 56)
+	card.add_theme_stylebox_override("panel",
+		box_style(BG_CARD, GDG_COLORS[idx] * Color(1, 1, 1, 0.78), 2, 12, 12, 8))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	card.add_child(row)
+	var b := badge(idx, 38)
+	if b:
+		row.add_child(b)
+	var nm := text(name_text, 19, GDG_COLORS[idx].lightened(0.22))
+	nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	nm.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(nm)
+	if status_text != "":
+		var st := text(status_text, 18, Color(0.76, 0.82, 0.92))
+		st.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		row.add_child(st)
+	if ping_ms >= 0:
+		var pcol := Color("#34A853") if ping_ms <= 80 else (Color("#F9AB00") if ping_ms <= 160 else Color("#EA4335"))
+		var pl := text("%d ms" % ping_ms, 18, pcol)
+		pl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		row.add_child(pl)
+	return card
 
 
 static func _grab(ctl: Control) -> void:
@@ -322,12 +409,13 @@ class SliderRow extends HBoxContainer:
 	var _pct: Label
 
 	func _init(cap: String, value: float) -> void:
-		custom_minimum_size = Vector2(520, 54)
-		add_theme_constant_override("separation", 16)
+		custom_minimum_size = Vector2(0, 52)
+		size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		add_theme_constant_override("separation", 12)
 		_label = Label.new()
 		_label.text = cap
-		_label.add_theme_font_size_override("font_size", 20)
-		_label.custom_minimum_size = Vector2(180, 0)
+		_label.add_theme_font_size_override("font_size", 19)
+		_label.custom_minimum_size = Vector2(130, 0)
 		_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		add_child(_label)
 		slider = HSlider.new()
