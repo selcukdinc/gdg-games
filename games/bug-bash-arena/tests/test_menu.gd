@@ -226,3 +226,18 @@ func test_audio_music_follows_match_signals() -> void:
 	Audio.unbind_state()
 	Audio.music("mus_menu")
 	assert_eq(Audio.current_music(), "mus_menu")
+
+
+func test_touch2_slot_tag_updates_from_bot() -> void:
+	MatchSetup.force_tablet = 1
+	MatchSetup.preset_vs_bots()
+	MatchSetup.slots[1] = MatchSetup.slot(MatchSetup.Kind.BOT, 2)
+	var m := _menu()
+	await wait_physics_frames(2)
+	m._slots_screen()
+	await wait_physics_frames(2)
+	assert_eq((m._slot_tags[1] as Label).text, "Bot · Zor")
+	m._on_slot_changed(7, 1)
+	assert_eq((m._slot_tags[1] as Label).text, "Dokunmatik 2", "alt yazı Bot · Zor'da kalmaz")
+	MatchSetup.force_tablet = -1
+	MatchSetup.preset_vs_bots()

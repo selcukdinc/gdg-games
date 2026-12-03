@@ -50,20 +50,25 @@ GUT'un `addons/gut/fonts/` klasöründeki fontlar:
 
 ## Görseller ve modeller
 
-Oyunun görselleri ve 3B modelleri (`games/bug-bash-arena/assets/` altındaki UI, ikon, model, arena, VFX ve doku dosyaları) Neon (Antigravity) tarafından bu proje için özgün olarak üretildi. Repo lisansı MIT'tir ve bu varlıklar aynı lisans altında dağıtılır.
+Oyunun görselleri ve 3B modelleri (`games/bug-bash-arena/assets/` altındaki UI, ikon, model, arena, VFX ve doku dosyaları) Neon (Antigravity) tarafından bu proje için özgün olarak üretildi. Repo lisansı MIT'tir ve bu varlıklar aynı lisans altında dağıtılır. **İstisna:** Google maskotu temalı modeller ve GDG emojileri aşağıdaki "Google maskotları ve GDG emojileri" bölümünde ayrıca belgelenmiştir.
 
 - Konsept ve moodboard görselleri (`games/bug-bash-arena/assets/concepts/`, `games/bug-bash-arena/assets/style/`) **yapay zekâ ile üretilmiştir**.
 - Site görselleri (`site/assets/img/`): `og-image.png`, `favicon-32.png`, `favicon.svg`, `hero-grid.svg` proje içindir. `gdg-logo.png` ise **istisnadır** (bkz. Açık noktalar).
 
-## Google maskotları (v1.1, T-50)
+## Google maskotları ve GDG emojileri (v1.1, T-50 / T-52)
 
 GDG on Campus topluluk projesi olarak Google maskotları kullanıldı (proje sahibinin beyanı; resmi Google ürünü değildir).
 
 | Varlık | Kaynak / Lisans | Atıf |
 | --- | --- | --- |
-| `games/bug-bash-arena/assets/models/chr_green.glb` — Android robotu | Google, CC BY 3.0 | The Android robot is reproduced or modified from work created and shared by Google and used according to terms described in the Creative Commons 3.0 Attribution License. |
-| `games/bug-bash-arena/assets/models/chr_blue.glb` — Dash esinli kuş | Flutter'ın maskotu Dash'ten esinlenen topluluk yapımı model | Flutter ve Dash, Google LLC'nin markalarıdır. Bu proje Google tarafından onaylanmamıştır. |
-| `chr_red.glb`, `chr_yellow.glb` — GDG `<` ve `>` maskotları | Bu proje için özgün (MIT) | GDG adı ve logosu Google'a aittir; topluluk kullanımı. |
+| `games/bug-bash-arena/assets/models/chr_green.glb` — Android robotu (değiştirilmiş) | Google, CC BY 3.0; model proje tarafından `assets/_src/build_characters.py` ile yeniden üretildi | The Android robot is reproduced or modified from work created and shared by Google and used according to terms described in the Creative Commons 3.0 Attribution License. |
+| `games/bug-bash-arena/assets/models/chr_blue.glb` — Dash'ten esinlenen mavi kuş | Proje tarafından `assets/_src/build_characters.py` ile özgün olarak modellendi; Dash'ten esinlenmiştir. Model dosyası MIT; Dash markası Google'a aittir. Kullanım: proje sahibi GDG on Campus kapsamında kullanım hakkını bildirdi (2026-12-03) | Flutter ve Dash, Google LLC'nin markalarıdır. Bu proje Google tarafından onaylanmamıştır. |
+| `games/bug-bash-arena/assets/models/chr_red.glb`, `chr_yellow.glb` — GDG `<` ve `>` maskotları | Proje tarafından `assets/_src/build_characters.py` ile özgün olarak modellendi. Model dosyaları MIT; GDG adı ve `<` `>` işareti marka olarak Google'a aittir. Kullanım: proje sahibi GDG on Campus kapsamında kullanım hakkını bildirdi (2026-12-03) | GDG adı ve logosu Google'a aittir; topluluk kullanımı. |
+| `games/bug-bash-arena/assets/ui/emoji/android_wave.png` — Android Selam | Android robotu temalı; üretici `assets/_src/generate_emoji.py` (T-52). Yukarıdaki CC BY 3.0 atfı geçerlidir | Aynı Android atfı. |
+| `games/bug-bash-arena/assets/ui/emoji/dash_happy.png` — Dash Mutlu | Dash temalı; üretici `assets/_src/generate_emoji.py` (T-52). Yukarıdaki Dash notu geçerlidir | Flutter ve Dash, Google LLC'nin markalarıdır. |
+| `gdg_heart.png`, `gdg_brackets.png` — GDG emojileri | GDG işaretleri; üretici `assets/_src/generate_emoji.py` (T-52) | GDG adı ve logosu Google'a aittir; topluluk kullanımı. |
+
+Diğer GDG emojileri (`bug`, `merge_conflict`, `ship_it`, `lgtm`, `fire`, `gg`, `thinking`, `coffee`) proje tarafından özgün olarak üretilmiştir (`generate_emoji.py`). Emoji anahtarları ve yazıları için [docs/CONTROLS.md](docs/CONTROLS.md) dosyasına bakın.
 
 ## Kod
 
@@ -76,6 +81,7 @@ Bu bölüm v1.0.0 öncesi çözülmesi gereken lisans boşluklarını listeler:
 1. **`site/assets/img/gdg-logo.png` — GDG topluluk logosu: belge kuralına göre kullanılıyor.** Dosya, Talha'nın sitesinden (`docs/reference/talha-site/gdg-logo.png`) birebir kopyalandı (aynı SHA-256). Google / GDG markasıdır; MIT kapsamında değildir ve repo lisansı kapsamında sayılmaz. Görev belgesi (docs/GOREV_BELGESI.md) marka kurallarına uygun, "topluluk projesi" diliyle kullanıma izin veriyor. Site footer'ında (`site/index.html`, `footer.disclaimer` in `site/content/tr.json`) "GDG on Campus Selçuk University topluluk projesi için yapıldı; resmi GDG sitesi değildir." notu bulunuyor ve kalmalı.
 2. ~~Courier Prime ve Lobster Two lisans metinleri~~ — eklendi (T-09). GUT web dışa aktarımına girmez (`exclude_filter` içinde `addons/gut/*`).
 3. **Yeni dış içerik** eklendiğinde bu dosyaya kaynak, yazar, lisans ve URL ile birlikte satır eklenmelidir.
+4. **Google maskot ve GDG marka kullanımı (v1.1) — teyit edildi.** Proje sahibi, GDG on Campus topluluk projesi olarak Dash, Android ve GDG `<` `>` maskotlarını/temalarını kullanma hakkı olduğunu bildirdi (2026-12-03). Modeller ve emojiler proje tarafından özgün üretildi (MIT); markalar Google LLC'ye aittir, proje Google tarafından onaylanmamıştır. Android robotu CC BY 3.0 atfı yukarıdadır.
 
 ## Lisans özeti
 

@@ -3,7 +3,7 @@
 class_name MatchSetup
 extends RefCounted
 
-enum Kind { OFF, KEYBOARD1, KEYBOARD2, PAD, BOT }
+enum Kind { OFF, KEYBOARD1, KEYBOARD2, PAD, BOT, TOUCH2 }
 
 const ARENAS := {"arn_hackathon": "Hackathon Masası", "arn_lab": "Kampüs Lab"}
 const LEVEL_NAMES := ["Kolay", "Orta", "Zor"]
@@ -19,6 +19,28 @@ static func slot(kind: int, level := 1, device := -1) -> Dictionary:
 
 ## Dokunmatik cihaz (ya da ilk dokunuş görüldü): slot 1 "Dokunmatik" diye gösterilir, yerel varsayılan 1 insan + 3 Orta bot.
 static var touch_seen := false
+
+
+## Tablet: dokunmatik ve CSS kısa kenarı ≥ 600 (web: screen.*, masaüstü testi: pencere ≥ 700). Testler `force_tablet` ile ezer (-1: otomatik).
+static var force_tablet := -1
+
+
+static func tablet_mode() -> bool:
+	if force_tablet >= 0:
+		return force_tablet == 1
+	if not touch_mode():
+		return false
+	if OS.has_feature("web"):
+		return float(JavaScriptBridge.eval("Math.min(screen.width, screen.height)", true)) >= 600.0
+	var ws := DisplayServer.window_get_size()
+	return mini(ws.x, ws.y) >= 700
+
+
+static func has_touch2() -> bool:
+	for s: Dictionary in active():
+		if s["kind"] == Kind.TOUCH2:
+			return true
+	return false
 
 
 static func touch_mode() -> bool:
@@ -70,8 +92,8 @@ static func bind_inputs() -> Dictionary:
 	for s: Dictionary in act:
 		if s["kind"] == Kind.KEYBOARD1:
 			uses_kb1 = true
-		elif s["kind"] == Kind.KEYBOARD2:
-			uses_kb2 = true
+		elif s["kind"] == Kind.KEYBOARD2 or s["kind"] == Kind.TOUCH2:
+			uses_kb2 = true   # Dokunmatik 2 de InputRouter slot 1'i kullanır
 	InputRouter.reset_default_assignments()
 	var pad_slots: Array = []
 	if not uses_kb1 and not uses_kb2:
@@ -92,6 +114,9 @@ static func bind_inputs() -> Dictionary:
 				map[pid] = 0
 			Kind.KEYBOARD2:
 				InputRouter.assign_slot(1, InputRouter.DeviceKind.KEYBOARD2)
+				map[pid] = 1
+			Kind.TOUCH2:
+				InputRouter.assign_slot(1, InputRouter.DeviceKind.TOUCH)
 				map[pid] = 1
 			Kind.PAD:
 				if pad_idx < pad_slots.size():
@@ -114,5 +139,6 @@ static func label(s: Dictionary) -> String:
 		Kind.KEYBOARD2: return "Klavye 2 (Oklar)"
 		Kind.PAD:
 			return "Gamepad %d" % (s["device"] + 1) if s["device"] >= 0 else "Gamepad: A'ya bas, katıl"
+		Kind.TOUCH2: return "Dokunmatik 2"
 		Kind.BOT: return "Bot · " + LEVEL_NAMES[s["level"]]
 	return "?"
