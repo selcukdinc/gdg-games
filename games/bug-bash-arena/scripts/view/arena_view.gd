@@ -24,6 +24,8 @@ var fx: FxDirector
 var human_slots: Dictionary = {}
 var bots: Dictionary = {}
 var overlay: MatchOverlay
+var command_source: CommandSource
+var online_hud: OnlineHud
 
 var _arena: Node3D
 var _blocks: Dictionary = {}       # Vector2i -> Node3D
@@ -41,17 +43,31 @@ var _yaw: Dictionary = {}   # oyuncu kimliği -> mevcut yön açısı (rad)
 
 
 func _ready() -> void:
-	var cfg := MatchConfig.new()
-	var players := MatchSetup.active()
-	cfg.player_count = players.size()
-	cfg.arena = MatchSetup.arena
-	cfg.seed = randi()
-	state = GameState.new(cfg)
-	human_slots = MatchSetup.bind_inputs()
-	for i in players.size():
-		if players[i]["kind"] == MatchSetup.Kind.BOT:
-			bots[i] = BotBrain.new(i, players[i]["level"], cfg.seed + i * 7919)
-	_arena = Assets.arena(cfg.arena)
+	var players: Array = []
+	var arena_key := MatchSetup.arena
+	if OnlineSession.active and is_instance_valid(OnlineSession.client):
+		var src := CommandSource.Online.new(OnlineSession.client, OnlineSession.start_msg, 0)
+		command_source = src
+		state = src.engine.state
+		bots = src.engine.bots
+		human_slots = {OnlineSession.client.my_slot: 0}
+		arena_key = state.config.arena
+		for entry: Dictionary in OnlineSession.start_msg.get("slots", []):
+			var is_bot := str(entry.get("kind", "human")) == "bot"
+			players.append(MatchSetup.slot(MatchSetup.Kind.BOT if is_bot else MatchSetup.Kind.KEYBOARD1, int(entry.get("level", 1))))
+	else:
+		var cfg := MatchConfig.new()
+		players = MatchSetup.active()
+		cfg.player_count = players.size()
+		cfg.arena = MatchSetup.arena
+		cfg.seed = randi()
+		state = GameState.new(cfg)
+		human_slots = MatchSetup.bind_inputs()
+		for i in players.size():
+			if players[i]["kind"] == MatchSetup.Kind.BOT:
+				bots[i] = BotBrain.new(i, players[i]["level"], cfg.seed + i * 7919)
+		command_source = CommandSource.Local.new(state, human_slots, bots)
+	_arena = Assets.arena(arena_key)
 	add_child(_arena)
 	camera = Camera3D.new()
 	camera.fov = 45.0
@@ -91,11 +107,20 @@ func _ready() -> void:
 	touch.name = "Touch"
 	add_child(touch)
 	touch.setup(overlay, hud)
+	if command_source.is_online():
+		online_hud = OnlineHud.new()
+		online_hud.name = "OnlineHud"
+		add_child(online_hud)
+		online_hud.setup(self, state, OnlineSession.client, OnlineSession.start_msg)
 	InputRouter.clear_latches()
 	state.start_round()
+	if command_source.is_online():
+		(command_source as CommandSource.Online).send_initial_inputs()
 
 
 func _exit_tree() -> void:
+	if command_source != null:
+		command_source.cleanup()
 	Audio.unbind_state()
 
 
@@ -104,15 +129,8 @@ func bomb_node(bomb_id: int) -> Node3D:
 
 
 func _physics_process(delta: float) -> void:
-	var commands: Array = []
-	for p: PlayerState in state.players():
-		if human_slots.has(p.id):
-			commands.append(InputRouter.poll(human_slots[p.id]))
-		elif bots.has(p.id):
-			commands.append((bots[p.id] as BotBrain).command(state))
-		else:
-			commands.append(null)
-	state.step(delta, commands)
+	if command_source != null:
+		command_source.step(delta)
 
 
 func _process(delta: float) -> void:
@@ -249,6 +267,8 @@ func _on_server_dropped(cell: Vector2i) -> void:
 
 func _on_round_ended(winner_id: int) -> void:
 	_winner_id = winner_id
+	if command_source != null and command_source.is_online():
+		return   # çevrimiçi modda LockstepEngine deterministik tick sayacıyla yeni turu başlatır
 	# Maç bitmediyse kısa bir bekleyişten sonra sonraki tur
 	await get_tree().create_timer(3.5, false).timeout
 	if not _match_over and is_inside_tree():

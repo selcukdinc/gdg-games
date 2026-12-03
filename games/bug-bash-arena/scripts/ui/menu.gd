@@ -184,6 +184,7 @@ func _main_screen() -> void:
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(sub)
 	col.add_child(UiKit.button("Oyna", _mode_screen, true))
+	col.add_child(UiKit.button("Çevrimiçi", func() -> void: get_tree().change_scene_to_file("res://scenes/online.tscn")))
 	col.add_child(UiKit.button("Ayarlar", _settings_screen))
 	col.add_child(UiKit.button("Kontroller", _controls_screen))
 	col.add_child(UiKit.button("Hakkında", _about_screen))

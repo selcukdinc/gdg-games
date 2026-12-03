@@ -1,47 +1,82 @@
-# Ses anahtarları — Merge Conflict (slug: bug-bash-arena)
+# Ses tasarımı ve anahtarları — Merge Conflict (slug: bug-bash-arena)
 
-Sahibi: Haiku. Kullanım: Sonnet'in `Audio` autoload'u bu tabloya göre `Assets.sfx(key)` / `Assets.music(key)` çağırır.
-Dosyalar `games/bug-bash-arena/assets/audio/<anahtar>.ogg` yolundadır (Godot'ta `res://assets/audio/<anahtar>.ogg`).
-Kaynaklar ve lisanslar: [CREDITS.md](../CREDITS.md).
+Tüm ses dosyaları `games/bug-bash-arena/assets/audio/<anahtar>.ogg` yolundadır (`res://assets/audio/<anahtar>.ogg`).
+Kaynak sentez betiği: `games/bug-bash-arena/assets/_src/audio/generate_audio.py` (deterministik, yeniden üretilebilir, **CC0 1.0**).
+Lisans özeti: [CREDITS.md](../CREDITS.md).
 
-Format: OGG Vorbis. Efektler en fazla 2 sn; müzik parçaları en fazla 75 sn ve 1,2 MB'ın altında.
+Format: 44,1 kHz stereo OGG Vorbis. Toplam ses boyutu **1,09 MB** (sınır ≤ 4 MB); toplam müzik **0,81 MB** (sınır ≤ 1,5 MB).
 
-## Efektler (sfx_)
+## Bus düzeni (`default_bus_layout.tres`)
 
-| Anahtar | Dosya | Döngü | Kullanım |
+| Bus | Hedef | Efektler | Ayarlar kaydırıcısı |
 | --- | --- | --- | --- |
-| `sfx_bomb_place` | `sfx_bomb_place.ogg` | hayır | Bomba koyma |
-| `sfx_fuse` | `sfx_fuse.ogg` | **evet** (1,5 sn) | Bomba fitili, bomba koyulduktan sonra sürekli çalar |
-| `sfx_explosion_a` | `sfx_explosion_a.ogg` | hayır | Patlama, varyant A |
-| `sfx_explosion_b` | `sfx_explosion_b.ogg` | hayır | Patlama, varyant B (A ile rastgele seçilir) |
-| `sfx_crate_break` | `sfx_crate_break.ogg` | hayır | Kırılabilir kutu kırıldığında |
-| `sfx_powerup_spawn` | `sfx_powerup_spawn.ogg` | hayır | Güçlendirme doğduğunda |
-| `sfx_powerup_collect` | `sfx_powerup_collect.ogg` | hayır | İyi güçlendirme toplandığında |
-| `sfx_powerup_bad` | `sfx_powerup_bad.ogg` | hayır | Hotfix (kötü güçlendirme) toplandığında |
-| `sfx_shield` | `sfx_shield.ogg` | hayır | Firewall kalkanı devreye girdiğinde |
-| `sfx_kick` | `sfx_kick.ogg` | hayır | Push ile bomba tekmelendiğinde |
-| `sfx_eliminate` | `sfx_eliminate.ogg` | hayır | Oyuncu elendiğinde |
-| `sfx_countdown` | `sfx_countdown.ogg` | hayır | Maç başı geri sayımında her sayı |
-| `sfx_go` | `sfx_go.ogg` | hayır | Geri sayım bitince ("GO") |
-| `sfx_round_win` | `sfx_round_win.ogg` | hayır | Tur galibiyetinde |
-| `sfx_match_win` | `sfx_match_win.ogg` | hayır | Maç galibiyetinde |
-| `sfx_ui_move` | `sfx_ui_move.ogg` | hayır | Menüde gezinme |
-| `sfx_ui_select` | `sfx_ui_select.ogg` | hayır | Menüde seçim |
-| `sfx_ui_back` | `sfx_ui_back.ogg` | hayır | Menüde geri |
-| `sfx_server_drop` | `sfx_server_drop.ogg` | hayır | Sudden death'te sunucu kasası düştüğünde |
+| `Master` | — | `AudioEffectHardLimiter` (ceiling -0,3 dB) | `Settings.master_volume` |
+| `Music` | `Master` | — | `Settings.music_volume` (-4 dB headroom) |
+| `SFX` | `Master` | `AudioEffectHardLimiter` (ceiling -0,5 dB) | `Settings.sfx_volume` |
+| `UI` | `Master` | — | `Settings.sfx_volume` |
 
-## Müzik (mus_)
+## Ses dosyaları tablosu
 
-| Anahtar | Dosya | Döngü | Kullanım |
-| --- | --- | --- | --- |
-| `mus_menu` | `mus_menu.ogg` | **evet** | Menü ekranları |
-| `mus_match` | `mus_match.ogg` | **evet** | Maç sırasında (enerjik) |
-| `mus_sudden_death` | `mus_sudden_death.ogg` | **evet** | Sudden death sırasında (gergin) |
+### Efektler (`sfx_*`)
 
-## Notlar
+| Dosya | Kaynak | Lisans | Süre (sn) | Boyut (KB) | Döngü |
+| --- | --- | --- | ---: | ---: | --- |
+| `sfx_bomb_place.ogg` | `assets/_src/audio/generate_audio.py` (`gen_bomb_place`) | CC0 1.0 | 0,22 | 4,6 | hayır |
+| `sfx_fuse.ogg` | `assets/_src/audio/generate_audio.py` (`gen_fuse_loop`) | CC0 1.0 | 2,00 | 78,2 | **evet** |
+| `sfx_explosion_a.ogg` | `assets/_src/audio/generate_audio.py` (`gen_explosion(0)`) | CC0 1.0 | 1,15 | 24,7 | hayır |
+| `sfx_explosion_b.ogg` | `assets/_src/audio/generate_audio.py` (`gen_explosion(1)`) | CC0 1.0 | 1,05 | 23,4 | hayır |
+| `sfx_crate_break.ogg` | `assets/_src/audio/generate_audio.py` (`gen_crate_break`) | CC0 1.0 | 0,42 | 7,2 | hayır |
+| `sfx_powerup_spawn.ogg` | `assets/_src/audio/generate_audio.py` (`gen_powerup_spawn`) | CC0 1.0 | 0,38 | 6,7 | hayır |
+| `sfx_powerup_collect.ogg` | `assets/_src/audio/generate_audio.py` (`gen_powerup_collect`) | CC0 1.0 | 0,48 | 7,1 | hayır |
+| `sfx_powerup_action.ogg` | `assets/_src/audio/generate_audio.py` (`gen_powerup_action`) | CC0 1.0 | 0,58 | 11,1 | hayır |
+| `sfx_powerup_bad.ogg` | `assets/_src/audio/generate_audio.py` (`gen_powerup_bad`) | CC0 1.0 | 0,52 | 7,9 | hayır |
+| `sfx_shield.ogg` | `assets/_src/audio/generate_audio.py` (`gen_shield`) | CC0 1.0 | 0,46 | 7,0 | hayır |
+| `sfx_kick.ogg` | `assets/_src/audio/generate_audio.py` (`gen_kick`) | CC0 1.0 | 0,24 | 6,9 | hayır |
+| `sfx_eliminate.ogg` | `assets/_src/audio/generate_audio.py` (`gen_eliminate`) | CC0 1.0 | 0,68 | 7,7 | hayır |
+| `sfx_countdown.ogg` | `assets/_src/audio/generate_audio.py` (`gen_countdown`) | CC0 1.0 | 0,24 | 4,6 | hayır |
+| `sfx_go.ogg` | `assets/_src/audio/generate_audio.py` (`gen_go`) | CC0 1.0 | 0,52 | 11,1 | hayır |
+| `sfx_sudden_death_warn.ogg` | `assets/_src/audio/generate_audio.py` (`gen_sudden_death_warn`) | CC0 1.0 | 0,92 | 9,1 | hayır |
+| `sfx_server_drop.ogg` | `assets/_src/audio/generate_audio.py` (`gen_server_drop`) | CC0 1.0 | 0,52 | 7,5 | hayır |
+| `sfx_round_win.ogg` | `assets/_src/audio/generate_audio.py` (`gen_round_win`) | CC0 1.0 | 1,15 | 19,8 | hayır |
+| `sfx_match_win.ogg` | `assets/_src/audio/generate_audio.py` (`gen_match_win`) | CC0 1.0 | 1,95 | 32,3 | hayır |
+| `sfx_ui_move.ogg` | `assets/_src/audio/generate_audio.py` (`gen_ui_move`) | CC0 1.0 | 0,06 | 3,8 | hayır |
+| `sfx_ui_select.ogg` | `assets/_src/audio/generate_audio.py` (`gen_ui_select`) | CC0 1.0 | 0,15 | 4,8 | hayır |
+| `sfx_ui_back.ogg` | `assets/_src/audio/generate_audio.py` (`gen_ui_back`) | CC0 1.0 | 0,15 | 4,6 | hayır |
+| `sfx_emoji_pop.ogg` | `assets/_src/audio/generate_audio.py` (`gen_emoji_pop`) | CC0 1.0 | 0,16 | 4,4 | hayır |
 
-- Döngüler (`sfx_fuse`, `mus_*`) dosya sonu ile başı arasında kusursuz birleşmeyebilir; Sonnet'in autoload'u döngüyü yazılımsal olarak yapmalı.
-- `sfx_countdown`, `sfx_powerup_bad` ve `sfx_ui_move` çok kısa (20–50 ms) kaynak kliklerdir. Duyulabilirliği oyunda kontrol edilmeli; yetersiz kalırsa daha uzun bir kaynak seçilir.
-- `sfx_fuse` bir gürültü yatağıdır (Kenney "Computer Noise"); gerçek bir fitil sızıltısı değildir. Neon veya Haiku daha uygun bir kaynak bulursa bu anahtarın dosyası değiştirilebilir.
-- Müzik parçalarının ruhu (menü: lo-fi; maç: enerjik; sudden death: gergin) kaynak sayfalarındaki açıklamalara göre seçildi. Sudden death parçasının "gergin" hissi henüz dinleme ile teyit edilmedi.
-- Toplam ses boyutu yaklaşık 3,4 MB (sınır 5 MB).
+### Müzik (`mus_*`)
+
+| Dosya | Kaynak | Lisans | Süre (sn) | Boyut (KB) | Döngü |
+| --- | --- | --- | ---: | ---: | --- |
+| `mus_menu.ogg` | `assets/_src/audio/generate_audio.py` (`gen_mus_menu`) | CC0 1.0 | 17,14 | 124,6 | **evet** (kesintisiz) |
+| `mus_match.ogg` | `assets/_src/audio/generate_audio.py` (`gen_mus_match`) | CC0 1.0 | 29,54 | 369,3 | **evet** (kesintisiz) |
+| `mus_sudden_death.ogg` | `assets/_src/audio/generate_audio.py` (`gen_mus_sudden_death`) | CC0 1.0 | 25,26 | 332,5 | **evet** (kesintisiz) |
+
+- **SFX toplam:** 294,5 KB (0,29 MB)
+- **Müzik toplam:** 826,3 KB (0,81 MB) — sınır ≤ 1,50 MB
+- **Genel toplam:** 1120,8 KB (1,09 MB) — sınır ≤ 4,00 MB
+
+## Kısa dinleme notu (hangi olay hangi ses)
+
+- **Bomba koyma (`bomb_placed`)**: `sfx_bomb_place` — dolgun kauçuk/metalik tok bırakma + mekanik kurma tıkı (±%5 perde).
+- **Fitil cızırtısı (global döngü)**: `sfx_fuse` — bomba başına ayrı oynatıcı açılmaz; tek kesintisiz cızırtı/kıvılcım döngüsü aktif bomba sayısına göre -10 dB'den -3 dB'ye yumuşakça yükselir, son bomba patlayınca durur.
+- **Patlama (`explosion_started`)**: `sfx_explosion_a` / `sfx_explosion_b` — katmanlı alt bas gümbürtü + orta gövde darbe + yüksek frekanslı çıtırtı/parçacık; zincir patlamalarda aynı karede en fazla 3 ses, ±%8 rastgele perde ve `SFX` bus'ta Limiter ile clipping önlenir.
+- **Kutu kırılma (`crate_destroyed`)**: `sfx_crate_break` — ahşap kırılma/çatırtı katmanı + hemen ardından küçük böcek cıvıltısı (±%6 perde).
+- **Güçlendirme doğma (`powerup_spawned`)**: `sfx_powerup_spawn` — parlak kristal çan parıltısı.
+- **Güçlendirme alma (`powerup_collected`)** — perk türüne göre 3 ayrı ton:
+  - İstatistik perkleri (`range`, `batch`, `cache`): `sfx_powerup_collect` — sıcak yükselen majör arpej çanı.
+  - Aksiyon perkleri (`push`, `firewall`, `deploy`): `sfx_powerup_action` — enerjik sentez akor + yüksek parlaklık.
+  - Kötü perk (`hotfix`): `sfx_powerup_bad` — alçalan komik glitch/cızırtı uyarısı.
+- **Firewall kalkanı (`shield_consumed`)**: `sfx_shield` — dijital enerji kalkanı saptırma tınısı.
+- **Bomba tekmeleme (`bomb_kicked`)**: `sfx_kick` — kısa tok darbe + hava savurma sesi.
+- **Eleme (`player_eliminated`)**: `sfx_eliminate` — darbe + alçalan arcade KO zap'ı.
+- **Geri sayım (`countdown_tick`)**: `sfx_countdown` (3-2-1, her adımda hafifçe yükselen perdeyle net çan bip'i) ve `sfx_go` (BAŞLA — parlak oktav üstü fanfar akoru).
+- **Sudden Death (`sudden_death_started` & `server_dropped`)**: `sfx_sudden_death_warn` (çift darbeli acil alarm/klakson) + `mus_sudden_death` (152 BPM F# minör gerilimli tempo/filtre varyantı); düşen her sunucu kasası için `sfx_server_drop` (ağır metalik çarpma + alt bas).
+- **Tur ve maç galibiyeti (`round_ended`, `match_ended`)**: `sfx_round_win` (4 notalı neşeli tur fanfarı) ve `sfx_match_win` (zengin armonili, ışıltılı maç zafer jingle'ı).
+- **UI & Emoji (`UI` bus)**: `sfx_ui_move` (yumuşak marimba hover tıkı), `sfx_ui_select` (çift tonlu onay), `sfx_ui_back` (alçalan yumuşak geri dönüş), `sfx_emoji_pop` (`Audio.ui_emoji()` — neşeli baloncuk "pop").
+- **Müzikler (`Music` bus)**: `mus_menu` (112 BPM sıcak Rhodes/marimba lobi groove'u), `mus_match` (130 BPM enerjik arcade-elektro arena döngüsü), `mus_sudden_death` (152 BPM yoğunlaştırılmış filtreli sudden death döngüsü). Tüm müzikler dairesel yankı/gecikme ile tam ölçü sınırında kesintisiz döner.
+
+## Web & performans notları
+
+- Tarayıcıda ilk kullanıcı etkileşiminden (`unlock()`) önce hiçbir ses çalmaz.
+- `Audio.prewarm()` tüm 22 SFX akışını geri sayım sırasında -80 dB'de bir kez ısıtarak web'de ilk çalma takılmasını önler.

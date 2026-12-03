@@ -1,0 +1,50 @@
+[
+  {
+    "key": "gdg_heart",
+    "label": "GDG Kalbi"
+  },
+  {
+    "key": "gdg_brackets",
+    "label": "Selam < >"
+  },
+  {
+    "key": "android_wave",
+    "label": "Android Selam"
+  },
+  {
+    "key": "dash_happy",
+    "label": "Mutlu Dash"
+  },
+  {
+    "key": "bug",
+    "label": "Bug!"
+  },
+  {
+    "key": "merge_conflict",
+    "label": "Merge Conflict"
+  },
+  {
+    "key": "ship_it",
+    "label": "Yayınla!"
+  },
+  {
+    "key": "lgtm",
+    "label": "LGTM"
+  },
+  {
+    "key": "fire",
+    "label": "Alev"
+  },
+  {
+    "key": "gg",
+    "label": "GG"
+  },
+  {
+    "key": "thinking",
+    "label": "Düşünüyorum"
+  },
+  {
+    "key": "coffee",
+    "label": "Kahve"
+  }
+]
