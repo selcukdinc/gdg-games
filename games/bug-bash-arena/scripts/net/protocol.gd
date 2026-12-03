@@ -24,18 +24,18 @@ const ARENA_LOCAL_TO_NET := {
 ## GDG'ye özgü 12 çıkartma (docs/NETWORK.md §6).
 ## assets/ui/emoji/<k>.png varsa görsel, yoksa aşağıdaki kısa metin yer tutucu gösterilir.
 const EMOJIS := [
-	{"k": "gg", "label": "GG"},
-	{"k": "merge_conflict", "label": "CONFLICT!"},
-	{"k": "lgtm", "label": "LGTM"},
-	{"k": "ship_it", "label": "SHIP IT"},
+	{"k": "gdg_heart", "label": "<3"},
+	{"k": "gdg_brackets", "label": "< >"},
+	{"k": "android_wave", "label": "DROID"},
+	{"k": "dash_happy", "label": "DASH"},
 	{"k": "bug", "label": "BUG!"},
-	{"k": "hotfix", "label": "HOTFIX"},
-	{"k": "coffee", "label": "KAHVE"},
-	{"k": "panic", "label": "PANİK"},
-	{"k": "clap", "label": "ALKIS"},
+	{"k": "merge_conflict", "label": "CONFLICT!"},
+	{"k": "ship_it", "label": "SHIP IT"},
+	{"k": "lgtm", "label": "LGTM"},
 	{"k": "fire", "label": "ATEŞ"},
-	{"k": "dash", "label": "DASH"},
-	{"k": "android", "label": "DROID"},
+	{"k": "gg", "label": "GG"},
+	{"k": "thinking", "label": "?"},
+	{"k": "coffee", "label": "KAHVE"},
 ]
 
 
