@@ -210,6 +210,40 @@ func _browser_screen(notice := "") -> void:
 		_name_edit.text_changed.connect(func(t: String) -> void: _client.set_player_name(t))
 		form.add_child(_name_edit)
 
+	# Profil fotoğrafı satırı (lobiye girmeden önce seç/kaldır + diğerlerini gizle)
+	var avatar_row := HBoxContainer.new()
+	avatar_row.add_theme_constant_override("separation", 8)
+	col.add_child(avatar_row)
+	var av_holder := CenterContainer.new()
+	av_holder.custom_minimum_size = Vector2(38, 38)
+	avatar_row.add_child(av_holder)
+	var clear_av_btn := UiKit.button("Kaldır", func() -> void: pass)
+	clear_av_btn.pressed.connect(func() -> void:
+		AvatarStore.clear_local_avatar()
+		_refresh_menu_avatar(av_holder, clear_av_btn))
+	clear_av_btn.custom_minimum_size = Vector2(84, 48 if touch else 36)
+	clear_av_btn.add_theme_font_size_override("font_size", 15)
+	var pick_av_btn := UiKit.button("Fotoğraf Seç", func() -> void:
+		AvatarStore.pick_avatar(self, func(_bytes: PackedByteArray) -> void:
+			_refresh_menu_avatar(av_holder, clear_av_btn)
+			_set_status("Profil fotoğrafı kaydedildi."),
+			func(err_msg: String) -> void: _set_status(err_msg)))
+	pick_av_btn.custom_minimum_size = Vector2(138, 48 if touch else 36)
+	pick_av_btn.add_theme_font_size_override("font_size", 15)
+	avatar_row.add_child(pick_av_btn)
+	avatar_row.add_child(clear_av_btn)
+	var hide_av_chk := CheckButton.new()
+	hide_av_chk.text = "Diğerlerini gizle" if compact else "Diğer oyuncuların fotoğraflarını gizle"
+	hide_av_chk.button_pressed = AvatarStore.hide_other_avatars()
+	hide_av_chk.add_theme_font_size_override("font_size", 14 if compact else 15)
+	hide_av_chk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_check(hide_av_chk)
+	hide_av_chk.focus_entered.connect(Audio.ui_move)
+	hide_av_chk.toggled.connect(func(on: bool) -> void:
+		AvatarStore.set_hide_other_avatars(on))
+	avatar_row.add_child(hide_av_chk)
+	_refresh_menu_avatar(av_holder, clear_av_btn)
+
 	var top_btns := GridContainer.new()
 	top_btns.columns = 1 if compact else 3
 	top_btns.add_theme_constant_override("h_separation", 8)
@@ -249,6 +283,14 @@ func _browser_screen(notice := "") -> void:
 	col.add_child(back_btn)
 	_refresh_lobbies()
 	UiKit.focus_first(_content)
+
+
+func _refresh_menu_avatar(holder: Control, clear_btn: Button) -> void:
+	for c in holder.get_children():
+		c.queue_free()
+	var tex := AvatarStore.local_avatar_texture()
+	holder.add_child(AvatarStore.avatar_or_badge(0, tex, 36, true))
+	clear_btn.visible = tex != null
 
 
 func _refresh_lobbies() -> void:
