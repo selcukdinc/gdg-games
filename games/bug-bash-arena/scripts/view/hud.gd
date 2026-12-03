@@ -95,22 +95,38 @@ func _build() -> void:
 
 ## Dokunmatik modda alt köşedeki kartlar (P2, P4) joystick/bomba düğmesiyle çakışmasın diye üst şeride taşınır.
 func set_touch_layout(on: bool) -> void:
+	_touch_layout = on
+	_apply_touch_layout()
+
+
+var _touch_layout := false
+var _touch_saved := {}   # id -> [anchors preset uygulanmadan önceki konum]
+
+
+## P4 → P1'in sağına, P2 → P3'ün soluna (aynı satır). Kart genişlikleri istatistikle değiştiği için her karede uygulanır.
+func _apply_touch_layout() -> void:
+	var by_id := {}
 	for d: Dictionary in _panels:
-		var id: int = d["id"]
-		if id != 1 and id != 3:
+		by_id[d["id"]] = d["panel"]
+	for pair in [[3, 0, false], [1, 2, true]]:
+		if not by_id.has(pair[0]) or not by_id.has(pair[1]):
 			continue
-		var panel: PanelContainer = d["panel"]
-		var right := id == 1
-		var w := panel.get_combined_minimum_size().x
-		if on:
-			panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT if right else Control.PRESET_TOP_LEFT,
-				Control.PRESET_MODE_MINSIZE, 16)
-			panel.position.y = 8
-			panel.position.x += -(w + 8) if right else (w + 8)
-		else:
-			panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT if right else Control.PRESET_BOTTOM_LEFT,
-				Control.PRESET_MODE_MINSIZE, 16)
-			panel.position.y -= 48
+		var panel: PanelContainer = by_id[pair[0]]
+		var ref: PanelContainer = by_id[pair[1]]
+		if _touch_layout:
+			if not _touch_saved.has(pair[0]):
+				_touch_saved[pair[0]] = [panel.anchor_left, panel.anchor_top, panel.anchor_right, panel.anchor_bottom, panel.position]
+			panel.anchor_left = ref.anchor_left
+			panel.anchor_right = ref.anchor_right
+			panel.anchor_top = ref.anchor_top
+			panel.anchor_bottom = ref.anchor_bottom
+			var x: float = ref.position.x + ref.size.x + 8 if not pair[2] else ref.position.x - panel.size.x - 8
+			panel.position = Vector2(x, ref.position.y)
+		elif _touch_saved.has(pair[0]):
+			var sv: Array = _touch_saved[pair[0]]
+			panel.anchor_left = sv[0]; panel.anchor_top = sv[1]; panel.anchor_right = sv[2]; panel.anchor_bottom = sv[3]
+			panel.position = sv[4]
+			_touch_saved.erase(pair[0])
 
 
 ## İkon + sayı grubu (ikon yoksa kısaltma yazısı)
@@ -182,6 +198,8 @@ func _process(_delta: float) -> void:
 	_time.add_theme_color_override("font_color", Color(1, 0.35, 0.3) if _state.is_sudden_death() else Color.WHITE)
 	for p: PlayerState in _state.players():
 		_refresh_panel(p)
+	if _touch_layout:
+		_apply_touch_layout()
 	if _center_hide_at > 0.0 and Time.get_ticks_msec() / 1000.0 >= _center_hide_at:
 		_center.text = ""
 		_center_hide_at = 0.0
