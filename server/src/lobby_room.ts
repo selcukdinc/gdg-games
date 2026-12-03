@@ -3,7 +3,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 import { checkJoinAuth, generateSalt, hashPassword } from "./auth.js";
-import { FrameBuffer, validateFrameCmds } from "./frame.js";
+import { FrameBuffer, validateFrameCmds, type CatchupLeftEvent } from "./frame.js";
 import {
   EmojiRateLimiter,
   FRAME_INTERVAL_MS,
@@ -11,6 +11,7 @@ import {
   PING_INTERVAL_MS,
   SlidingWindowRateLimiter,
   WS_CLOSE_RATE_LIMIT,
+  WS_CLOSE_TOO_LATE,
   isMessageWithinSizeLimit,
   isValidArena,
   isValidClientId,
@@ -376,9 +377,18 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
       // Check if this is an in-match rejoin before modifying player state
       const isPlaying = this.machine.state === "playing";
       const existingPlayer = this.machine.getPlayer(clientId);
-      let catchupData: { from_f: number; frames: unknown[] } | null = null;
+      let catchupData: { from_f: number; frames: unknown[]; events: CatchupLeftEvent[] } | null = null;
 
       if (isPlaying && existingPlayer) {
+        // Rejoin is ONLY allowed before bot takeover (within the 10s grace period)
+        if (existingPlayer.bot_takeover) {
+          return this.rejectWebSocket(
+            "too_late",
+            "Slot bota devredildi; yeniden bağlanma süresi (10 sn) doldu",
+            WS_CLOSE_TOO_LATE
+          );
+        }
+
         const rawFromF = url.searchParams.get("from_f");
         let requestedFromF: number | undefined;
         if (rawFromF !== null && rawFromF !== "") {
@@ -394,11 +404,15 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
         if (!catchup || !catchup.ok) {
           return this.rejectWebSocket(
             "too_late",
-            "Yeniden bağlanma süresi (30 sn) doldu",
-            4009
+            "Yeniden bağlanma süresi doldu",
+            WS_CLOSE_TOO_LATE
           );
         }
-        catchupData = { from_f: catchup.from_f, frames: catchup.frames };
+        catchupData = {
+          from_f: catchup.from_f,
+          frames: catchup.frames,
+          events: catchup.events,
+        };
       }
 
       const ipHash = request.headers.get("x-client-ip-hash") || "local";
@@ -454,18 +468,15 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
         lobby: this.machine.toLobbyState(added.player.host),
       });
 
-      // If rejoining an active match: send start + catchup, and broadcast `back` if bot took over
+      // If rejoining an active match within grace period: send start + catchup (with missed left events)
       if (isPlaying && added.rejoined && catchupData && this.machine.lastStartPayload) {
         this.sendJson(server, this.machine.lastStartPayload);
         this.sendJson(server, {
           t: "catchup",
           from_f: catchupData.from_f,
           frames: catchupData.frames,
+          events: catchupData.events,
         });
-        if (added.wasBotTakeover && this.frameBuffer) {
-          const backFromF = this.frameBuffer.restoreHumanSlot(added.player.slot);
-          this.broadcast({ t: "back", slot: added.player.slot, from_f: backFromF });
-        }
       }
 
       // Notify existing players

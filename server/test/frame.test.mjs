@@ -76,29 +76,28 @@ test("FrameBuffer detects desync hashes and handles slot disconnect", () => {
   const fromF = fb.removeHumanSlot(1);
   assert.equal(fromF, 60);
   assert.deepEqual(fb.activeHumanSlots, [0]);
-
-  const backF = fb.restoreHumanSlot(1);
-  assert.equal(backF, 60);
-  assert.deepEqual(fb.activeHumanSlots, [0, 1]);
 });
 
-test("FrameBuffer keeps last 600 frames for catchup and rejects >600 frames as too_late", () => {
-  const fb = new FrameBuffer([0, 1], 0);
+test("FrameBuffer keeps last 600 frames + left events for catchup and rejects >600 frames as too_late", () => {
+  const fb = new FrameBuffer([0, 1, 2], 0);
   const cmd = [
     [1, 0, 0, 0],
     [0, 0, 0, 0],
     [0, 0, 0, 0],
   ];
 
-  // Finalize 100 frames (0..99)
+  // Finalize 100 frames (0..99), with slot 2 leaving at frame 55
   for (let i = 0; i < 100; i++) {
+    if (i === 55) {
+      fb.removeHumanSlot(2);
+    }
     fb.submitInput(0, i, cmd);
     fb.finalizeNextFrame();
   }
   assert.equal(fb.historyLength, 100);
   assert.equal(fb.oldestBufferedFrame, 0);
 
-  // Within first 30s (oldest == 0): catchup sends all frames from 0
+  // Within first 30s (oldest == 0): catchup sends all frames from 0 and includes slot 2's left event
   const c1 = fb.getCatchup(40);
   assert.equal(c1.ok, true);
   if (c1.ok) {
@@ -106,6 +105,7 @@ test("FrameBuffer keeps last 600 frames for catchup and rejects >600 frames as t
     assert.equal(c1.frames.length, 100);
     assert.equal(c1.frames[0].f, 0);
     assert.equal(c1.frames[99].f, 99);
+    assert.deepEqual(c1.events, [{ t: "left", slot: 2, from_f: 55 }]);
   }
 
   // Advance past 600 frames -> total 700 frames finalized (buffer holds 100..699)
@@ -119,7 +119,7 @@ test("FrameBuffer keeps last 600 frames for catchup and rejects >600 frames as t
   const late = fb.getCatchup(50);
   assert.deepEqual(late, { ok: false, code: "too_late" });
 
-  // Disconnected at frame 650 (>= 100) -> returns frames 650..699
+  // Disconnected at frame 650 (>= 100) -> returns frames 650..699 and no older events (< 650)
   const okCatchup = fb.getCatchup(650);
   assert.equal(okCatchup.ok, true);
   if (okCatchup.ok) {
@@ -127,5 +127,6 @@ test("FrameBuffer keeps last 600 frames for catchup and rejects >600 frames as t
     assert.equal(okCatchup.frames.length, 50);
     assert.equal(okCatchup.frames[0].f, 650);
     assert.equal(okCatchup.frames[49].f, 699);
+    assert.deepEqual(okCatchup.events, []);
   }
 });

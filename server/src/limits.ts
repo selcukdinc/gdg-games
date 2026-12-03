@@ -6,6 +6,7 @@ export const PROTOCOL_VERSION = "1.0.0";
 export const MAX_MESSAGE_BYTES = 2048;
 export const MAX_MESSAGES_PER_SEC = 40;
 export const WS_CLOSE_RATE_LIMIT = 4008;
+export const WS_CLOSE_TOO_LATE = 4009;
 
 export const EMOJI_COOLDOWN_MS = 1000;
 export const EMOJI_KEY_RE = /^[a-z0-9_]{1,24}$/;
@@ -19,7 +20,7 @@ export const MAX_PLAYERS = 4;
 
 export const IDLE_TIMEOUT_MS = 10 * 60 * 1000; // 10 minutes
 export const STALE_LOBBY_MS = 2 * 60 * 1000; // 2 minutes without state update -> drop from index
-export const DISCONNECT_GRACE_MS = 5 * 1000; // 5 seconds before bot takeover on WS drop
+export const DISCONNECT_GRACE_MS = 10 * 1000; // 10 seconds before permanent bot takeover on WS drop
 export const FRAME_HISTORY_MAX = 600; // 30 seconds at 20 frames/s
 export const WS_QUOTA_TTL_MS = 3 * 60 * 1000; // 3 minutes without heartbeat -> drop stale WS quota
 export const FRAME_INTERVAL_MS = 50; // 20 frames/s

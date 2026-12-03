@@ -145,20 +145,25 @@ export class LobbyStateMachine {
     name: string,
     hasHostKey: boolean
   ):
-    | { ok: true; player: PlayerRecord; rejoined: boolean; wasBotTakeover: boolean }
+    | { ok: true; player: PlayerRecord; rejoined: boolean }
     | { ok: false; code: ErrCode; msg: string } {
     const existing = this.playersByClientId.get(clientId);
     if (existing) {
-      const wasBotTakeover = existing.bot_takeover;
+      if (this.state === "playing" && existing.bot_takeover) {
+        return {
+          ok: false,
+          code: "too_late",
+          msg: "Slot bota devredildi; bu maça yeniden bağlanılamaz",
+        };
+      }
       existing.name = name;
       existing.connected = true;
       existing.disconnected_at_ms = null;
       existing.disconnected_at_frame = null;
-      existing.bot_takeover = false;
       if (hasHostKey) {
         this.assignHost(clientId);
       }
-      return { ok: true, player: existing, rejoined: true, wasBotTakeover };
+      return { ok: true, player: existing, rejoined: true };
     }
 
     if (this.state === "playing") {
@@ -203,7 +208,7 @@ export class LobbyStateMachine {
       this.assignHost(clientId);
     }
 
-    return { ok: true, player, rejoined: false, wasBotTakeover: false };
+    return { ok: true, player, rejoined: false };
   }
 
   private assignHost(clientId: string): void {

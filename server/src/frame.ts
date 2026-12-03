@@ -11,6 +11,12 @@ export interface FinalizedFrame {
   c: (FrameCmds | null)[]; // Always 4 slots
 }
 
+export interface CatchupLeftEvent {
+  t: "left";
+  slot: number;
+  from_f: number;
+}
+
 export interface SubmitInputResult {
   accepted: boolean;
   late: boolean;
@@ -52,6 +58,7 @@ export class FrameBuffer {
   private readonly pending = new Map<number, Map<number, FrameCmds>>();
   private readonly hashes = new Map<number, Map<number, string>>();
   private readonly history: FinalizedFrame[] = [];
+  private readonly leftEvents: CatchupLeftEvent[] = [];
   private readonly maxFutureFrames: number;
   private readonly maxHistory: number;
 
@@ -135,18 +142,17 @@ export class FrameBuffer {
 
   removeHumanSlot(slot: number): number {
     this.humanSlots.delete(slot);
-    return this.nextFrame;
-  }
-
-  restoreHumanSlot(slot: number): number {
-    this.humanSlots.add(slot);
-    return this.nextFrame;
+    const fromF = this.nextFrame;
+    this.leftEvents.push({ t: "left", slot, from_f: fromF });
+    return fromF;
   }
 
   getCatchup(
     disconnectedAtFrame: number | null,
     requestedFromFrame?: number
-  ): { ok: true; from_f: number; frames: FinalizedFrame[] } | { ok: false; code: "too_late" } {
+  ):
+    | { ok: true; from_f: number; frames: FinalizedFrame[]; events: CatchupLeftEvent[] }
+    | { ok: false; code: "too_late" } {
     if (this.history.length === 0) {
       if (
         (disconnectedAtFrame !== null && disconnectedAtFrame < this.nextFrame) ||
@@ -154,7 +160,12 @@ export class FrameBuffer {
       ) {
         return { ok: false, code: "too_late" };
       }
-      return { ok: true, from_f: this.nextFrame, frames: [] };
+      return {
+        ok: true,
+        from_f: this.nextFrame,
+        frames: [],
+        events: this.leftEvents.filter((ev) => ev.from_f >= this.nextFrame),
+      };
     }
 
     const oldest = this.history[0].f;
@@ -178,10 +189,12 @@ export class FrameBuffer {
     }
 
     const startIdx = Math.max(0, fromF - oldest);
+    const events = this.leftEvents.filter((ev) => ev.from_f >= fromF);
     return {
       ok: true,
       from_f: fromF,
       frames: this.history.slice(startIdx),
+      events,
     };
   }
 

@@ -99,7 +99,7 @@ test("disconnect during match keeps remaining players playing, returns to waitin
   assert.equal(lobby.state, "waiting");
 });
 
-test("5-second disconnect grace period delays bot takeover and supports rejoin before/after takeover", () => {
+test("10-second disconnect grace period delays bot takeover; after takeover rejoin is rejected as too_late", () => {
   const lobby = makeLobby({ max_players: 4, fill_bots: true });
   lobby.addPlayer("c0", "Host", true);
   lobby.addPlayer("c1", "Guest", false);
@@ -111,30 +111,28 @@ test("5-second disconnect grace period delays bot takeover and supports rejoin b
   assert.equal(d1.graceWait, true);
   assert.equal(lobby.getPlayer("c1")?.bot_takeover, false);
 
-  // Before 5s (at +4999 ms): no timeout yet
-  const tEarly = lobby.checkGraceTimeouts(14_999);
+  // Before 10s (at +9999 ms): no timeout yet
+  const tEarly = lobby.checkGraceTimeouts(19_999);
   assert.deepEqual(tEarly.timedOutSlots, []);
 
-  // Rejoin within 5s cancels grace without bot takeover
+  // Rejoin within 10s cancels grace cleanly
   const rFast = lobby.addPlayer("c1", "Guest", false);
   assert.equal(rFast.ok, true);
   if (rFast.ok) {
     assert.equal(rFast.rejoined, true);
-    assert.equal(rFast.wasBotTakeover, false);
   }
 
-  // Disconnect again and wait full 5s -> triggers bot takeover
+  // Disconnect again and wait full 10s -> triggers permanent bot takeover
   lobby.removePlayer("c1", 20_000, 100, false);
-  const tLate = lobby.checkGraceTimeouts(25_000);
+  const tLate = lobby.checkGraceTimeouts(30_000);
   assert.deepEqual(tLate.timedOutSlots, [1]);
   assert.equal(tLate.matchEnded, false);
   assert.equal(lobby.getPlayer("c1")?.bot_takeover, true);
 
-  // Rejoin after bot takeover reports wasBotTakeover = true (so server broadcasts `back`)
+  // Rejoin after bot takeover is rejected with too_late (bot takeover is permanent)
   const rAfter = lobby.addPlayer("c1", "Guest", false);
-  assert.equal(rAfter.ok, true);
-  if (rAfter.ok) {
-    assert.equal(rAfter.rejoined, true);
-    assert.equal(rAfter.wasBotTakeover, true);
+  assert.equal(rAfter.ok, false);
+  if (!rAfter.ok) {
+    assert.equal(rAfter.code, "too_late");
   }
 });
