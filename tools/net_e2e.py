@@ -495,6 +495,80 @@ def run_e2e(base_url: str) -> None:
             )
 
             print(f"[OK] 100 frames exchanged identically (matched={matched_inputs}/70, skipped f={SKIP_GUEST_FRAME} is null)")
+
+            # 11. In-match disconnect & rejoin after 2s (within 5s grace period)
+            host_by_f: dict[int, list] = {fr["f"]: fr["c"] for fr in host_frames}
+            guest_by_f: dict[int, list] = {fr["f"]: fr["c"] for fr in guest_frames}
+
+            # Guest drops connection abruptly (without sending `bye`)
+            ws_guest.sock.close()
+            ws_guest.closed = True
+
+            disconnect_start = time.monotonic()
+            while time.monotonic() - disconnect_start < 2.0:
+                if not ws_host.has_buffered_data():
+                    ready, _, _ = select.select([ws_host.sock], [], [], 0.05)
+                    if not ready:
+                        continue
+                msg = ws_host.recv_json(timeout=0.5)
+                if not msg:
+                    raise RuntimeError("Host WS closed while guest was disconnected")
+                t = msg.get("t")
+                if t == "ping":
+                    ws_host.send_json({"t": "pong", "n": msg["n"]})
+                elif t == "left":
+                    raise AssertionError(f"Premature bot takeover during 5s grace period: {msg}")
+                elif t == "fr":
+                    host_by_f[msg["f"]] = msg["c"]
+                    ws_host.send_json({"t": "in", "f": msg["f"] + lead, "c": make_cmd(0, msg["f"] + lead)})
+
+            # Guest reconnects with the same client_id & invite code
+            ws_guest = SimpleWSClient(
+                host, port, f"/api/lobbies/{lobby_id}/ws?{q_inv}", use_tls=use_tls, origin=origin
+            )
+            re_welcome = recv_until(ws_guest, lambda m: m.get("t") == "welcome")
+            assert re_welcome["you"]["slot"] == 1
+            re_start = recv_until(ws_guest, lambda m: m.get("t") == "start")
+            assert re_start["seed"] == start_h["seed"], f"Rejoin seed mismatch: {re_start['seed']} != {start_h['seed']}"
+            re_catchup = recv_until(ws_guest, lambda m: m.get("t") == "catchup")
+            for cfr in re_catchup["frames"]:
+                guest_by_f[cfr["f"]] = cfr["c"]
+            assert len(re_catchup["frames"]) > 0, "Expected non-empty catchup frames"
+
+            # Exchange 25 more live frames after rejoin and verify full equality
+            target_f = max(host_by_f.keys()) + 25
+            deadline = time.monotonic() + 10.0
+            while max(host_by_f.keys()) < target_f or max(guest_by_f.keys()) < target_f:
+                assert time.monotonic() < deadline, "Timed out collecting post-rejoin frames"
+                for ws, store, slot in (
+                    (ws_host, host_by_f, 0),
+                    (ws_guest, guest_by_f, 1),
+                ):
+                    if max(store.keys()) >= target_f:
+                        continue
+                    if not ws.has_buffered_data():
+                        ready, _, _ = select.select([ws.sock], [], [], 0.02)
+                        if not ready:
+                            continue
+                    msg = ws.recv_json(timeout=0.5)
+                    if not msg:
+                        raise RuntimeError(f"WS closed during post-rejoin (slot {slot})")
+                    t = msg.get("t")
+                    if t == "ping":
+                        ws.send_json({"t": "pong", "n": msg["n"]})
+                    elif t == "fr":
+                        store[msg["f"]] = msg["c"]
+                        ws.send_json({"t": "in", "f": msg["f"] + lead, "c": make_cmd(slot, msg["f"] + lead)})
+
+            for f in range(target_f + 1):
+                assert f in host_by_f, f"Host missing frame {f}"
+                assert f in guest_by_f, f"Guest missing frame {f} after catchup"
+                assert host_by_f[f] == guest_by_f[f], f"Frame {f} mismatch after rejoin"
+
+            print(
+                f"[OK] In-match rejoin after 2s passed "
+                f"(catchup={len(re_catchup['frames'])} frames, 0..{target_f} identical)"
+            )
             ws_guest.send_json({"t": "bye"})
         finally:
             ws_guest.close()

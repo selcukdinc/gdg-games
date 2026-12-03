@@ -125,3 +125,25 @@ test("AbuseTracker enforces <= 8 WebSocket connections per IP and releases clean
   assert.equal(tracker.acquireWs("ip1", "c8").ok, true);
   assert.equal(tracker.activeWsCount, 9);
 });
+
+test("AbuseTracker WS quota TTL prunes unrefreshed entries after 3 minutes and heartbeat keeps them alive", () => {
+  const tracker = new AbuseTracker({ maxWsPerIp: 2 });
+  const t0 = 1_000_000;
+
+  assert.equal(tracker.acquireWs("ip1", "alive", t0).ok, true);
+  assert.equal(tracker.acquireWs("ip1", "leaked", t0).ok, true);
+  assert.equal(tracker.acquireWs("ip1", "third", t0 + 1000).ok, false);
+
+  // At +2 min, heartbeat refreshes "alive" only
+  tracker.heartbeatWs(["alive"], t0 + 120_000);
+  assert.equal(tracker.activeWsCount, 2);
+
+  // At +3 min + 1s, "leaked" expires (>= 3 min since t0), while "alive" stays (only 61s since heartbeat)
+  const pruned = tracker.pruneExpiredWs(t0 + 181_000);
+  assert.equal(pruned, 1);
+  assert.equal(tracker.activeWsCount, 1);
+
+  // Slot freed -> new connection succeeds
+  assert.equal(tracker.acquireWs("ip1", "third", t0 + 181_000).ok, true);
+  assert.equal(tracker.activeWsCount, 2);
+});

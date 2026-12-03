@@ -98,3 +98,43 @@ test("disconnect during match keeps remaining players playing, returns to waitin
   assert.equal(rem0.wasPlaying, true);
   assert.equal(lobby.state, "waiting");
 });
+
+test("5-second disconnect grace period delays bot takeover and supports rejoin before/after takeover", () => {
+  const lobby = makeLobby({ max_players: 4, fill_bots: true });
+  lobby.addPlayer("c0", "Host", true);
+  lobby.addPlayer("c1", "Guest", false);
+  lobby.startMatch("c0", 1234);
+
+  // Abrupt WS disconnect (immediate = false) -> enters grace wait, no bot takeover yet
+  const d1 = lobby.removePlayer("c1", 10_000, 20, false);
+  assert.equal(d1.wasPlaying, true);
+  assert.equal(d1.graceWait, true);
+  assert.equal(lobby.getPlayer("c1")?.bot_takeover, false);
+
+  // Before 5s (at +4999 ms): no timeout yet
+  const tEarly = lobby.checkGraceTimeouts(14_999);
+  assert.deepEqual(tEarly.timedOutSlots, []);
+
+  // Rejoin within 5s cancels grace without bot takeover
+  const rFast = lobby.addPlayer("c1", "Guest", false);
+  assert.equal(rFast.ok, true);
+  if (rFast.ok) {
+    assert.equal(rFast.rejoined, true);
+    assert.equal(rFast.wasBotTakeover, false);
+  }
+
+  // Disconnect again and wait full 5s -> triggers bot takeover
+  lobby.removePlayer("c1", 20_000, 100, false);
+  const tLate = lobby.checkGraceTimeouts(25_000);
+  assert.deepEqual(tLate.timedOutSlots, [1]);
+  assert.equal(tLate.matchEnded, false);
+  assert.equal(lobby.getPlayer("c1")?.bot_takeover, true);
+
+  // Rejoin after bot takeover reports wasBotTakeover = true (so server broadcasts `back`)
+  const rAfter = lobby.addPlayer("c1", "Guest", false);
+  assert.equal(rAfter.ok, true);
+  if (rAfter.ok) {
+    assert.equal(rAfter.rejoined, true);
+    assert.equal(rAfter.wasBotTakeover, true);
+  }
+});

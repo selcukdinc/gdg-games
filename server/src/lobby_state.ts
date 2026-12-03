@@ -3,6 +3,7 @@
 
 import { buildInviteUrl } from "./auth.js";
 import {
+  DISCONNECT_GRACE_MS,
   INPUT_DELAY,
   TICK_RATE,
   TICKS_PER_FRAME,
@@ -37,6 +38,9 @@ export interface PlayerRecord {
   ready: boolean;
   host: boolean;
   connected: boolean;
+  disconnected_at_ms: number | null;
+  disconnected_at_frame: number | null;
+  bot_takeover: boolean;
 }
 
 export interface PublicPlayerView {
@@ -106,6 +110,7 @@ export interface SettingsPatch {
 export class LobbyStateMachine {
   config: LobbyConfig;
   state: LobbyStatus = "waiting";
+  lastStartPayload: StartMatchPayload | null = null;
   private readonly playersByClientId = new Map<string, PlayerRecord>();
 
   constructor(config: LobbyConfig) {
@@ -139,15 +144,21 @@ export class LobbyStateMachine {
     clientId: string,
     name: string,
     hasHostKey: boolean
-  ): { ok: true; player: PlayerRecord } | { ok: false; code: ErrCode; msg: string } {
+  ):
+    | { ok: true; player: PlayerRecord; rejoined: boolean; wasBotTakeover: boolean }
+    | { ok: false; code: ErrCode; msg: string } {
     const existing = this.playersByClientId.get(clientId);
     if (existing) {
+      const wasBotTakeover = existing.bot_takeover;
       existing.name = name;
       existing.connected = true;
+      existing.disconnected_at_ms = null;
+      existing.disconnected_at_frame = null;
+      existing.bot_takeover = false;
       if (hasHostKey) {
         this.assignHost(clientId);
       }
-      return { ok: true, player: existing };
+      return { ok: true, player: existing, rejoined: true, wasBotTakeover };
     }
 
     if (this.state === "playing") {
@@ -182,6 +193,9 @@ export class LobbyStateMachine {
       ready: false,
       host: false,
       connected: true,
+      disconnected_at_ms: null,
+      disconnected_at_frame: null,
+      bot_takeover: false,
     };
     this.playersByClientId.set(clientId, player);
 
@@ -189,7 +203,7 @@ export class LobbyStateMachine {
       this.assignHost(clientId);
     }
 
-    return { ok: true, player };
+    return { ok: true, player, rejoined: false, wasBotTakeover: false };
   }
 
   private assignHost(clientId: string): void {
@@ -198,18 +212,38 @@ export class LobbyStateMachine {
     }
   }
 
-  removePlayer(clientId: string): { removed: boolean; slot?: number; wasPlaying: boolean } {
+  removePlayer(
+    clientId: string,
+    nowMs = Date.now(),
+    currentFrame = 0,
+    immediate = true
+  ): {
+    removed: boolean;
+    slot?: number;
+    wasPlaying: boolean;
+    graceWait: boolean;
+    matchEnded: boolean;
+  } {
     const player = this.playersByClientId.get(clientId);
     if (!player) {
-      return { removed: false, wasPlaying: false };
+      return { removed: false, wasPlaying: false, graceWait: false, matchEnded: false };
     }
     const wasPlaying = this.state === "playing";
     const slot = player.slot;
     const wasHost = player.host;
 
+    let graceWait = false;
     if (wasPlaying) {
       player.connected = false;
       player.ready = false;
+      player.disconnected_at_ms = nowMs;
+      player.disconnected_at_frame = currentFrame;
+      if (immediate) {
+        player.bot_takeover = true;
+      } else {
+        player.bot_takeover = false;
+        graceWait = true;
+      }
     } else {
       this.playersByClientId.delete(clientId);
     }
@@ -222,12 +256,49 @@ export class LobbyStateMachine {
       }
     }
 
-    // If all human players disconnected during a match, return to waiting room.
-    if (wasPlaying && this.connectedCount === 0) {
+    let matchEnded = false;
+    if (wasPlaying && this.connectedCount === 0 && !this.hasPendingGrace()) {
       this.endMatch();
+      matchEnded = true;
     }
 
-    return { removed: true, slot, wasPlaying };
+    return { removed: true, slot, wasPlaying, graceWait, matchEnded };
+  }
+
+  hasPendingGrace(): boolean {
+    for (const p of this.playersByClientId.values()) {
+      if (!p.connected && !p.bot_takeover && p.disconnected_at_ms !== null) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  checkGraceTimeouts(
+    nowMs: number,
+    graceMs = DISCONNECT_GRACE_MS
+  ): { timedOutSlots: number[]; matchEnded: boolean } {
+    if (this.state !== "playing") {
+      return { timedOutSlots: [], matchEnded: false };
+    }
+    const timedOutSlots: number[] = [];
+    for (const p of this.players) {
+      if (
+        !p.connected &&
+        !p.bot_takeover &&
+        p.disconnected_at_ms !== null &&
+        nowMs - p.disconnected_at_ms >= graceMs
+      ) {
+        p.bot_takeover = true;
+        timedOutSlots.push(p.slot);
+      }
+    }
+    let matchEnded = false;
+    if (this.connectedCount === 0 && !this.hasPendingGrace()) {
+      this.endMatch();
+      matchEnded = true;
+    }
+    return { timedOutSlots, matchEnded };
   }
 
   setReady(
@@ -388,16 +459,21 @@ export class LobbyStateMachine {
       start_frame: 0,
     };
 
+    this.lastStartPayload = payload;
     return { ok: true, payload, humanSlots };
   }
 
   endMatch(): void {
     this.state = "waiting";
+    this.lastStartPayload = null;
     for (const [cid, p] of this.playersByClientId.entries()) {
       if (!p.connected) {
         this.playersByClientId.delete(cid);
       } else {
         p.ready = false;
+        p.disconnected_at_ms = null;
+        p.disconnected_at_frame = null;
+        p.bot_takeover = false;
       }
     }
   }
