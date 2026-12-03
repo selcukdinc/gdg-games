@@ -93,6 +93,9 @@ Her script `--help` ile kullanımını gösterir.
 GitHub Actions (`.github/workflows/`) şu an kapalıdır; fatura nedeniyle uzun süre kapalı kalacak. Workflow dosyaları silinmedi, Actions yeniden açıldığında kullanılabilir. Bu sürede kalıcı yol yerel araçlardır:
 
 - **Birleştirmeden önce:** `sh tools/ci_local.sh` (GUT testleri, export, games.json, boyut, link ve smoke testi; ilk hatada durur, sonunda özet yazar). Hızlı kontrol için `sh tools/ci_local.sh --quick` (yalnız testler, games.json ve mevcut build çıktısı üzerinde boyut ve link).
+- **v1.1 tarayıcı regresyonu:** `npx wrangler dev --assets build/site --port 8787` (ayrı terminal; önce `sh tools/ci_local.sh` ile build/site üret), sonra `python3 tools/smoke_v11.py` (masaüstü, çevrimiçi, mobil 915×412, tablet 1180×820; konsol hatası 0; ekran görüntüleri `build/smoke_v11/`).
+- Canlıda: `python3 tools/smoke_v11.py --url https://games.selcukdinc.dev` (çevrimiçi senaryo canlıya geçici bir lobi açar); `--only desktop,mobile`, `--headed` (gerçek GPU) seçenekleri var.
+- Arayüz kayarsa `tools/smoke_v11.py` başındaki KOORDİNAT TABLOSU güncellenir (oyuna test köprüsü yok). Gerekli: `pip install playwright pillow && python3 -m playwright install chromium`.
 - **Yayın (canlı vitrin):** `tools/deploy_local.sh --production`
 - **Sürüm:** `tools/package_release.sh` ile zip'leri üretin, ardından `gh release create vX.Y.Z build/*-web.zip --generate-notes` (ya da tek adımda `tools/package_release.sh --upload vX.Y.Z`).
 
