@@ -78,7 +78,10 @@ function renderGames(filter) {
       </div>
       <div class="card-body">
         <div class="card-meta-row">
-          <span class="card-cat">${esc(cat(g))}</span>
+          <div class="card-meta-left">
+            <span class="card-cat">${esc(cat(g))}</span>
+            <span class="card-new">${esc(t('games.new_badge', 'Yeni: Çevrimiçi'))}</span>
+          </div>
           ${g.version ? `<span class="card-ver">v${esc(g.version)}</span>` : ''}
         </div>
         <div class="card-title">${esc(g.title)}</div>
@@ -172,6 +175,7 @@ function openModal(g, trigger) {
       ${g.version ? `<span class="version-badge">${esc(t('game_detail.version', 'Sürüm'))} v${esc(g.version)}</span>` : ''}
     </div>
     ${modes.length ? `<h3>${esc(t('game_detail.modes', 'Mod'))}</h3><ul>${modes.map(m => `<li>${esc(m)}</li>`).join('')}</ul>` : ''}
+    ${Array.isArray(t('game_detail.whats_new')) && t('game_detail.whats_new').length ? `<h3>${esc(t('game_detail.whats_new_heading', 'v1.1 Yenilikleri'))}</h3><ul class="whats-new-list">${t('game_detail.whats_new').map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
     ${controls.length ? `<h3>${esc(t('game_detail.controls', 'Kontroller'))}</h3>${controlsTable(controls)}` : ''}
     ${g.authors && g.authors.length ? `<h3>${esc(t('game_detail.authors', 'Yapımcı'))}</h3><p>${esc([].concat(g.authors).join(', '))}</p>` : ''}
     <div class="modal-actions">

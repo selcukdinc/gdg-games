@@ -3,7 +3,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 import { checkJoinAuth, generateSalt, hashPassword } from "./auth.js";
-import { FrameBuffer, validateFrameCmds } from "./frame.js";
+import { FrameBuffer, validateFrameCmds, type CatchupLeftEvent } from "./frame.js";
 import {
   AUTH_TIMEOUT_MS,
   EmojiRateLimiter,
@@ -15,6 +15,7 @@ import {
   SlidingWindowRateLimiter,
   WS_CLOSE_AUTH,
   WS_CLOSE_RATE_LIMIT,
+  WS_CLOSE_TOO_LATE,
   isMessageWithinSizeLimit,
   isValidArena,
   isValidClientId,
@@ -41,6 +42,7 @@ interface WsAttachment {
   slot: number;
   host: boolean;
   authenticated: boolean;
+  requested_from_f?: number;
 }
 
 interface PendingPing {
@@ -177,6 +179,20 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
     });
   }
 
+  private async heartbeatWsSlots(): Promise<void> {
+    const connIds: string[] = [];
+    for (const ws of this.socketsByClientId.values()) {
+      const att = ws.deserializeAttachment() as WsAttachment | null;
+      if (att?.conn_id) connIds.push(att.conn_id);
+    }
+    const indexStub = this.env.LOBBY_INDEX.get(this.env.LOBBY_INDEX.idFromName("global"));
+    await indexStub.fetch("https://lobby-index/ws-heartbeat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ conn_ids: connIds }),
+    });
+  }
+
   private sendJson(ws: WebSocket, payload: unknown): void {
     try {
       ws.send(JSON.stringify(payload));
@@ -230,9 +246,10 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
       }
       // NETWORK §4: lobby broadcast every 1s for ping updates
       this.broadcastLobbyState();
-      // Heartbeat LobbyIndex every 60s so active lobbies do not get pruned by the 2 min stale cutoff
+      // Heartbeat LobbyIndex every 60s so active lobbies and WS quota entries stay fresh
       if (this.pingSeq % 60 === 0) {
         void this.syncIndex();
+        void this.heartbeatWsSlots();
       }
     }, PING_INTERVAL_MS);
   }
@@ -251,6 +268,24 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
         this.stopFrameTimer();
         return;
       }
+
+      // Check 5-second disconnect grace timeouts before finalizing the next frame
+      const grace = this.machine.checkGraceTimeouts(Date.now());
+      if (grace.timedOutSlots.length > 0) {
+        for (const slot of grace.timedOutSlots) {
+          const fromF = this.frameBuffer.removeHumanSlot(slot);
+          this.broadcast({ t: "left", slot, from_f: fromF });
+        }
+        if (grace.matchEnded) {
+          this.stopFrameTimer();
+          this.frameBuffer = null;
+          this.broadcastLobbyState();
+          void this.syncIndex();
+          return;
+        }
+        this.broadcastLobbyState();
+      }
+
       const frame = this.frameBuffer.finalizeNextFrame();
       this.broadcast({ t: "fr", f: frame.f, c: frame.c });
     }, FRAME_INTERVAL_MS);
@@ -301,12 +336,42 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
       return false;
     }
 
+    // Check in-match rejoin eligibility before modifying player state
+    const isPlaying = this.machine.state === "playing";
+    const existingPlayer = this.machine.getPlayer(att.client_id);
+    const disconnectedAtFrame = existingPlayer?.disconnected_at_frame ?? null;
+
+    if (isPlaying && existingPlayer) {
+      if (existingPlayer.bot_takeover) {
+        this.sendErr(ws, "too_late", "Slot bota devredildi; yeniden bağlanma süresi (10 sn) doldu");
+        await this.releaseWsSlot(att.conn_id);
+        try {
+          ws.close(WS_CLOSE_TOO_LATE, "too_late");
+        } catch {
+          // Ignore
+        }
+        return false;
+      }
+      const preCatchup = this.frameBuffer?.getCatchup(disconnectedAtFrame, att.requested_from_f);
+      if (!preCatchup || !preCatchup.ok) {
+        this.sendErr(ws, "too_late", "Yeniden bağlanma süresi doldu");
+        await this.releaseWsSlot(att.conn_id);
+        try {
+          ws.close(WS_CLOSE_TOO_LATE, "too_late");
+        } catch {
+          // Ignore
+        }
+        return false;
+      }
+    }
+
     const added = this.machine.addPlayer(att.client_id, att.name, isHost);
     if (!added.ok) {
+      const closeCode = added.code === "too_late" ? WS_CLOSE_TOO_LATE : 4003;
       this.sendErr(ws, added.code, added.msg);
       await this.releaseWsSlot(att.conn_id);
       try {
-        ws.close(4003, added.code);
+        ws.close(closeCode, added.code);
       } catch {
         // Ignore
       }
@@ -347,6 +412,21 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
       },
       lobby: this.machine.toLobbyState(added.player.host),
     });
+
+    // #86 race guard: recompute catchup AFTER socketsByClientId.set with NO await in between
+    // so no finalized frame can slip between catchup and live `fr` broadcasts.
+    if (isPlaying && added.rejoined && this.machine.lastStartPayload && this.frameBuffer) {
+      const fresh = this.frameBuffer.getCatchup(disconnectedAtFrame, att.requested_from_f);
+      if (fresh && fresh.ok) {
+        this.sendJson(ws, this.machine.lastStartPayload);
+        this.sendJson(ws, {
+          t: "catchup",
+          from_f: fresh.from_f,
+          frames: fresh.frames,
+          events: fresh.events,
+        });
+      }
+    }
 
     // Notify existing players
     this.broadcastLobbyState(att.client_id);
@@ -413,6 +493,14 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
       }
 
       const hasVersionParam = url.searchParams.has("v");
+      const rawFromF = url.searchParams.get("from_f");
+      let requestedFromF: number | undefined;
+      if (rawFromF !== null && rawFromF !== "") {
+        const parsedFromF = Number(rawFromF);
+        if (Number.isInteger(parsedFromF) && parsedFromF >= 0) {
+          requestedFromF = parsedFromF;
+        }
+      }
       const hasLegacyQueryCreds = Boolean(
         (providedPassword && providedPassword.length > 0) ||
           (providedInvite && providedInvite.length > 0) ||
@@ -444,6 +532,7 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
           slot: -1,
           host: false,
           authenticated: false,
+          requested_from_f: requestedFromF,
         };
         server.serializeAttachment(pendingAtt);
 
@@ -494,6 +583,7 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
         slot: -1,
         host: false,
         authenticated: false,
+        requested_from_f: requestedFromF,
       };
       server.serializeAttachment(attachment);
       await this.completeJoin(server, attachment, auth.isHost);
@@ -807,7 +897,7 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
         } catch {
           // Ignore
         }
-        await this.handleDisconnect(clientId, ws);
+        await this.handleDisconnect(clientId, ws, true);
         return;
       }
 
@@ -843,7 +933,11 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
     }
   }
 
-  private async handleDisconnect(clientId: string, ws: WebSocket): Promise<void> {
+  private async handleDisconnect(
+    clientId: string,
+    ws: WebSocket,
+    immediate = false
+  ): Promise<void> {
     const att = ws.deserializeAttachment() as WsAttachment | null;
     // Only process if this socket is still the active one for clientId
     if (this.socketsByClientId.get(clientId) !== ws) {
@@ -858,18 +952,25 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
 
     if (!this.machine) return;
 
-    const removed = this.machine.removePlayer(clientId);
+    const removed = this.machine.removePlayer(
+      clientId,
+      Date.now(),
+      this.frameBuffer?.currentFrame ?? 0,
+      immediate
+    );
     if (removed.removed && removed.slot !== undefined) {
       if (removed.wasPlaying) {
-        let fromF = 0;
-        if (this.frameBuffer) {
-          fromF = this.frameBuffer.removeHumanSlot(removed.slot);
+        if (!removed.graceWait) {
+          let fromF = 0;
+          if (this.frameBuffer) {
+            fromF = this.frameBuffer.removeHumanSlot(removed.slot);
+          }
+          if (removed.matchEnded || this.machine.state === "waiting") {
+            this.stopFrameTimer();
+            this.frameBuffer = null;
+          }
+          this.broadcast({ t: "left", slot: removed.slot, from_f: fromF });
         }
-        if (this.machine.state === "waiting") {
-          this.stopFrameTimer();
-          this.frameBuffer = null;
-        }
-        this.broadcast({ t: "left", slot: removed.slot, from_f: fromF });
       } else {
         this.broadcast({ t: "left", slot: removed.slot });
       }

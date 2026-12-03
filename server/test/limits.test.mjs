@@ -151,3 +151,25 @@ test("3 sn pencere: 1,2 sn takılma sonrası patlama kabul, sürekli 60/sn redde
   for (let i = 0; i < 300; i++) { if (!rl2.allow("b", t)) rejected = true; t += 1000 / 60; }
   assert.equal(rejected, true);
 });
+
+test("AbuseTracker WS quota TTL prunes unrefreshed entries after 3 minutes and heartbeat keeps them alive", () => {
+  const tracker = new AbuseTracker({ maxWsPerIp: 2 });
+  const t0 = 1_000_000;
+
+  assert.equal(tracker.acquireWs("ip1", "alive", t0).ok, true);
+  assert.equal(tracker.acquireWs("ip1", "leaked", t0).ok, true);
+  assert.equal(tracker.acquireWs("ip1", "third", t0 + 1000).ok, false);
+
+  // At +2 min, heartbeat refreshes "alive" only
+  tracker.heartbeatWs(["alive"], t0 + 120_000);
+  assert.equal(tracker.activeWsCount, 2);
+
+  // At +3 min + 1s, "leaked" expires (>= 3 min since t0), while "alive" stays (only 61s since heartbeat)
+  const pruned = tracker.pruneExpiredWs(t0 + 181_000);
+  assert.equal(pruned, 1);
+  assert.equal(tracker.activeWsCount, 1);
+
+  // Slot freed -> new connection succeeds
+  assert.equal(tracker.acquireWs("ip1", "third", t0 + 181_000).ok, true);
+  assert.equal(tracker.activeWsCount, 2);
+});

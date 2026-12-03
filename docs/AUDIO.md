@@ -4,7 +4,7 @@ Tüm ses dosyaları `games/bug-bash-arena/assets/audio/<anahtar>.ogg` yolundadı
 Kaynak sentez betiği: `games/bug-bash-arena/assets/_src/audio/generate_audio.py` (deterministik, yeniden üretilebilir, **CC0 1.0**).
 Lisans özeti: [CREDITS.md](../CREDITS.md).
 
-Format: 44,1 kHz stereo OGG Vorbis. Toplam ses boyutu **1,09 MB** (sınır ≤ 4 MB); toplam müzik **0,81 MB** (sınır ≤ 1,5 MB).
+Format: 44,1 kHz stereo OGG Vorbis. Toplam ses boyutu **1,13 MB** (sınır ≤ 1,30 MB); toplam müzik **0,81 MB** (sınır ≤ 1,50 MB).
 
 ## Bus düzeni (`default_bus_layout.tres`)
 
@@ -43,6 +43,12 @@ Format: 44,1 kHz stereo OGG Vorbis. Toplam ses boyutu **1,09 MB** (sınır ≤ 4
 | `sfx_ui_select.ogg` | `assets/_src/audio/generate_audio.py` (`gen_ui_select`) | CC0 1.0 | 0,15 | 4,8 | hayır |
 | `sfx_ui_back.ogg` | `assets/_src/audio/generate_audio.py` (`gen_ui_back`) | CC0 1.0 | 0,15 | 4,6 | hayır |
 | `sfx_emoji_pop.ogg` | `assets/_src/audio/generate_audio.py` (`gen_emoji_pop`) | CC0 1.0 | 0,16 | 4,4 | hayır |
+| `sfx_net_join.ogg` | `assets/_src/audio/generate_audio.py` (`gen_net_join`) | CC0 1.0 | 0,24 | 5,1 | hayır |
+| `sfx_net_leave.ogg` | `assets/_src/audio/generate_audio.py` (`gen_net_leave`) | CC0 1.0 | 0,22 | 4,8 | hayır |
+| `sfx_net_ready.ogg` | `assets/_src/audio/generate_audio.py` (`gen_net_ready`) | CC0 1.0 | 0,28 | 6,0 | hayır |
+| `sfx_net_start.ogg` | `assets/_src/audio/generate_audio.py` (`gen_net_start`) | CC0 1.0 | 0,50 | 9,8 | hayır |
+| `sfx_net_lost.ogg` | `assets/_src/audio/generate_audio.py` (`gen_net_lost`) | CC0 1.0 | 0,40 | 6,1 | hayır |
+| `sfx_net_back.ogg` | `assets/_src/audio/generate_audio.py` (`gen_net_back`) | CC0 1.0 | 0,32 | 5,8 | hayır |
 
 ### Müzik (`mus_*`)
 
@@ -52,9 +58,9 @@ Format: 44,1 kHz stereo OGG Vorbis. Toplam ses boyutu **1,09 MB** (sınır ≤ 4
 | `mus_match.ogg` | `assets/_src/audio/generate_audio.py` (`gen_mus_match`) | CC0 1.0 | 29,54 | 369,3 | **evet** (kesintisiz) |
 | `mus_sudden_death.ogg` | `assets/_src/audio/generate_audio.py` (`gen_mus_sudden_death`) | CC0 1.0 | 25,26 | 332,5 | **evet** (kesintisiz) |
 
-- **SFX toplam:** 294,5 KB (0,29 MB)
+- **SFX toplam:** 332,0 KB (0,32 MB)
 - **Müzik toplam:** 826,3 KB (0,81 MB) — sınır ≤ 1,50 MB
-- **Genel toplam:** 1120,8 KB (1,09 MB) — sınır ≤ 4,00 MB
+- **Genel toplam:** 1158,3 KB (1,13 MB) — sınır ≤ 1,30 MB
 
 ## Kısa dinleme notu (hangi olay hangi ses)
 
@@ -74,9 +80,17 @@ Format: 44,1 kHz stereo OGG Vorbis. Toplam ses boyutu **1,09 MB** (sınır ≤ 4
 - **Sudden Death (`sudden_death_started` & `server_dropped`)**: `sfx_sudden_death_warn` (çift darbeli acil alarm/klakson) + `mus_sudden_death` (152 BPM F# minör gerilimli tempo/filtre varyantı); düşen her sunucu kasası için `sfx_server_drop` (ağır metalik çarpma + alt bas).
 - **Tur ve maç galibiyeti (`round_ended`, `match_ended`)**: `sfx_round_win` (4 notalı neşeli tur fanfarı) ve `sfx_match_win` (zengin armonili, ışıltılı maç zafer jingle'ı).
 - **UI & Emoji (`UI` bus)**: `sfx_ui_move` (yumuşak marimba hover tıkı), `sfx_ui_select` (çift tonlu onay), `sfx_ui_back` (alçalan yumuşak geri dönüş), `sfx_emoji_pop` (`Audio.ui_emoji()` — neşeli baloncuk "pop").
+- **Çevrimiçi lobi & bağlantı (`Audio.net_event(kind)`, `UI` bus)**:
+  - `"join"` (`sfx_net_join`): oyuncu odaya girdi — sıcak yükselen 2 notalı karşılama çanı.
+  - `"leave"` (`sfx_net_leave`): oyuncu ayrıldı — yumuşak alçalan 2 notalı ayrılma sesi.
+  - `"ready"` (`sfx_net_ready`): oyuncu hazır — net kilitlenen 3 notalı akor.
+  - `"start"` (`sfx_net_start`): çevrimiçi maç başlıyor — geri sayımdan ayrı, yükselen sentez süpürmesi + sıcak güç akoru.
+  - `"lost"` (`sfx_net_lost`): bağlantı koptu — alçalan çift tonlu sinyal kaybı uyarısı.
+  - `"back"` (`sfx_net_back`): bağlantı geri geldi — güven veren yükselen 3 notalı senkronizasyon çanı.
+  - Bilinmeyen `kind` değerleri hata vermeden sessizce yoksayılır.
 - **Müzikler (`Music` bus)**: `mus_menu` (112 BPM sıcak Rhodes/marimba lobi groove'u), `mus_match` (130 BPM enerjik arcade-elektro arena döngüsü), `mus_sudden_death` (152 BPM yoğunlaştırılmış filtreli sudden death döngüsü). Tüm müzikler dairesel yankı/gecikme ile tam ölçü sınırında kesintisiz döner.
 
-## Web & performans notları
+## Web & mobil performans notları
 
-- Tarayıcıda ilk kullanıcı etkileşiminden (`unlock()`) önce hiçbir ses çalmaz.
-- `Audio.prewarm()` tüm 22 SFX akışını geri sayım sırasında -80 dB'de bir kez ısıtarak web'de ilk çalma takılmasını önler.
+- Tarayıcıda ve mobilde (iOS/Android) ilk kullanıcı etkileşiminden (tuş, tıklama, gamepad veya `InputEventScreenTouch` basma) önce hiçbir ses çalmaz; `unlock()` tek seferliktir (idempotent).
+- `Audio.prewarm()` tüm 28 SFX akışını geri sayım sırasında -80 dB'de bir kez ısıtarak web'de ilk çalma takılmasını önler.
