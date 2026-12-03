@@ -537,11 +537,11 @@ func test_online_guest_slot_2_sends_touch_and_keyboard_input_in_message() -> voi
 		src.step(GameState.TICK)
 	Input.action_release(InputRouter.action_name(touch.get_slot(), "left"))
 
-	# FakeServer'da hedef kare (input_delay = 2) için slot 2'nin `in` girdisi gelmiş olmalı
+	# FakeServer'da hedef kare (input_delay = 3) için slot 2'nin `in` girdisi gelmiş olmalı
 	var inputs: Dictionary = srv.lobbies[lid]["inputs"]
-	assert_true(inputs.has(2), "kare 2 için `in` mesajı gönderilmeli")
-	assert_true((inputs[2] as Dictionary).has(2), "misafir slot 2 girdisi kaydedilmeli")
-	var slot2_cmds: Array = inputs[2][2]
+	assert_true(inputs.has(NetProtocol.DEFAULT_INPUT_DELAY), "hedef kare için `in` mesajı gönderilmeli")
+	assert_true((inputs[NetProtocol.DEFAULT_INPUT_DELAY] as Dictionary).has(2), "misafir slot 2 girdisi kaydedilmeli")
+	var slot2_cmds: Array = inputs[NetProtocol.DEFAULT_INPUT_DELAY][2]
 	var decoded := NetProtocol.decode_command(slot2_cmds[0])
 	assert_eq(decoded.move, Vector2i(-1, 0), "sol yön `in` mesajına girmeli")
 	assert_true(decoded.place_bomb, "dokunmatik bomba `in` mesajına girmeli")

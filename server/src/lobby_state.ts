@@ -4,6 +4,7 @@
 import { buildInviteUrl } from "./auth.js";
 import {
   INPUT_DELAY,
+  inputDelayForPing,
   TICK_RATE,
   TICKS_PER_FRAME,
   recordPingSample,
@@ -377,6 +378,11 @@ export class LobbyStateMachine {
       }
     }
 
+    let maxPing = 0;
+    for (const s of humanSlots) {
+      const p = bySlot.get(s);
+      if (p && p.ping_ms > maxPing) maxPing = p.ping_ms;
+    }
     const payload: StartMatchPayload = {
       t: "start",
       seed,
@@ -384,7 +390,7 @@ export class LobbyStateMachine {
       slots,
       tick_rate: TICK_RATE,
       ticks_per_frame: TICKS_PER_FRAME,
-      input_delay: INPUT_DELAY,
+      input_delay: inputDelayForPing(maxPing),
       start_frame: 0,
     };
 
