@@ -8,6 +8,14 @@ const DIR := "res://assets/audio/"
 const SFX_VOICES := 12
 const MAX_EXPLOSIONS_PER_FRAME := 3
 const ACTION_PERKS := ["push", "firewall", "deploy"]
+const NET_EVENTS := {
+	"join": "sfx_net_join",
+	"leave": "sfx_net_leave",
+	"ready": "sfx_net_ready",
+	"start": "sfx_net_start",
+	"lost": "sfx_net_lost",
+	"back": "sfx_net_back",
+}
 
 var unlocked: bool = false
 
@@ -20,6 +28,7 @@ var _fuse: AudioStreamPlayer
 var _live_bombs := 0
 var _explosion_frame := -1
 var _explosions_this_frame := 0
+var _last_sfx_key := ""
 
 
 func _ready() -> void:
@@ -46,12 +55,17 @@ func _safe_bus(bus_name: StringName) -> StringName:
 func _input(event: InputEvent) -> void:
 	if unlocked:
 		return
-	if event is InputEventKey or event is InputEventMouseButton or event is InputEventJoypadButton or event is InputEventScreenTouch:
+	if event is InputEventScreenTouch and event.pressed:
+		unlock()
+		return
+	if event is InputEventKey or event is InputEventMouseButton or event is InputEventJoypadButton:
 		if event.is_pressed():
 			unlock()
 
 
 func unlock() -> void:
+	if unlocked:
+		return
 	unlocked = true
 	AudioServer.set_bus_mute(0, false)
 	apply_volumes()
@@ -122,10 +136,15 @@ func _stream(key: String, loop := false) -> AudioStream:
 const WARM_SFX := [
 	"sfx_bomb_place", "sfx_countdown", "sfx_crate_break", "sfx_eliminate", "sfx_emoji_pop",
 	"sfx_explosion_a", "sfx_explosion_b", "sfx_fuse", "sfx_go", "sfx_kick", "sfx_match_win",
+	"sfx_net_back", "sfx_net_join", "sfx_net_leave", "sfx_net_lost", "sfx_net_ready", "sfx_net_start",
 	"sfx_powerup_action", "sfx_powerup_bad", "sfx_powerup_collect", "sfx_powerup_spawn",
 	"sfx_round_win", "sfx_server_drop", "sfx_shield", "sfx_sudden_death_warn",
 	"sfx_ui_back", "sfx_ui_move", "sfx_ui_select",
 ]
+
+
+func _is_ui_key(key: String) -> bool:
+	return key.begins_with("sfx_ui_") or key.begins_with("sfx_net_") or key == "sfx_emoji_pop"
 
 
 func prewarm() -> void:
@@ -136,7 +155,7 @@ func prewarm() -> void:
 		var p := AudioStreamPlayer.new()
 		p.stream = s
 		p.volume_db = -80.0
-		p.bus = _safe_bus(&"UI" if (key.begins_with("sfx_ui_") or key == "sfx_emoji_pop") else &"SFX")
+		p.bus = _safe_bus(&"UI" if _is_ui_key(key) else &"SFX")
 		add_child(p)
 		p.play()
 		p.finished.connect(p.queue_free)
@@ -149,8 +168,9 @@ func sfx(key: String, volume_offset_db := 0.0, pitch_scale := 1.0, bus := "SFX")
 	if s == null:
 		return
 	PerfProbe.mark("sfx:" + key)
+	_last_sfx_key = key
 	var target_bus: StringName = StringName(bus)
-	if target_bus == &"SFX" and (key.begins_with("sfx_ui_") or key == "sfx_emoji_pop"):
+	if target_bus == &"SFX" and _is_ui_key(key):
 		target_bus = &"UI"
 	var p := _voices[_next_voice]
 	_next_voice = (_next_voice + 1) % SFX_VOICES
@@ -205,6 +225,14 @@ func ui_back() -> void:
 
 func ui_emoji() -> void:
 	sfx("sfx_emoji_pop", 0.0, randf_range(0.94, 1.06), "UI")
+
+
+## Çevrimiçi lobi / bağlantı olayları (Net-İstemci çağırır).
+## kind: "join" | "leave" | "ready" | "start" | "lost" | "back"; bilinmeyen kind sessizce yoksayılır.
+func net_event(kind: String) -> void:
+	if not NET_EVENTS.has(kind):
+		return
+	sfx(NET_EVENTS[kind], 0.0, 1.0, "UI")
 
 
 # ---------------------------------------------------------------- maç sinyalleri
@@ -294,10 +322,13 @@ func _on_explosion(_id: int, _center: Vector2i, _cells: Array) -> void:
 	sfx(key, -1.5, randf_range(0.92, 1.08))
 
 
-func _on_powerup_collected(_cell: Vector2i, kind: String, _player: int) -> void:
+func powerup_sfx_key(kind: String) -> String:
 	if kind == "hotfix":
-		sfx("sfx_powerup_bad")
-	elif kind in ACTION_PERKS:
-		sfx("sfx_powerup_action")
-	else:
-		sfx("sfx_powerup_collect")
+		return "sfx_powerup_bad"
+	if kind in ACTION_PERKS:
+		return "sfx_powerup_action"
+	return "sfx_powerup_collect"
+
+
+func _on_powerup_collected(_cell: Vector2i, kind: String, _player: int) -> void:
+	sfx(powerup_sfx_key(kind))

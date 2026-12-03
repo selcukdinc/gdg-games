@@ -725,6 +725,95 @@ def gen_emoji_pop() -> np.ndarray:
     return normalize_peak(fade_edges(out, 1.0, 14.0), -2.5)
 
 
+def gen_net_join() -> np.ndarray:
+    """Online lobby: player joined room — friendly bright rising 2-note chime (~0.24s)."""
+    dur = 0.24
+    n = int(dur * SR)
+    out = np.zeros((n, 2))
+    for midi, start, pan, amp in [(76, 0.0, -0.2, 0.78), (83, 0.065, 0.2, 0.92)]:
+        ln = int(0.16 * SR)
+        sig = fm_bell(midi_to_hz(midi), ln, ratio=2.0, index=1.1, decay=0.085)
+        add_at(out, to_stereo(sig * amp, pan), int(start * SR))
+    return normalize_peak(fade_edges(out, 1.0, 16.0), -2.5)
+
+
+def gen_net_leave() -> np.ndarray:
+    """Online lobby: player left room — gentle descending 2-note pop-out (~0.22s)."""
+    dur = 0.22
+    n = int(dur * SR)
+    out = np.zeros((n, 2))
+    for midi, start, pan, amp in [(81, 0.0, 0.18, 0.8), (74, 0.065, -0.18, 0.72)]:
+        ln = int(0.14 * SR)
+        t = np.arange(ln) / SR
+        f = midi_to_hz(midi)
+        sig = (np.sin(2.0 * math.pi * f * t) * 0.82 + np.sin(2.0 * math.pi * f * 2.0 * t) * 0.15) * exp_decay(ln, 0.055)
+        add_at(out, to_stereo(sig * amp, pan), int(start * SR))
+    return normalize_peak(fade_edges(out, 1.0, 16.0), -3.0)
+
+
+def gen_net_ready() -> np.ndarray:
+    """Online lobby: player ready — crisp confident lock-in triad (~0.28s)."""
+    dur = 0.28
+    n = int(dur * SR)
+    out = np.zeros((n, 2))
+    for midi, start, pan, amp in [(79, 0.0, -0.22, 0.72), (83, 0.045, 0.0, 0.82), (86, 0.09, 0.22, 0.95)]:
+        ln = int(0.17 * SR)
+        sig = fm_bell(midi_to_hz(midi), ln, ratio=2.0, index=1.35, decay=0.09)
+        add_at(out, to_stereo(sig * amp, pan), int(start * SR))
+    return normalize_peak(fade_edges(out, 1.0, 18.0), -2.2)
+
+
+def gen_net_start() -> np.ndarray:
+    """Online lobby: match starting — rising synth whoosh + warm power-chord sting (~0.50s, distinct from countdown/go)."""
+    g = rng(904)
+    dur = 0.50
+    n = int(dur * SR)
+    out = np.zeros((n, 2))
+    # Short rising air/synth sweep into the sting
+    sw_n = int(0.16 * SR)
+    sw = pitch_sweep(sw_n, 280.0, 920.0, "exp") * adsr(sw_n, 0.02, 0.04, 0.6, 0.05) * 0.42
+    air = biquad_filter(g.standard_normal(sw_n), "bandpass", (900.0, 3600.0), order=2) * adsr(sw_n, 0.03, 0.05, 0.3, 0.05) * 0.22
+    add_at(out, to_stereo(sw + air, 0.0), 0)
+    # Warm energetic C#5-G#5-C#6 lock-in chord at 110ms
+    chord_start = int(0.11 * SR)
+    chord_n = int(0.36 * SR)
+    for midi, pan, amp in [(73, -0.3, 0.72), (80, 0.3, 0.68), (85, 0.0, 0.85)]:
+        f = midi_to_hz(midi)
+        sig = polyblep_saw(f, chord_n) * 0.38 + fm_bell(f, chord_n, ratio=2.0, index=1.2, decay=0.22) * 0.62
+        sig = biquad_filter(sig, "lowpass", 4200.0, order=2) * adsr(chord_n, 0.008, 0.09, 0.45, 0.16)
+        add_at(out, to_stereo(sig * amp, pan), chord_start)
+    return normalize_peak(fade_edges(soft_clip(out, 1.15), 1.0, 22.0), -1.8)
+
+
+def gen_net_lost() -> np.ndarray:
+    """Online: connection lost — low descending dual-tone signal drop (~0.40s)."""
+    dur = 0.40
+    n = int(dur * SR)
+    out = np.zeros((n, 2))
+    for midi, start, d, pan in [(67, 0.0, 0.15, -0.12), (60, 0.14, 0.24, 0.12)]:
+        ln = int(d * SR)
+        t = np.arange(ln) / SR
+        f = midi_to_hz(midi)
+        # Subtle signal-fade wobble
+        sig = (np.sin(2.0 * math.pi * f * t) * 0.68 + polyblep_saw(f, ln) * 0.25)
+        sig = biquad_filter(sig, "lowpass", 1400.0, order=2)
+        sig *= (0.8 + 0.2 * np.sin(2.0 * math.pi * 16.0 * t)) * adsr(ln, 0.008, 0.05, 0.55, 0.08)
+        add_at(out, to_stereo(sig, pan), int(start * SR))
+    return normalize_peak(fade_edges(soft_clip(out, 1.15), 1.0, 20.0), -2.5)
+
+
+def gen_net_back() -> np.ndarray:
+    """Online: connection restored — reassuring rising 3-note sync chime (~0.32s)."""
+    dur = 0.32
+    n = int(dur * SR)
+    out = np.zeros((n, 2))
+    for midi, start, pan, amp in [(74, 0.0, -0.2, 0.72), (81, 0.06, 0.0, 0.82), (86, 0.12, 0.2, 0.94)]:
+        ln = int(0.18 * SR)
+        sig = fm_bell(midi_to_hz(midi), ln, ratio=2.0, index=1.0, decay=0.095)
+        add_at(out, to_stereo(sig * amp, pan), int(start * SR))
+    return normalize_peak(fade_edges(out, 1.0, 18.0), -2.2)
+
+
 # ---------------------------------------------------------------------------
 # Drum Synthesis (for seamless music loops)
 # ---------------------------------------------------------------------------
@@ -1100,6 +1189,12 @@ def main() -> None:
         ("sfx_ui_select", gen_ui_select),
         ("sfx_ui_back", gen_ui_back),
         ("sfx_emoji_pop", gen_emoji_pop),
+        ("sfx_net_join", gen_net_join),
+        ("sfx_net_leave", gen_net_leave),
+        ("sfx_net_ready", gen_net_ready),
+        ("sfx_net_start", gen_net_start),
+        ("sfx_net_lost", gen_net_lost),
+        ("sfx_net_back", gen_net_back),
     ]
     music_items = [
         ("mus_menu", gen_mus_menu),
@@ -1117,6 +1212,8 @@ def main() -> None:
         dur, sz = write_ogg(name, fn(), quality=4)
         total_sfx += sz
         print(f"{name + '.ogg':<28} {dur:>8.2f} {sz:>10d} {sz / 1024:>10.1f}")
+        if name.startswith("sfx_net_"):
+            assert sz <= 15 * 1024, f"{name}.ogg exceeds 15 KB: {sz} bytes"
 
     for name, fn in music_items:
         dur, sz = write_ogg(name, fn(), quality=3)
@@ -1127,10 +1224,10 @@ def main() -> None:
     print("-" * 60)
     print(f"SFX total:   {total_sfx / 1024:.1f} KB ({total_sfx / (1024 * 1024):.2f} MB)")
     print(f"Music total: {total_mus / 1024:.1f} KB ({total_mus / (1024 * 1024):.2f} MB)  [limit <= 1.50 MB]")
-    print(f"Grand total: {total_all / 1024:.1f} KB ({total_all / (1024 * 1024):.2f} MB)  [limit <= 4.00 MB]")
+    print(f"Grand total: {total_all / 1024:.1f} KB ({total_all / (1024 * 1024):.2f} MB)  [limit <= 1.30 MB]")
 
     assert total_mus <= 1.5 * 1024 * 1024, f"Music exceeds 1.5 MB: {total_mus}"
-    assert total_all <= 4.0 * 1024 * 1024, f"Total audio exceeds 4.0 MB: {total_all}"
+    assert total_all <= 1.3 * 1024 * 1024, f"Total audio exceeds 1.3 MB: {total_all}"
 
 
 if __name__ == "__main__":
