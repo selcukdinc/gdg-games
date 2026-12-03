@@ -412,10 +412,10 @@ static func build_id() -> String:
 		for k in ["reaction", "error", "aggression", "careless"]:
 			h = _fnv_u32(h, roundi(float(p.get(k, 0.0)) * 1000.0))
 	for fv in [BotBrain.SAFETY_MARGIN, BotBrain.SPEED_FACTOR, BotBrain.TRAP_REACTION, BotBrain.RAMP_START,
-		BotBrain.RAMP_LEN, BotBrain.RAMP_ENEMY, BotBrain.CARELESS_SCALE, BotBrain.REFLEX, BotBrain.BOMB_GAP]:
+		BotBrain.RAMP_LEN, BotBrain.RAMP_ENEMY, BotBrain.HARD_DIG, BotBrain.CARELESS_SCALE, BotBrain.REFLEX, BotBrain.BOMB_GAP]:
 		h = _fnv_u32(h, roundi(float(fv) * 1000.0))
 	for iv in [BotBrain.MIN_OPEN_AREA, BotBrain.OPENING_BOMBS, BotBrain.SAFE_ENEMY_DIST, BotBrain.ENCLOSED_CELLS,
-		BotBrain.TRAP_STEPS, BotBrain.CRATE_OPEN_AREA, BotBrain.BOMB_CROWD_DIST, BotBrain.MAX_ESCAPE_STEPS, BotBrain.SITE_RADIUS]:
+		BotBrain.TRAP_STEPS, BotBrain.CRATE_OPEN_AREA, BotBrain.HARD_SURVIVE, BotBrain.BOMB_CROWD_DIST, BotBrain.MAX_ESCAPE_STEPS, BotBrain.SITE_RADIUS]:
 		h = _fnv_u32(h, int(iv))
 
 	return "%s-%08x" % [app_ver, h]
