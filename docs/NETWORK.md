@@ -59,6 +59,7 @@ Değişiklik gerekiyorsa şefe sorulur; iki taraf da bu belgeye göre yazar.
 | `start` | — | yalnız ev sahibi; en az 2 insan ya da 1 insan + bot doluluğu |
 | `in` | `f: int, c: [[mx, my, b, a], ...]` | maç girişi: `f` hedef kare, `c` o karedeki 3 tick'in komutları (aşağıya bak) |
 | `emoji` | `k: string` | GDG emoji anahtarı (§6) |
+| `avatar` | `data: string` | profil fotoğrafı (base64, ham ≤ 12 KB, yalnız WebP/JPEG/PNG; `""` = kaldır); yalnız bekleme odasında, 10 sn'de 1 (§6a) |
 | `bye` | — | çıkış |
 
 Sunucu → istemci:
@@ -71,6 +72,7 @@ Sunucu → istemci:
 | `start` | `seed, arena, slots: [{slot, kind: "human"\|"bot", client_id?, name, level?}], tick_rate: 60, ticks_per_frame: 3, input_delay: 3–6, start_frame: 0` | maç başlar |
 | `fr` | `f: int, c: [[[mx,my,b,a]×3] \| null, ...4 slot]` | kesinleşmiş kare: her insan slot için 3 tick'lik komut (gelmediyse `null` = boş komut) |
 | `emoji` | `slot, k` | herkese yayılır (bekleme odasında ve maçta) |
+| `avatar` | `slot, data` | oyuncunun profil fotoğrafı (base64 veya `""`); değişiklikte herkese, yeni katılana `welcome` sonrası mevcut avatarlar tek tek gönderilir (§6a) |
 | `left` | `slot, from_f?` | oyuncu ayrıldı; maçta WS kopunca 10 sn tolerans sonrası bota devredilir (`level: 1`), herkes aynı karede devralır: `from_f` alanıyla |
 | `catchup` | `from_f, frames: [{f, c}, ...], events: [{t: "left", slot, from_f}, ...]` | maç içi (tolerans içinde) yeniden bağlanan oyuncuya kaçırılan kesinleşmiş kareler (son 30 sn / 600 kare tamponu) ve `from_f` sonrası diğer oyuncular için yayınlanan tüm `left` olayları |
 | `end` | `reason` | maç bitti / lobi kapandı |
@@ -107,6 +109,14 @@ players: [{slot, name, ping_ms, ready, host, connected}], invite_url?}` (`invite
   İstemci listede olmayan anahtarı göstermez; sunucu yalnız `^[a-z0-9_]{1,24}$` geçirir.
 - Gösterim: bekleme odasında oyuncu satırında, maçta ilgili karakterin üstünde 1,5 sn yükselip sönen balon. Herkes görür.
 - Kısayol: masaüstünde 1–8 tuşları (yalnız çevrimiçi maçta), dokunmatikte sağ üstte emoji düğmesi → ızgara.
+
+## 6a. Profil fotoğrafı (avatar)
+
+- İstemci bekleme odasında (`state == "waiting"`) `{t: "avatar", data: "<base64>"}` yollar (`data: ""` mevcut fotoğrafı kaldırır).
+- Boyut sınırları: genel 2 KB WS mesaj sınırı korunur; yalnız `avatar` türü için ham JSON mesajı ≤ 16,5 KB (16.896 B) ve çözülmüş görüntü ≤ 12 KB (12.288 B; 96×96 kare kırpılmış WebP/JPEG önerilir) kabul edilir.
+- Tür doğrulaması (magic byte): yalnız **WebP** (`RIFF....WEBP`), **JPEG** (`FF D8 FF`) veya **PNG** (`89 50 4E 47 0D 0A 1A 0A`) geçirilir; diğer tüm içerikler ve bozuk base64 `err: bad_msg` ile reddedilir.
+- Hız ve aşama sınırı: oyuncu başına 10 sn'de en fazla 1 değişiklik (aşım → `err: rate`, bağlantı kapanmaz). Maç sürerken (`state == "playing"`) `avatar` mesajı `err: bad_msg` ile reddedilir; kilit adımlı `fr` akışını etkilemez.
+- Depolama ve yaşam döngüsü: yalnız `LobbyRoom` Durable Object belleğinde tutulur (kalıcı depolama yok; 1 sn'lik `lobby` yayınına girmez). Değişiklikte herkese `{t: "avatar", slot, data}` yayılır; lobiye yeni katılana `welcome` hemen ardından mevcut oyuncuların avatarları tek tek gönderilir. Oyuncu lobiden çıkınca veya lobi kapanınca silinir.
 
 ## 7. Ping
 

@@ -4,6 +4,10 @@
 export const PROTOCOL_VERSION = "1.0.0";
 
 export const MAX_MESSAGE_BYTES = 2048;
+export const MAX_AVATAR_BYTES = 12 * 1024; // 12 KB decoded binary image
+export const MAX_AVATAR_BASE64_LEN = 16384; // ceil(12288 / 3) * 4
+export const MAX_AVATAR_MESSAGE_BYTES = 16 * 1024 + 512; // 16.5 KB raw JSON envelope
+export const AVATAR_COOLDOWN_MS = 10 * 1000; // 1 change per 10s per player
 export const MAX_MESSAGES_PER_SEC = 40;
 export const WS_CLOSE_AUTH = 4001;
 export const WS_CLOSE_RATE_LIMIT = 4008;
@@ -79,6 +83,88 @@ export function isMessageWithinSizeLimit(raw: string | ArrayBuffer): boolean {
     return utf8ByteLength(raw) <= MAX_MESSAGE_BYTES;
   }
   return raw.byteLength <= MAX_MESSAGE_BYTES;
+}
+
+export function isMessageWithinAvatarLimit(raw: string | ArrayBuffer): boolean {
+  if (typeof raw === "string") {
+    return utf8ByteLength(raw) <= MAX_AVATAR_MESSAGE_BYTES;
+  }
+  return raw.byteLength <= MAX_AVATAR_MESSAGE_BYTES;
+}
+
+export type AvatarMime = "image/webp" | "image/jpeg" | "image/png";
+
+export function detectImageMime(bytes: Uint8Array): AvatarMime | null {
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  ) {
+    return "image/png";
+  }
+  // JPEG: FF D8 FF
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return "image/jpeg";
+  }
+  // WebP: RIFF....WEBP
+  if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return "image/webp";
+  }
+  return null;
+}
+
+const BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
+
+export function validateAvatarData(
+  raw: unknown
+): { ok: true; data: string; mime: AvatarMime | null } | { ok: false; msg: string } {
+  if (typeof raw !== "string") {
+    return { ok: false, msg: "avatar.data metin (base64) olmalı" };
+  }
+  if (raw.length === 0) {
+    return { ok: true, data: "", mime: null };
+  }
+  if (raw.length > MAX_AVATAR_BASE64_LEN) {
+    return { ok: false, msg: "Profil fotoğrafı 12 KB sınırını aşıyor" };
+  }
+  if (raw.length % 4 !== 0 || !BASE64_RE.test(raw)) {
+    return { ok: false, msg: "Geçersiz base64 verisi" };
+  }
+  let binary: string;
+  try {
+    binary = atob(raw);
+  } catch {
+    return { ok: false, msg: "Base64 çözülemedi" };
+  }
+  if (binary.length === 0 || binary.length > MAX_AVATAR_BYTES) {
+    return { ok: false, msg: "Profil fotoğrafı 12 KB sınırını aşıyor" };
+  }
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  const mime = detectImageMime(bytes);
+  if (!mime) {
+    return { ok: false, msg: "Yalnız WebP, JPEG veya PNG görüntüleri desteklenir" };
+  }
+  return { ok: true, data: raw, mime };
 }
 
 export function sanitizePlayerName(raw: unknown): string | null {

@@ -1,17 +1,21 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  AVATAR_COOLDOWN_MS,
   AbuseTracker,
   EmojiRateLimiter,
+  MAX_AVATAR_BYTES,
   MAX_MESSAGE_BYTES,
   MAX_MESSAGES_PER_SEC,
   SlidingWindowRateLimiter,
   computeMedianPing,
+  isMessageWithinAvatarLimit,
   isMessageWithinSizeLimit,
   isValidEmojiKey,
   recordPingSample,
   sanitizeLobbyName,
   sanitizePlayerName,
+  validateAvatarData,
 } from "../dist/limits.js";
 
 test("message size limit enforces 2 KB UTF-8 cap", () => {
@@ -172,4 +176,56 @@ test("AbuseTracker WS quota TTL prunes unrefreshed entries after 3 minutes and h
   // Slot freed -> new connection succeeds
   assert.equal(tracker.acquireWs("ip1", "third", t0 + 181_000).ok, true);
   assert.equal(tracker.activeWsCount, 2);
+});
+
+test("validateAvatarData validates WebP/JPEG/PNG magic bytes, 12 KB limit, and clear", () => {
+  const toB64 = (bytes) => Buffer.from(bytes).toString("base64");
+
+  // Valid PNG header
+  const png = toB64([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]);
+  const rPng = validateAvatarData(png);
+  assert.equal(rPng.ok, true);
+  if (rPng.ok) assert.equal(rPng.mime, "image/png");
+
+  // Valid JPEG header
+  const jpg = toB64([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+  const rJpg = validateAvatarData(jpg);
+  assert.equal(rJpg.ok, true);
+  if (rJpg.ok) assert.equal(rJpg.mime, "image/jpeg");
+
+  // Valid WebP header (RIFF....WEBP)
+  const webp = toB64([0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50]);
+  const rWebp = validateAvatarData(webp);
+  assert.equal(rWebp.ok, true);
+  if (rWebp.ok) assert.equal(rWebp.mime, "image/webp");
+
+  // Empty string clears avatar
+  const rClear = validateAvatarData("");
+  assert.deepEqual(rClear, { ok: true, data: "", mime: null });
+
+  // Invalid MIME (GIF89a, SVG/HTML, plain text)
+  assert.equal(validateAvatarData(toB64(Buffer.from("GIF89a......"))).ok, false);
+  assert.equal(validateAvatarData(toB64(Buffer.from("<svg></svg>"))).ok, false);
+  assert.equal(validateAvatarData("not!base64!").ok, false);
+
+  // Size limit: exactly 12 KB passes, 12 KB + 1 byte fails
+  const maxBuf = Buffer.alloc(MAX_AVATAR_BYTES);
+  maxBuf[0] = 0xff;
+  maxBuf[1] = 0xd8;
+  maxBuf[2] = 0xff;
+  const maxB64 = maxBuf.toString("base64");
+  assert.equal(validateAvatarData(maxB64).ok, true);
+  assert.equal(isMessageWithinAvatarLimit(JSON.stringify({ t: "avatar", data: maxB64 })), true);
+
+  const overBuf = Buffer.alloc(MAX_AVATAR_BYTES + 1);
+  overBuf[0] = 0xff;
+  overBuf[1] = 0xd8;
+  overBuf[2] = 0xff;
+  assert.equal(validateAvatarData(overBuf.toString("base64")).ok, false);
+
+  // 10-second cooldown
+  const avLimiter = new EmojiRateLimiter(AVATAR_COOLDOWN_MS);
+  assert.equal(avLimiter.allow("c1", 10_000), true);
+  assert.equal(avLimiter.allow("c1", 19_999), false);
+  assert.equal(avLimiter.allow("c1", 20_000), true);
 });
