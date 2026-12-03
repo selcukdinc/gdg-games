@@ -1,8 +1,23 @@
-// Sahibi: Opus. Yayın: Cloudflare Workers statik varlıkları (eski adıyla Pages). ADR-0004.
+// Sahibi: Opus. Yayın: Cloudflare Workers statik varlıkları + çevrimiçi lobi sunucusu (T-53). ADR-0004.
 {
   "name": "gdg-games",
+  "main": "server/src/index.ts",
   "compatibility_date": "2026-11-29",
-  "assets": { "directory": "./site", "html_handling": "auto-trailing-slash" },
+  "assets": {
+    "directory": "./site",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"],
+    "html_handling": "auto-trailing-slash"
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "LOBBY_INDEX", "class_name": "LobbyIndex" },
+      { "name": "LOBBY_ROOM", "class_name": "LobbyRoom" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["LobbyIndex", "LobbyRoom"] }
+  ],
   "routes": [{ "pattern": "games.selcukdinc.dev", "custom_domain": true }],
   "workers_dev": true,
   "preview_urls": true

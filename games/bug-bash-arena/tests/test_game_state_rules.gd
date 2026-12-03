@@ -138,7 +138,7 @@ func test_no_drop_when_chance_zero() -> void:
 	assert_signal_not_emitted(gs, "powerup_spawned")
 
 
-func test_drop_rate_about_30_percent_and_weighted() -> void:
+func test_drop_rate_about_45_percent_and_weighted() -> void:
 	var n := 3000
 	var spawned := 0
 	var counts := {}
@@ -149,9 +149,12 @@ func test_drop_rate_about_30_percent_and_weighted() -> void:
 			spawned += 1
 			var k: String = gs._powerups[Vector2i(3, 3)]
 			counts[k] = int(counts.get(k, 0)) + 1
-	assert_between(float(spawned) / n, 0.26, 0.34)
-	# ağırlıklar: range 25 > deploy 6
-	assert_gt(int(counts["range"]), int(counts["deploy"]) * 2)
+	assert_between(float(spawned) / n, 0.41, 0.49)
+	# T-56: aksiyon perkleri (range, batch, push, deploy) toplamın en az %65'i; ceza perki hotfix en seyrek
+	var action := int(counts.get("range", 0)) + int(counts.get("batch", 0)) + int(counts.get("push", 0)) + int(counts.get("deploy", 0))
+	assert_gt(float(action) / spawned, 0.65)
+	assert_gt(int(counts["deploy"]), int(counts["hotfix"]))
+	assert_gt(int(counts["range"]), int(counts["hotfix"]) * 2)
 	assert_true(counts.has("hotfix") and counts.has("firewall") and counts.has("push"))
 
 
