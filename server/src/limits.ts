@@ -6,6 +6,7 @@ export const PROTOCOL_VERSION = "1.0.0";
 export const MAX_MESSAGE_BYTES = 2048;
 export const MAX_MESSAGES_PER_SEC = 40;
 export const WS_CLOSE_RATE_LIMIT = 4008;
+export const WS_CLOSE_TOO_LATE = 4009;
 
 export const EMOJI_COOLDOWN_MS = 1000;
 export const EMOJI_KEY_RE = /^[a-z0-9_]{1,24}$/;
@@ -19,6 +20,9 @@ export const MAX_PLAYERS = 4;
 
 export const IDLE_TIMEOUT_MS = 10 * 60 * 1000; // 10 minutes
 export const STALE_LOBBY_MS = 2 * 60 * 1000; // 2 minutes without state update -> drop from index
+export const DISCONNECT_GRACE_MS = 10 * 1000; // 10 seconds before permanent bot takeover on WS drop
+export const FRAME_HISTORY_MAX = 600; // 30 seconds at 20 frames/s
+export const WS_QUOTA_TTL_MS = 3 * 60 * 1000; // 3 minutes without heartbeat -> drop stale WS quota
 export const FRAME_INTERVAL_MS = 50; // 20 frames/s
 export const PING_INTERVAL_MS = 1000; // 1 s
 export const PING_WINDOW_SIZE = 5;
@@ -55,7 +59,8 @@ export type ErrCode =
   | "not_host"
   | "rate"
   | "bad_msg"
-  | "desync";
+  | "desync"
+  | "too_late";
 
 const CONTROL_CHARS_RE = /[\x00-\x1F\x7F]/g;
 const CLIENT_ID_RE = /^[A-Za-z0-9._-]{1,64}$/;
@@ -205,6 +210,8 @@ export class AbuseTracker {
   private readonly ipLobbies = new Map<string, Set<string>>();
   // connId -> ipHash
   private readonly wsOwner = new Map<string, string>();
+  // connId -> last heartbeat timestamp (ms)
+  private readonly wsTimestamps = new Map<string, number>();
   // ipHash -> Set<connId>
   private readonly ipWs = new Map<string, Set<string>>();
 
@@ -267,16 +274,24 @@ export class AbuseTracker {
 
   acquireWs(
     ipHash: string,
-    connId: string
+    connId: string,
+    nowMs = Date.now()
   ): { ok: true } | { ok: false; code: "rate"; msg: string } {
+    this.pruneExpiredWs(nowMs);
     if (this.wsOwner.has(connId)) {
+      this.wsTimestamps.set(connId, nowMs);
       return { ok: true };
     }
     const existing = this.ipWs.get(ipHash);
     if (existing && existing.size >= this.maxWsPerIp) {
-      return { ok: false, code: "rate", msg: `IP başına en fazla ${this.maxWsPerIp} WebSocket bağlantısı açılabilir` };
+      return {
+        ok: false,
+        code: "rate",
+        msg: `IP başına en fazla ${this.maxWsPerIp} WebSocket bağlantısı açılabilir`,
+      };
     }
     this.wsOwner.set(connId, ipHash);
+    this.wsTimestamps.set(connId, nowMs);
     let set = this.ipWs.get(ipHash);
     if (!set) {
       set = new Set();
@@ -288,6 +303,7 @@ export class AbuseTracker {
 
   releaseWs(connId: string): void {
     const ipHash = this.wsOwner.get(connId);
+    this.wsTimestamps.delete(connId);
     if (!ipHash) return;
     this.wsOwner.delete(connId);
     const set = this.ipWs.get(ipHash);
@@ -295,6 +311,26 @@ export class AbuseTracker {
       set.delete(connId);
       if (set.size === 0) this.ipWs.delete(ipHash);
     }
+  }
+
+  heartbeatWs(connIds: readonly string[], nowMs = Date.now()): number {
+    for (const connId of connIds) {
+      if (this.wsOwner.has(connId)) {
+        this.wsTimestamps.set(connId, nowMs);
+      }
+    }
+    return this.pruneExpiredWs(nowMs);
+  }
+
+  pruneExpiredWs(nowMs: number, ttlMs = WS_QUOTA_TTL_MS): number {
+    let pruned = 0;
+    for (const [connId, ts] of [...this.wsTimestamps.entries()]) {
+      if (nowMs - ts >= ttlMs) {
+        this.releaseWs(connId);
+        pruned += 1;
+      }
+    }
+    return pruned;
   }
 
   get openLobbyCount(): number {

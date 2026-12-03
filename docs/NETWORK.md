@@ -70,9 +70,10 @@ Sunucu → istemci:
 | `start` | `seed, arena, slots: [{slot, kind: "human"\|"bot", client_id?, name, level?}], tick_rate: 60, ticks_per_frame: 3, input_delay: 3–6, start_frame: 0` | maç başlar |
 | `fr` | `f: int, c: [[[mx,my,b,a]×3] \| null, ...4 slot]` | kesinleşmiş kare: her insan slot için 3 tick'lik komut (gelmediyse `null` = boş komut) |
 | `emoji` | `slot, k` | herkese yayılır (bekleme odasında ve maçta) |
-| `left` | `slot` | oyuncu ayrıldı; maçta o slot bot olarak devam eder (`level: 1`), herkes aynı karede devralır: `from_f` alanıyla |
+| `left` | `slot, from_f?` | oyuncu ayrıldı; maçta WS kopunca 10 sn tolerans sonrası bota devredilir (`level: 1`), herkes aynı karede devralır: `from_f` alanıyla |
+| `catchup` | `from_f, frames: [{f, c}, ...], events: [{t: "left", slot, from_f}, ...]` | maç içi (tolerans içinde) yeniden bağlanan oyuncuya kaçırılan kesinleşmiş kareler (son 30 sn / 600 kare tamponu) ve `from_f` sonrası diğer oyuncular için yayınlanan tüm `left` olayları |
 | `end` | `reason` | maç bitti / lobi kapandı |
-| `err` | `code, msg` | `bad_password`, `full`, `not_found`, `not_host`, `rate`, `bad_msg`, `version` |
+| `err` | `code, msg` | `bad_password`, `full`, `not_found`, `not_host`, `rate`, `bad_msg`, `desync`, `too_late`, `version` |
 
 `LobbyState` = `{id, name, visibility, listed, has_password, max_players, arena, fill_bots, state: "waiting"|"playing",
 players: [{slot, name, ping_ms, ready, host, connected}], invite_url?}` (`invite_url` yalnız ev sahibine).
@@ -91,6 +92,13 @@ players: [{slot, name, ping_ms, ready, host, connected}], invite_url?}` (`invite
   bombalar, grid için basit FNV-1a). Sunucu farklı `h` görürse `err: desync` yayar; istemci "Senkron bozuldu" gösterip
   bekleme odasına döner. (v1'de düzeltme yok, yalnız tespit.)
 - Tur/maç sonu sim'den gelir; sunucu `fr` yayınına devam eder. Maç bitince ev sahibi `start` ile yenisini başlatabilir.
+- **Kopuş toleransı ve maç içi yeniden bağlanma:** Maç sırasında WS beklenmedik biçimde kapanırsa sunucu oyuncuyu hemen
+  bota devretmez; **10 sn** bekler (istemcinin 1+2+4 sn = 7 sn'lik 3 yeniden bağlanma denemesini karşılar; bu sürede oyuncunun
+  kare girdileri `null` kesinleşir). Oyuncu 10 sn içinde aynı `client_id` ile dönerse sırayla `welcome` + `start` (aynı
+  `seed`/`slots`) + `catchup {from_f, frames, events}` gönderilir (`events` alanı `from_f` sonrası diğer oyuncular için
+  yayınlanan tüm `left` olaylarını içerir). 10 sn içinde dönülmezse `left {slot, from_f}` yayılır ve bot devri **kalıcı**
+  olur; bu noktadan sonra (veya 30 sn / 600 kare tamponu aşıldığında) gelen yeniden bağlanma isteği `err: too_late` (kapatma
+  kodu `4009`) ile reddedilir.
 
 ## 6. Emoji
 
