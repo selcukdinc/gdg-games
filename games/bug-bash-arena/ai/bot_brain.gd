@@ -30,6 +30,8 @@ static var CARELESS_SCALE := 0.0          # Kolay'ın dikkatsiz bomba olasılı�
 static var REFLEX := 0.4                # tehlike fark edilince yeniden planlama gecikmesi = tepki süresi x bu (0 = refleks yok)
 static var BOMB_GAP := 0.0               # kendi iki bombam arasında en az bekleme (sn)
 static var BOMB_CROWD_DIST := 5          # kutu için bomba koyarken çevrede başka bomba olmamalı
+static var HARD_DIG := 0.25                # Zor sudden death'te merkeze doğru kutu kırar: uzaklık kazancı başına skor çarpanı
+static var HARD_SURVIVE := 1              # Zor: sudden death'te en son düşecek (merkez) hücreye çekilir (1/0)
 static var MAX_ESCAPE_STEPS := 5      # bomba koyduktan sonra güvenli hücreye en çok bu kadar adım (rakip kıstırmasın)
 const SITE_RADIUS := 12           # bomba yeri/güçlendirme aramasında en çok adım
 const DIRS := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
@@ -54,6 +56,7 @@ var _kick_dir := Vector2i.ZERO
 var _goal_careless := false
 var _goal_need := -1
 var _risk := 0.0
+var _desperate := false   # Zor + sudden death
 var _escape_goal := Vector2i(-1, -1)   # kaçış hedefine bağlılık: iki hedef arasında gidip gelme (titreme) ölümcül
 var _last_round := -1
 var _last_pos := Vector2.ZERO
@@ -248,6 +251,8 @@ func _escape_exists(state: GameState, p: PlayerState, cell: Vector2i, bombs: Dic
 	if area >= (MIN_OPEN_AREA if need < 0 else need):
 		return true
 	# Dar kaçış (ör. doğuş cebi): yalnızca yakında rakip yoksa kıstırılma riski düşüktür
+	if _desperate:
+		return area >= 1   # Zor + sudden death: kapalı cepte beklemek kesin ölüm; tek güvenli hücre yeter
 	return area >= 1 and _enclosed and _opening_bombs < OPENING_BOMBS and _nearest_enemy_dist(state, p, cell) > SAFE_ENEMY_DIST
 
 
@@ -271,6 +276,10 @@ func _replan(state: GameState, p: PlayerState) -> void:
 
 	# 1) Tehlikedeysen kaç
 	_risk = clampf((state.config.round_seconds - state.time_left() - RAMP_START) / maxf(1.0, RAMP_LEN), 0.0, 1.0)
+	_desperate = false
+	if HARD_SURVIVE == 1 and level == Level.HARD and state.is_sudden_death():
+		_desperate = true
+		_risk = 1.0   # düşen zemin zaten ölüm: kutu kırıp merkeze açılmak için kaçış alanı koşulu gevşer
 	_escaping = dmap[_idx(my)] != INF
 	if not _escaping:
 		_escape_goal = Vector2i(-1, -1)
@@ -289,6 +298,9 @@ func _replan(state: GameState, p: PlayerState) -> void:
 	if not enemy_sites.is_empty() and rng.randf() < maxf(aggression, _risk):
 		if _commit_site(state, p, enemy_sites, search, bombs):
 			return
+	# 3b) Zor: sudden death'te en son düşecek ulaşılabilir hücreye çekil (insanın da yapabileceği hayatta kalma)
+	if HARD_SURVIVE == 1 and level == Level.HARD and state.is_sudden_death() and _plan_survive(state, my, search, dmap):
+		return
 	# 4) Güçlendirme
 	if _plan_powerup(state, p, search):
 		return
@@ -297,6 +309,23 @@ func _replan(state: GameState, p: PlayerState) -> void:
 		return
 	# 6) Rakibi sıkıştır
 	_plan_hunt(state, p, search)
+
+
+## Sudden death: düşecek hücrelerin sonuncusuna (merkeze en yakın) yürü; orada ise bekle. Hedef yakın düşüş listesinde olmamalı.
+func _plan_survive(state: GameState, my: Vector2i, search: Dictionary, dmap: PackedFloat32Array) -> bool:
+	var rest := state.upcoming_servers(400)
+	for i in range(rest.size() - 1, -1, -1):
+		var c: Vector2i = rest[i]
+		if not search["dist"].has(c) or dmap[_idx(c)] != INF:
+			continue
+		if i < rest.size() - maxi(6, rest.size() / 5):
+			return false   # ulaşabildiğim en geç hücre bile erken düşüyor: kutu kırıp merkeze aç (normal planlayıcı, _risk=1)
+		if c == my:
+			return true
+		_path = _path_to(search["parent"], my, c)
+		_goal_cell = c
+		return not _path.is_empty()
+	return false
 
 
 func _plan_escape(state: GameState, dmap: PackedFloat32Array, my: Vector2i, search: Dictionary) -> void:
@@ -387,12 +416,21 @@ func _bomb_sites(state: GameState, p: PlayerState, my: Vector2i, search: Diction
 		if hit == 0 and _bombs_near(state, c) > 0:
 			continue
 		sites.append({"cell": c, "value": value, "enemy": hit, "trap": trapped, "steps": search["dist"][c],
-			"score": value / (float(search["dist"][c]) + 2.0)})
+			"score": _dig_bias(state, my, c) * value / (float(search["dist"][c]) + 2.0)})
 	sites.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["score"] > b["score"])
 	return sites
 
 
 ## Bu hayali bomba haritasında rakibin güvenli hücreye varması mümkün mü? (yoksa kıstırılmıştır)
+## Zor + sudden death: merkeze yaklaştıran bomba yerleri daha değerli (kutu kırarak merkeze açılma)
+func _dig_bias(state: GameState, from: Vector2i, c: Vector2i) -> float:
+	if HARD_SURVIVE != 1 or level != Level.HARD or not state.is_sudden_death():
+		return 1.0
+	var mid := Vector2i(GameState.W / 2, GameState.H / 2)
+	var gain := (absi(from.x - mid.x) + absi(from.y - mid.y)) - (absi(c.x - mid.x) + absi(c.y - mid.y))
+	return maxf(0.2, 1.0 + HARD_DIG * float(gain))
+
+
 func _is_trapped(state: GameState, e: PlayerState, hyp: PackedFloat32Array) -> bool:
 	var res := _bfs(state, hyp, e.cell(), float(e.stats["speed"]), _bomb_cells(state), TRAP_STEPS, TRAP_REACTION)
 	for c: Vector2i in res["dist"]:

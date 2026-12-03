@@ -57,6 +57,9 @@ func _play_match(levels: Array, seed_: int, stats: Dictionary) -> int:
 	for i in levels.size():
 		brains.append(BotBrain.new(i, levels[i], seed_))
 	var round_ticks := [0]
+	var hard_slot := -1   # karışık maçta tek Zor varsa onun istatistikleri ayrıca tutulur (T-30b)
+	if levels.count(BotBrain.Level.HARD) == 1 and levels.count(BotBrain.Level.HARD) < levels.size():
+		hard_slot = levels.find(BotBrain.Level.HARD)
 	var placements: Array = []   # {tick, owner, cell}: bu turdaki bomba koymalar
 	g.round_started.connect(func(_r: int) -> void: placements.clear())
 	g.bomb_placed.connect(func(_id: int, cell: Vector2i, owner_id: int, _f: float) -> void:
@@ -64,6 +67,9 @@ func _play_match(levels: Array, seed_: int, stats: Dictionary) -> int:
 		stats["bombs_placed"] += 1)
 	g.player_eliminated.connect(func(id: int, c: Vector2i, by: int) -> void:
 		stats["eliminations"] += 1
+		if id == hard_slot:
+			var kind := "self" if by == id else ("server" if by < 0 else "enemy")
+			stats["hard_deaths_" + kind] = int(stats.get("hard_deaths_" + kind, 0)) + 1
 		if by == id:
 			stats["self_kills"] += 1
 			# Rakip, kurbanın son bombasından sonra yakınına bomba koyduysa "kıstırılma", yoksa "zorlamasız"
@@ -81,6 +87,10 @@ func _play_match(levels: Array, seed_: int, stats: Dictionary) -> int:
 	g.sudden_death_started.connect(func() -> void: stats["sudden_rounds"] += 1)
 	g.round_ended.connect(func(w: int) -> void:
 		stats["rounds"] += 1
+		if hard_slot >= 0:
+			stats["hard_rounds"] = int(stats.get("hard_rounds", 0)) + 1
+			if w == hard_slot:
+				stats["hard_round_wins"] = int(stats.get("hard_round_wins", 0)) + 1
 		stats["round_ticks"] += round_ticks[0]
 		if round_ticks[0] < SUDDEN_START_TICKS:
 			stats["early_rounds"] += 1
@@ -145,6 +155,9 @@ func _summarize(stats: Dictionary, matches: int, players: int, started_ms: int) 
 		"unfinished_rounds": stats["unfinished_rounds"],
 		"aborted_matches": stats["aborted_matches"],
 		"all_rounds_finished": stats["unfinished_rounds"] == 0,
+		"hard_rounds": stats.get("hard_rounds", 0),
+		"hard_round_wins": stats.get("hard_round_wins", 0),
+		"hard_deaths": {"self": stats.get("hard_deaths_self", 0), "server": stats.get("hard_deaths_server", 0), "enemy": stats.get("hard_deaths_enemy", 0)},
 		"wall_seconds": snappedf((Time.get_ticks_msec() - started_ms) / 1000.0, 0.1),
 	}
 
