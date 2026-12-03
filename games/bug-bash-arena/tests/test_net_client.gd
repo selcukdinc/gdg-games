@@ -400,7 +400,7 @@ func test_online_hud_emoji_button_does_not_overlap_touch_pause() -> void:
 	await wait_process_frames(2)
 
 	var vp := hud.get_viewport().get_visible_rect().size
-	var pause_rect := Rect2(vp.x - TouchControls.PAUSE_SIZE - 16.0, 150.0, TouchControls.PAUSE_SIZE, TouchControls.PAUSE_SIZE)
+	var pause_rect := Rect2(vp.x - TouchControls.BASE_PAUSE - 16.0, 150.0, TouchControls.BASE_PAUSE, TouchControls.BASE_PAUSE)
 	var emoji_rect := hud.emoji_button_rect()
 	assert_false(emoji_rect.intersects(pause_rect), "emoji düğmesi TouchControls duraklat düğmesiyle çakışmamalı")
 	assert_lt(emoji_rect.end.x, pause_rect.position.x, "emoji düğmesi duraklat düğmesinin solunda olmalı")
