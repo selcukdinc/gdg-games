@@ -52,6 +52,7 @@ func _ready() -> void:
 	_pause = _rect("btn_pause", PAUSE_SIZE)
 	get_viewport().size_changed.connect(_layout)
 	_layout()
+	_root.visible = false   # _set_active(false) erken döner; varsayılan görünürlük masaüstünde sızıyordu
 	_set_active(DisplayServer.is_touchscreen_available())
 
 

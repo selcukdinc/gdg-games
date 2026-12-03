@@ -264,7 +264,7 @@ func _refresh_panel(p: PlayerState) -> void:
 
 	_stat(d["stats"], "range", str(p.stats["range"]))
 	_stat(d["stats"], "batch", str(p.stats["max_bombs"]))
-	_stat(d["stats"], "cache", "%.0f" % (float(p.stats["speed"]) * 10.0))
+	_stat(d["stats"], "cache", "%.1f" % float(p.stats["speed"]))
 	for k in ["push", "firewall"]:
 		if p.effects.has(k):
 			_stat(d["stats"], k, "")
