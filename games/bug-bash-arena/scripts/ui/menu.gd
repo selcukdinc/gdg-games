@@ -3,6 +3,7 @@
 ## Tamamı klavye (ok/Enter/Esc), gamepad (D-pad, A, B), fare ve dokunmatikle gezilir.
 extends Control
 
+const TOUCH2_OPTION := "Dokunmatik 2"
 const SLOT_OPTIONS := ["Kapalı", "Klavye 1 (WASD)", "Klavye 2 (Oklar)", "Gamepad", "Bot · Kolay", "Bot · Orta", "Bot · Zor"]
 const SLOT_NAMES := ["Mavi", "Kırmızı", "Sarı", "Yeşil"]
 const CHAR_MODELS := ["chr_blue", "chr_red", "chr_yellow", "chr_green"]
@@ -266,7 +267,7 @@ func _slots_screen() -> void:
 		ctrl.add_theme_constant_override("separation", 8)
 		cv.add_child(ctrl)
 
-		var row := UiKit.CycleRow.new("", SLOT_OPTIONS, 0)
+		var row := UiKit.CycleRow.new("", _row_labels(i), 0)
 		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.custom_minimum_size = Vector2(210, 50)
 		row.changed.connect(_on_slot_changed.bind(i))
@@ -318,15 +319,16 @@ func _option_index(s: Dictionary) -> int:
 		MatchSetup.Kind.KEYBOARD1: return 1
 		MatchSetup.Kind.KEYBOARD2: return 2
 		MatchSetup.Kind.PAD: return 3
+		MatchSetup.Kind.TOUCH2: return 7
 		_: return 4 + int(s["level"])
 
 
 func _on_slot_changed(idx: int, slot: int) -> void:
 	var kind: int = [MatchSetup.Kind.OFF, MatchSetup.Kind.KEYBOARD1, MatchSetup.Kind.KEYBOARD2, MatchSetup.Kind.PAD,
-		MatchSetup.Kind.BOT, MatchSetup.Kind.BOT, MatchSetup.Kind.BOT][idx]
+		MatchSetup.Kind.BOT, MatchSetup.Kind.BOT, MatchSetup.Kind.BOT, MatchSetup.Kind.TOUCH2][idx]
 	var level := maxi(0, idx - 4)
 	# Klavye tek slotta olabilir: başka slottaysa oradan alınır
-	if kind == MatchSetup.Kind.KEYBOARD1 or kind == MatchSetup.Kind.KEYBOARD2:
+	if kind == MatchSetup.Kind.KEYBOARD1 or kind == MatchSetup.Kind.KEYBOARD2 or kind == MatchSetup.Kind.TOUCH2:
 		for j in 4:
 			if j != slot and MatchSetup.slots[j]["kind"] == kind:
 				MatchSetup.slots[j] = MatchSetup.slot(MatchSetup.Kind.OFF)
@@ -338,6 +340,8 @@ func _row_labels(i: int) -> Array:
 	var labels := SLOT_OPTIONS.duplicate()
 	if MatchSetup.touch_mode():
 		labels[1] = "Dokunmatik"
+	if MatchSetup.tablet_mode() or MatchSetup.slots[i]["kind"] == MatchSetup.Kind.TOUCH2:
+		labels.append(TOUCH2_OPTION)
 	var s: Dictionary = MatchSetup.slots[i]
 	if s["kind"] == MatchSetup.Kind.PAD:
 		labels[3] = MatchSetup.label(s)
@@ -458,6 +462,11 @@ func _settings_screen() -> void:
 		Settings.save_settings())
 	tab_video.add_child(fx)
 
+	var scale_row := UiKit.CycleRow.new("3B çözünürlük", ["%100 (en net)", "%85", "%75 (en hızlı)"], Settings.render_scale_index())
+	scale_row.changed.connect(func(idx: int) -> void:
+		Settings.render_scale = Settings.RENDER_SCALES[idx]
+		Settings.save_settings())
+	tab_video.add_child(scale_row)
 	var touch_row := UiKit.CycleRow.new("Dokunmatik boyutu", TOUCH_SIZES, Settings.touch_size)
 	touch_row.changed.connect(func(idx: int) -> void:
 		Settings.touch_size = idx
