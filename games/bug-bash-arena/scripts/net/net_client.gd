@@ -9,11 +9,13 @@ signal lobby_fetched(info: Dictionary)
 signal http_error(code: int, msg: String)
 
 signal ws_connected()
+signal ws_reconnecting(attempt: int, max_attempts: int)
 signal ws_disconnected(code: int, reason: String)
 signal welcome_received(you: Dictionary, lobby: Dictionary)
 signal lobby_updated(lobby: Dictionary)
 signal match_started(start_msg: Dictionary)
 signal frame_received(frame: int, commands: Array)
+signal catchup_received(from_frame: int, frames: Array)
 signal emoji_received(slot: int, key: String)
 signal player_left(slot: int, from_frame: int)
 signal match_ended_net(reason: String)
@@ -31,9 +33,20 @@ var current_lobby: Dictionary = {}
 ## Testlerde gerçek soket yerine bellekteki FakeServer kullanılır.
 var fake_server: FakeServer = null
 
+## Beklenmedik kopmada yeniden bağlanma ayarları (3 deneme, artan aralık).
+const MAX_RECONNECT_ATTEMPTS := 3
+var reconnect_delays: Array = [1.0, 2.0, 4.0]
+
 var _ws: WebSocketPeer
 var _ws_was_open := false
 var _fake_connected := false
+var _last_connect_opts: Dictionary = {}
+var _manual_close := false
+var _fatal_server_err := false
+var _reconnect_attempt := 0
+var _reconnect_timer := -1.0
+var _last_disconnect_code := 0
+var _last_disconnect_reason := ""
 
 
 func _ready() -> void:
@@ -154,25 +167,48 @@ func _http_json(method: int, url: String, payload: Dictionary, on_done: Callable
 func connect_lobby(lobby_id: String, password := "", invite := "", p_host_key := "") -> void:
 	ensure_identity()
 	disconnect_ws(false)
+	_manual_close = false
+	_fatal_server_err = false
+	_reconnect_attempt = 0
+	_reconnect_timer = -1.0
 	current_lobby_id = lobby_id
 	if p_host_key != "":
 		host_key = p_host_key
-	var params := {
-		"client_id": client_id,
-		"name": NetProtocol.sanitize_name(player_name),
+	_last_connect_opts = {
+		"lobby_id": lobby_id,
 		"password": password,
 		"invite": invite,
 		"host_key": p_host_key,
+	}
+	_open_ws_attempt()
+
+
+func _open_ws_attempt() -> void:
+	var lobby_id := str(_last_connect_opts.get("lobby_id", current_lobby_id))
+	var params := {
+		"client_id": client_id,
+		"name": NetProtocol.sanitize_name(player_name),
+		"password": str(_last_connect_opts.get("password", "")),
+		"invite": str(_last_connect_opts.get("invite", "")),
+		"host_key": str(_last_connect_opts.get("host_key", "")),
 	}
 
 	if fake_server != null:
 		var res := fake_server.connect_client(lobby_id, params, _on_raw_message)
 		if bool(res.get("ok", false)):
 			_fake_connected = true
+			_reconnect_attempt = 0
+			_reconnect_timer = -1.0
 			ws_connected.emit()
 		else:
 			_fake_connected = false
-			ws_disconnected.emit(4003, str(res.get("msg", "Bağlantı reddedildi.")))
+			var code_str := str(res.get("code", ""))
+			var msg := str(res.get("msg", "Bağlantı reddedildi."))
+			if code_str in ["bad_password", "not_found", "full", "bad_msg"]:
+				_fatal_server_err = true
+				ws_disconnected.emit(4003, msg)
+			else:
+				_handle_unexpected_close(1006, msg)
 		return
 
 	_ws = WebSocketPeer.new()
@@ -185,10 +221,39 @@ func connect_lobby(lobby_id: String, password := "", invite := "", p_host_key :=
 	var err := _ws.connect_to_url(ws_url)
 	if err != OK:
 		_ws = null
-		ws_disconnected.emit(0, "WebSocket bağlantısı başlatılamadı.")
+		_handle_unexpected_close(0, "WebSocket bağlantısı başlatılamadı.")
+
+
+## Testler için: aktif FakeServer bağlantısının beklenmedik şekilde koptuğunu simüle eder.
+func simulate_connection_drop(code := 1006, reason := "Ağ kesildi.") -> void:
+	if fake_server != null and _fake_connected:
+		_fake_connected = false
+		_handle_unexpected_close(code, reason)
+
+
+func is_reconnecting() -> bool:
+	return _reconnect_attempt > 0 and _reconnect_timer >= 0.0
+
+
+func _handle_unexpected_close(code: int, reason: String) -> void:
+	_last_disconnect_code = code
+	_last_disconnect_reason = reason
+	var can_retry := not _manual_close and not _fatal_server_err and not _last_connect_opts.is_empty() and code != 4008
+	if can_retry and _reconnect_attempt < MAX_RECONNECT_ATTEMPTS:
+		_reconnect_attempt += 1
+		var delay_idx := mini(_reconnect_attempt - 1, reconnect_delays.size() - 1)
+		_reconnect_timer = float(reconnect_delays[delay_idx]) if delay_idx >= 0 else 1.0
+		ws_reconnecting.emit(_reconnect_attempt, MAX_RECONNECT_ATTEMPTS)
+		return
+	_reconnect_attempt = 0
+	_reconnect_timer = -1.0
+	ws_disconnected.emit(code, reason)
 
 
 func disconnect_ws(send_bye := true) -> void:
+	_manual_close = true
+	_reconnect_attempt = 0
+	_reconnect_timer = -1.0
 	if fake_server != null:
 		if _fake_connected:
 			if send_bye:
@@ -239,7 +304,13 @@ func send_emoji(key: String) -> void:
 		send_raw(NetProtocol.msg_emoji(key))
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	if _reconnect_timer >= 0.0:
+		_reconnect_timer -= delta
+		if _reconnect_timer <= 0.0:
+			_reconnect_timer = -1.0
+			_open_ws_attempt()
+		return
 	if _ws == null:
 		return
 	_ws.poll()
@@ -247,6 +318,7 @@ func _process(_delta: float) -> void:
 	if st == WebSocketPeer.STATE_OPEN:
 		if not _ws_was_open:
 			_ws_was_open = true
+			_reconnect_attempt = 0
 			ws_connected.emit()
 		while _ws.get_available_packet_count() > 0:
 			var pkt := _ws.get_packet()
@@ -256,7 +328,7 @@ func _process(_delta: float) -> void:
 		var reason := _ws.get_close_reason()
 		_ws = null
 		_ws_was_open = false
-		ws_disconnected.emit(code, reason)
+		_handle_unexpected_close(code, reason)
 
 
 func _on_raw_message(raw: String) -> void:
@@ -281,6 +353,8 @@ func _on_raw_message(raw: String) -> void:
 			match_started.emit(msg)
 		"fr":
 			frame_received.emit(int(msg.get("f", 0)), msg.get("c", []))
+		"catchup":
+			catchup_received.emit(int(msg.get("from_f", 0)), msg.get("frames", []))
 		"emoji":
 			var k := str(msg.get("k", ""))
 			if NetProtocol.is_allowed_emoji(k):
@@ -288,9 +362,13 @@ func _on_raw_message(raw: String) -> void:
 		"left":
 			player_left.emit(int(msg.get("slot", -1)), int(msg.get("from_f", 0)))
 		"end":
+			_fatal_server_err = true
 			match_ended_net.emit(str(msg.get("reason", "")))
 		"err":
-			server_error.emit(str(msg.get("code", "err")), str(msg.get("msg", "Sunucu hatası.")))
+			var err_code := str(msg.get("code", "err"))
+			if err_code in ["bad_password", "not_found", "full", "rate"]:
+				_fatal_server_err = true
+			server_error.emit(err_code, str(msg.get("msg", "Sunucu hatası.")))
 
 
 func _sync_host_from_lobby() -> void:

@@ -158,6 +158,28 @@ func apply_frame_sync(frame: int, commands_by_slot: Array) -> bool:
 	return true
 
 
+## Maç içi yeniden bağlanmada sunucudan gelen catchup{from_f, frames} karelerini besler ve hızla yakalar.
+## Her eleman `{"f": int, "c": Array}` veya doğrudan `c: Array` (from_f + i) olabilir. Uygulanan kare sayısını döndürür.
+func apply_catchup(from_frame: int, frames: Array) -> int:
+	for i in frames.size():
+		var item: Variant = frames[i]
+		if item is Dictionary:
+			var d: Dictionary = item
+			push_frame(int(d.get("f", from_frame + i)), d.get("c", []))
+		elif item is Array:
+			push_frame(from_frame + i, item as Array)
+	var applied := 0
+	while _frame_buffer.has(current_frame) or _active_frame != null:
+		var before := current_frame
+		if _run_one_tick() == 0:
+			break
+		if current_frame > before:
+			applied += 1
+	_local_tick_buf.clear()
+	_next_send_frame = maxi(_next_send_frame, current_frame + input_delay)
+	return applied
+
+
 func _run_one_tick() -> int:
 	if state == null:
 		return 0

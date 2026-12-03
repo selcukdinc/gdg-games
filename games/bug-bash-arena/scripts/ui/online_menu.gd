@@ -20,13 +20,13 @@ var _pending_join: Dictionary = {}   # {"join": id, "invite": code}
 
 func _ready() -> void:
 	theme = UiKit.theme()
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var bg := ColorRect.new()
 	bg.color = Color(0.05, 0.06, 0.09)
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
 	_content = Control.new()
-	_content.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_content)
 
 	_client = OnlineSession.ensure_client(get_tree())
@@ -35,6 +35,7 @@ func _ready() -> void:
 	_client.http_error.connect(_on_http_error)
 	_client.welcome_received.connect(_on_welcome_received)
 	_client.server_error.connect(_on_server_error)
+	_client.ws_reconnecting.connect(_on_ws_reconnecting)
 	_client.ws_disconnected.connect(_on_ws_disconnected)
 
 	if OnlineSession.return_to_room and _client.is_ws_open() and not _client.current_lobby.is_empty():
@@ -53,6 +54,41 @@ func _ready() -> void:
 
 func current_screen() -> String:
 	return _screen
+
+
+func _vp_size() -> Vector2:
+	var vp := get_viewport_rect().size
+	return vp if vp.x > 0.0 and vp.y > 0.0 else Vector2(1280.0, 720.0)
+
+
+func _col_width(max_w := 660.0) -> float:
+	var vp := _vp_size()
+	return clampf(vp.x - 64.0, 260.0, max_w)
+
+
+func _form_label(txt: String, min_w := 110.0) -> Label:
+	var l := Label.new()
+	l.text = txt
+	l.add_theme_font_size_override("font_size", 18)
+	l.add_theme_color_override("font_color", Color(0.85, 0.88, 0.95))
+	l.autowrap_mode = TextServer.AUTOWRAP_OFF
+	l.custom_minimum_size = Vector2(min_w, 38)
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return l
+
+
+func _line_edit(placeholder: String, initial := "", max_len := 0, secret := false) -> LineEdit:
+	var e := LineEdit.new()
+	e.placeholder_text = placeholder
+	e.text = initial
+	if max_len > 0:
+		e.max_length = max_len
+	e.secret = secret
+	e.custom_minimum_size = Vector2(0, 40)
+	e.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	e.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return e
 
 
 func _clear(screen: String, back: Callable) -> void:
@@ -95,48 +131,52 @@ func _set_status(msg: String) -> void:
 
 func _browser_screen(notice := "") -> void:
 	_clear("browser", _to_main_menu)
-	var col := UiKit.column(_content, 680)
-	col.add_child(UiKit.title("Çevrimiçi Lobiler", 44))
+	var w := _col_width(680.0)
+	var compact := _vp_size().x < 600.0
+	var col := UiKit.column(_content, w)
+	col.add_theme_constant_override("separation", 10)
+	col.add_child(UiKit.title("Çevrimiçi Lobiler", 30 if compact else 40))
 
-	var name_row := HBoxContainer.new()
-	name_row.add_theme_constant_override("separation", 10)
-	col.add_child(name_row)
-	name_row.add_child(UiKit.text("Adın:", 22))
-	_name_edit = LineEdit.new()
-	_name_edit.placeholder_text = "Oyuncu adı (2-16 karakter)"
-	_name_edit.max_length = NetProtocol.MAX_NAME_LEN
-	_name_edit.text = _client.player_name if not _client.player_name.is_empty() else "Oyuncu"
-	_name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var form := GridContainer.new()
+	form.columns = 2
+	form.add_theme_constant_override("h_separation", 10)
+	form.add_theme_constant_override("v_separation", 8)
+	col.add_child(form)
+	form.add_child(_form_label("Adın:", 62.0))
+	_name_edit = _line_edit("Oyuncu adı (2-16 karakter)",
+		_client.player_name if not _client.player_name.is_empty() else "Oyuncu",
+		NetProtocol.MAX_NAME_LEN)
 	_name_edit.text_changed.connect(func(t: String) -> void: _client.set_player_name(t))
-	name_row.add_child(_name_edit)
+	form.add_child(_name_edit)
 
-	var top_btns := HBoxContainer.new()
-	top_btns.alignment = BoxContainer.ALIGNMENT_CENTER
-	top_btns.add_theme_constant_override("separation", 10)
+	var top_btns := GridContainer.new()
+	top_btns.columns = 1 if compact else 3
+	top_btns.add_theme_constant_override("h_separation", 8)
+	top_btns.add_theme_constant_override("v_separation", 8)
 	col.add_child(top_btns)
-	var refresh_b := UiKit.button("Yenile", _refresh_lobbies)
-	refresh_b.custom_minimum_size = Vector2(180, 48)
-	top_btns.add_child(refresh_b)
-	var create_b := UiKit.button("Lobi Oluştur", _create_screen)
-	create_b.custom_minimum_size = Vector2(210, 48)
-	top_btns.add_child(create_b)
-	var code_b := UiKit.button("Kodla Katıl", func() -> void: _join_direct_screen("", ""))
-	code_b.custom_minimum_size = Vector2(190, 48)
-	top_btns.add_child(code_b)
+	for pair in [["Yenile", _refresh_lobbies], ["Lobi Oluştur", _create_screen], ["Kodla Katıl", func() -> void: _join_direct_screen("", "")]]:
+		var b := UiKit.button(pair[0], pair[1])
+		b.custom_minimum_size = Vector2(0, 42)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.add_theme_font_size_override("font_size", 18)
+		top_btns.add_child(b)
 
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(640, 220)
+	scroll.custom_minimum_size = Vector2(w, 190 if compact else 210)
 	col.add_child(scroll)
 	_list_box = VBoxContainer.new()
 	_list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_list_box.add_theme_constant_override("separation", 8)
+	_list_box.add_theme_constant_override("separation", 6)
 	scroll.add_child(_list_box)
 
-	_status_lbl = UiKit.text(notice, 20, Color(1.0, 0.72, 0.45))
+	_status_lbl = UiKit.text(notice, 18, Color(1.0, 0.72, 0.45))
 	_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(_status_lbl)
 
-	col.add_child(UiKit.button("Ana Menü", _to_main_menu))
+	var back_btn := UiKit.button("Ana Menü", _to_main_menu)
+	back_btn.custom_minimum_size = Vector2(minf(260.0, w), 44)
+	back_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	col.add_child(back_btn)
 	_refresh_lobbies()
 	UiKit.focus_first(_content)
 
@@ -152,7 +192,7 @@ func _on_lobbies_listed(lobbies: Array) -> void:
 	for c in _list_box.get_children():
 		c.queue_free()
 	if lobbies.is_empty():
-		_list_box.add_child(UiKit.text("Şu an açık lobi yok. Yeni bir lobi oluşturabilirsin!", 20, Color(0.65, 0.7, 0.8)))
+		_list_box.add_child(UiKit.text("Şu an açık lobi yok. Yeni bir lobi oluşturabilirsin!", 18, Color(0.65, 0.7, 0.8)))
 		_set_status("")
 		return
 	_set_status("")
@@ -176,7 +216,10 @@ func _on_lobbies_listed(lobbies: Array) -> void:
 			else:
 				_set_status("Bağlanılıyor...")
 				_client.connect_lobby(lid))
-		btn.custom_minimum_size = Vector2(600, 48)
+		btn.custom_minimum_size = Vector2(0, 44)
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		btn.add_theme_font_size_override("font_size", 18)
 		btn.disabled = str(lob.get("state", "waiting")) == "playing" or int(lob.get("players", 0)) >= int(lob.get("max_players", 4))
 		_list_box.add_child(btn)
 
@@ -185,23 +228,34 @@ func _on_lobbies_listed(lobbies: Array) -> void:
 
 func _create_screen() -> void:
 	_clear("create", _browser_screen)
-	var col := UiKit.column(_content, 640)
-	col.add_child(UiKit.title("Lobi Oluştur", 44))
+	var w := _col_width(640.0)
+	var compact := _vp_size().x < 600.0
+	var col := UiKit.column(_content, w)
+	col.add_theme_constant_override("separation", 8)
+	col.add_child(UiKit.title("Lobi Oluştur", 30 if compact else 38))
 
-	var lobby_name := LineEdit.new()
-	lobby_name.placeholder_text = "Lobi adı (en fazla 24 karakter)"
-	lobby_name.max_length = NetProtocol.MAX_LOBBY_NAME_LEN
-	lobby_name.text = (_client.player_name if not _client.player_name.is_empty() else "GDG") + " Odası"
-	col.add_child(lobby_name)
+	var form := GridContainer.new()
+	form.columns = 2
+	form.add_theme_constant_override("h_separation", 10)
+	form.add_theme_constant_override("v_separation", 8)
+	col.add_child(form)
+
+	form.add_child(_form_label("Lobi adı:", 92.0))
+	var lobby_name := _line_edit("Lobi adı (en fazla 24 karakter)",
+		(_client.player_name if not _client.player_name.is_empty() else "GDG") + " Odası",
+		NetProtocol.MAX_LOBBY_NAME_LEN)
+	form.add_child(lobby_name)
+
+	var pw_lbl := _form_label("Parola:", 92.0)
+	pw_lbl.visible = false
+	form.add_child(pw_lbl)
+	var pw_edit := _line_edit("Lobi parolası", "", 0, true)
+	pw_edit.visible = false
+	form.add_child(pw_edit)
 
 	var vis_row := UiKit.CycleRow.new("Gizlilik", VISIBILITY_OPTIONS, 0)
+	vis_row.custom_minimum_size = Vector2(0, 44)
 	col.add_child(vis_row)
-
-	var pw_edit := LineEdit.new()
-	pw_edit.placeholder_text = "Lobi parolası"
-	pw_edit.secret = true
-	pw_edit.visible = false
-	col.add_child(pw_edit)
 
 	var listed_chk := CheckButton.new()
 	listed_chk.text = "Lobi listesinde görünsün"
@@ -209,14 +263,17 @@ func _create_screen() -> void:
 	col.add_child(listed_chk)
 
 	vis_row.changed.connect(func(idx: int) -> void:
+		pw_lbl.visible = (idx == 1)
 		pw_edit.visible = (idx == 1)
 		if idx == 2:
 			listed_chk.button_pressed = false)
 
 	var max_row := UiKit.CycleRow.new("Oyuncu sayısı", MAX_PLAYER_OPTIONS, 2)
+	max_row.custom_minimum_size = Vector2(0, 44)
 	col.add_child(max_row)
 
 	var arena_row := UiKit.CycleRow.new("Arena", ARENA_LABELS, 0)
+	arena_row.custom_minimum_size = Vector2(0, 44)
 	col.add_child(arena_row)
 
 	var bots_chk := CheckButton.new()
@@ -224,11 +281,11 @@ func _create_screen() -> void:
 	bots_chk.button_pressed = true
 	col.add_child(bots_chk)
 
-	_status_lbl = UiKit.text("", 20, Color(1.0, 0.65, 0.45))
+	_status_lbl = UiKit.text("", 18, Color(1.0, 0.65, 0.45))
 	_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(_status_lbl)
 
-	col.add_child(UiKit.button("Oluştur ve Gir", func() -> void:
+	var create_btn := UiKit.button("Oluştur ve Gir", func() -> void:
 		if not NetProtocol.is_valid_name(_client.player_name):
 			_client.set_player_name("Oyuncu")
 		if vis_row.index == 1 and pw_edit.text.strip_edges().is_empty():
@@ -244,8 +301,13 @@ func _create_screen() -> void:
 			"max_players": max_row.index + 2,
 			"arena": ARENA_NET_KEYS[arena_row.index],
 			"fill_bots": bots_chk.button_pressed,
-		})))
-	col.add_child(UiKit.button("Geri", _browser_screen))
+		}))
+	create_btn.custom_minimum_size = Vector2(0, 46)
+	col.add_child(create_btn)
+
+	var back_btn := UiKit.button("Geri", _browser_screen)
+	back_btn.custom_minimum_size = Vector2(0, 44)
+	col.add_child(back_btn)
 	UiKit.focus_first(_content)
 
 
@@ -253,54 +315,62 @@ func _create_screen() -> void:
 
 func _password_screen(lobby_id: String, lobby_name: String) -> void:
 	_clear("password", _browser_screen)
-	var col := UiKit.column(_content, 540)
-	col.add_child(UiKit.title("Parola Gerekli", 42))
-	col.add_child(UiKit.text("Lobi: " + lobby_name, 22))
-	var pw_edit := LineEdit.new()
-	pw_edit.placeholder_text = "Parola"
-	pw_edit.secret = true
+	var w := _col_width(540.0)
+	var col := UiKit.column(_content, w)
+	col.add_child(UiKit.title("Parola Gerekli", 36))
+	col.add_child(UiKit.text("Lobi: " + lobby_name, 20))
+	var pw_edit := _line_edit("Parola", "", 0, true)
 	col.add_child(pw_edit)
-	_status_lbl = UiKit.text("", 20, Color(1.0, 0.65, 0.45))
+	_status_lbl = UiKit.text("", 18, Color(1.0, 0.65, 0.45))
 	_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(_status_lbl)
-	col.add_child(UiKit.button("Katıl", func() -> void:
+	var join_btn := UiKit.button("Katıl", func() -> void:
 		_set_status("Bağlanılıyor...")
-		_client.connect_lobby(lobby_id, pw_edit.text)))
-	col.add_child(UiKit.button("Geri", _browser_screen))
+		_client.connect_lobby(lobby_id, pw_edit.text))
+	join_btn.custom_minimum_size = Vector2(0, 46)
+	col.add_child(join_btn)
+	var back_btn := UiKit.button("Geri", _browser_screen)
+	back_btn.custom_minimum_size = Vector2(0, 44)
+	col.add_child(back_btn)
 	UiKit.focus_first(_content)
 
 
 func _join_direct_screen(lobby_id: String, invite_code: String) -> void:
 	_clear("join_direct", _browser_screen)
-	var col := UiKit.column(_content, 580)
-	col.add_child(UiKit.title("Lobiye Katıl", 44))
+	var w := _col_width(580.0)
+	var col := UiKit.column(_content, w)
+	col.add_theme_constant_override("separation", 10)
+	col.add_child(UiKit.title("Lobiye Katıl", 36))
 
-	_name_edit = LineEdit.new()
-	_name_edit.placeholder_text = "Oyuncu adın (2-16 karakter)"
-	_name_edit.max_length = NetProtocol.MAX_NAME_LEN
-	_name_edit.text = _client.player_name if not _client.player_name.is_empty() else "Oyuncu"
-	col.add_child(_name_edit)
+	var form := GridContainer.new()
+	form.columns = 2
+	form.add_theme_constant_override("h_separation", 10)
+	form.add_theme_constant_override("v_separation", 8)
+	col.add_child(form)
 
-	var id_edit := LineEdit.new()
-	id_edit.placeholder_text = "Lobi ID"
-	id_edit.text = lobby_id
-	col.add_child(id_edit)
+	form.add_child(_form_label("Adın:", 96.0))
+	_name_edit = _line_edit("Oyuncu adın (2-16 karakter)",
+		_client.player_name if not _client.player_name.is_empty() else "Oyuncu",
+		NetProtocol.MAX_NAME_LEN)
+	form.add_child(_name_edit)
 
-	var inv_edit := LineEdit.new()
-	inv_edit.placeholder_text = "Davet kodu (varsa)"
-	inv_edit.text = invite_code
-	col.add_child(inv_edit)
+	form.add_child(_form_label("Lobi ID:", 96.0))
+	var id_edit := _line_edit("Lobi ID", lobby_id)
+	form.add_child(id_edit)
 
-	var pw_edit := LineEdit.new()
-	pw_edit.placeholder_text = "Parola (varsa)"
-	pw_edit.secret = true
-	col.add_child(pw_edit)
+	form.add_child(_form_label("Davet:", 96.0))
+	var inv_edit := _line_edit("Davet kodu (varsa)", invite_code)
+	form.add_child(inv_edit)
 
-	_status_lbl = UiKit.text("", 20, Color(1.0, 0.65, 0.45))
+	form.add_child(_form_label("Parola:", 96.0))
+	var pw_edit := _line_edit("Parola (varsa)", "", 0, true)
+	form.add_child(pw_edit)
+
+	_status_lbl = UiKit.text("", 18, Color(1.0, 0.65, 0.45))
 	_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(_status_lbl)
 
-	col.add_child(UiKit.button("Katıl", func() -> void:
+	var join_btn := UiKit.button("Katıl", func() -> void:
 		if not _ensure_valid_name():
 			return
 		var lid := id_edit.text.strip_edges()
@@ -308,8 +378,13 @@ func _join_direct_screen(lobby_id: String, invite_code: String) -> void:
 			_set_status("Lobi ID gerekli.")
 			return
 		_set_status("Bağlanılıyor...")
-		_client.connect_lobby(lid, pw_edit.text, inv_edit.text.strip_edges())))
-	col.add_child(UiKit.button("Lobi Listesi", _browser_screen))
+		_client.connect_lobby(lid, pw_edit.text, inv_edit.text.strip_edges()))
+	join_btn.custom_minimum_size = Vector2(0, 46)
+	col.add_child(join_btn)
+
+	var back_btn := UiKit.button("Lobi Listesi", _browser_screen)
+	back_btn.custom_minimum_size = Vector2(0, 44)
+	col.add_child(back_btn)
 	UiKit.focus_first(_content)
 
 
@@ -337,7 +412,8 @@ func _on_lobby_created(info: Dictionary) -> void:
 
 
 func _on_welcome_received(_you: Dictionary, lobby: Dictionary) -> void:
-	_open_room(lobby)
+	if _screen != "room":
+		_open_room(lobby)
 
 
 func _on_http_error(_code: int, msg: String) -> void:
@@ -359,6 +435,12 @@ func _on_server_error(code: String, msg: String) -> void:
 		_set_status(msg)
 
 
+func _on_ws_reconnecting(attempt: int, max_attempts: int) -> void:
+	if _screen == "room":
+		return
+	_set_status("Yeniden bağlanılıyor (%d/%d)..." % [attempt, max_attempts])
+
+
 func _on_ws_disconnected(_code: int, reason: String) -> void:
 	if _screen == "room":
 		return
@@ -378,5 +460,7 @@ func _exit_tree() -> void:
 			_client.welcome_received.disconnect(_on_welcome_received)
 		if _client.server_error.is_connected(_on_server_error):
 			_client.server_error.disconnect(_on_server_error)
+		if _client.ws_reconnecting.is_connected(_on_ws_reconnecting):
+			_client.ws_reconnecting.disconnect(_on_ws_reconnecting)
 		if _client.ws_disconnected.is_connected(_on_ws_disconnected):
 			_client.ws_disconnected.disconnect(_on_ws_disconnected)

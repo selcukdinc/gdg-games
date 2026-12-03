@@ -1,113 +1,206 @@
 ## Çevrimiçi bekleme odası UI (UiKit + tema). Sözleşme: docs/NETWORK.md §4, §6, §7.
 ## Oyuncular, renkli ping (≤80 yeşil ≤160 sarı üstü kırmızı), hazır, ev sahibi başlat/at, davet linki kopyala, emoji.
+## 1280×720 masaüstü ve 390×844 dikey mobil ekranlara sığacak şekilde ortalanmış duyarlı düzen.
 class_name OnlineRoom
 extends Control
 
 signal left_room(notice: String)
 
 const SLOT_COLORS := [Color("#4285F4"), Color("#EA4335"), Color("#FBBC04"), Color("#34A853")]
+const MAX_PANEL_WIDTH := 740.0
+const ROW_HEIGHT := 44.0
 
 var _client: NetClient
 var _lobby: Dictionary = {}
 var _ready_on := false
+var _panel: PanelContainer
+var _col: VBoxContainer
 var _title_lbl: Label
 var _meta_lbl: Label
 var _status_lbl: Label
 var _players_box: VBoxContainer
+var _emoji_grid: GridContainer
+var _actions_box: GridContainer
 var _ready_btn: Button
 var _start_btn: Button
 var _copy_btn: Button
+var _leave_btn: Button
 var _slot_emoji_labels: Dictionary = {}   # slot -> {label: Label, hide_at: float}
+var _compact := false
+var _known_slots: Array = []
+var _was_reconnecting := false
 
 
 func setup(client: NetClient, initial_lobby: Dictionary, notice := "") -> void:
 	_client = client
 	_lobby = initial_lobby
 	theme = UiKit.theme()
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_build()
 	if not notice.is_empty():
 		_status_lbl.text = notice
+	_known_slots = _extract_slots(_lobby)
+	_net_sfx("join")
 	_refresh()
+	if get_viewport() != null:
+		get_viewport().size_changed.connect(_on_viewport_resized)
 	_client.lobby_updated.connect(_on_lobby_updated)
 	_client.emoji_received.connect(_on_emoji_received)
 	_client.match_started.connect(_on_match_started)
+	_client.ws_connected.connect(_on_reconnected)
+	_client.ws_reconnecting.connect(_on_reconnecting)
 	_client.ws_disconnected.connect(_on_disconnected)
 	_client.server_error.connect(_on_server_error)
 	_client.match_ended_net.connect(_on_net_ended)
 
 
-func _build() -> void:
-	var col := UiKit.column(self, 680)
-	_title_lbl = UiKit.title("Bekleme Odası", 44)
-	col.add_child(_title_lbl)
+func _vp_size() -> Vector2:
+	var vp := get_viewport_rect().size
+	return vp if vp.x > 0.0 and vp.y > 0.0 else Vector2(1280.0, 720.0)
 
-	_meta_lbl = UiKit.text("", 20, Color(0.65, 0.72, 0.84))
+
+func _make_label(txt: String, size: int, color := Color(0.9, 0.92, 0.98), wrap := false) -> Label:
+	var l := Label.new()
+	l.text = txt
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", color)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if wrap else TextServer.AUTOWRAP_OFF
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	return l
+
+
+func _build() -> void:
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(center)
+
+	_panel = PanelContainer.new()
+	_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	center.add_child(_panel)
+
+	_col = VBoxContainer.new()
+	_col.add_theme_constant_override("separation", 8)
+	_panel.add_child(_col)
+
+	_title_lbl = UiKit.title("Bekleme Odası", 34)
+	_title_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_title_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_col.add_child(_title_lbl)
+
+	_meta_lbl = _make_label("", 16, Color(0.65, 0.72, 0.84), true)
 	_meta_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	col.add_child(_meta_lbl)
+	_col.add_child(_meta_lbl)
 
 	_players_box = VBoxContainer.new()
-	_players_box.add_theme_constant_override("separation", 8)
-	col.add_child(_players_box)
+	_players_box.add_theme_constant_override("separation", 6)
+	_col.add_child(_players_box)
 
-	# Bekleme odasında hızlı emoji şeridi
-	var emoji_row := HBoxContainer.new()
-	emoji_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	emoji_row.add_theme_constant_override("separation", 6)
-	col.add_child(emoji_row)
+	# Bekleme odasında hızlı emoji şeridi (6 adet)
+	var emoji_center := CenterContainer.new()
+	_col.add_child(emoji_center)
+	_emoji_grid = GridContainer.new()
+	_emoji_grid.columns = 6
+	_emoji_grid.add_theme_constant_override("h_separation", 6)
+	_emoji_grid.add_theme_constant_override("v_separation", 6)
+	emoji_center.add_child(_emoji_grid)
 	for i in mini(6, NetProtocol.EMOJIS.size()):
 		var e: Dictionary = NetProtocol.EMOJIS[i]
 		var k := str(e["k"])
 		var eb := Button.new()
-		eb.custom_minimum_size = Vector2(88, 40)
+		eb.custom_minimum_size = Vector2(56, 38)
 		var tex := UiKit.tex("res://assets/ui/emoji/%s.png" % k)
 		if tex:
 			eb.icon = tex
 			eb.expand_icon = true
+			eb.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			eb.tooltip_text = str(e["label"])
 		else:
 			eb.text = str(e["label"])
-			eb.add_theme_font_size_override("font_size", 14)
+			eb.add_theme_font_size_override("font_size", 13)
 		eb.pressed.connect(func() -> void: _client.send_emoji(k))
-		emoji_row.add_child(eb)
+		_emoji_grid.add_child(eb)
 
-	_status_lbl = UiKit.text("", 20, Color(1.0, 0.72, 0.45))
+	_status_lbl = _make_label("", 16, Color(1.0, 0.72, 0.45), true)
 	_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	col.add_child(_status_lbl)
+	_status_lbl.custom_minimum_size = Vector2(0, 20)
+	_col.add_child(_status_lbl)
 
-	var actions := HBoxContainer.new()
-	actions.alignment = BoxContainer.ALIGNMENT_CENTER
-	actions.add_theme_constant_override("separation", 12)
-	col.add_child(actions)
+	_actions_box = GridContainer.new()
+	_actions_box.columns = 3
+	_actions_box.add_theme_constant_override("h_separation", 8)
+	_actions_box.add_theme_constant_override("v_separation", 8)
+	_actions_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_col.add_child(_actions_box)
 
 	_ready_btn = UiKit.button("Hazır", _toggle_ready)
-	_ready_btn.custom_minimum_size = Vector2(200, 52)
-	actions.add_child(_ready_btn)
+	_ready_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_ready_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_actions_box.add_child(_ready_btn)
 
-	_copy_btn = UiKit.button("Davet linkini kopyala", _copy_invite)
-	_copy_btn.custom_minimum_size = Vector2(250, 52)
-	actions.add_child(_copy_btn)
+	_copy_btn = UiKit.button("Davet Linki", _copy_invite)
+	_copy_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_copy_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_actions_box.add_child(_copy_btn)
 
 	_start_btn = UiKit.button("Maçı Başlat", _start_match)
-	_start_btn.custom_minimum_size = Vector2(200, 52)
-	actions.add_child(_start_btn)
+	_start_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_start_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_actions_box.add_child(_start_btn)
 
-	var leave_btn := UiKit.button("Odadan Ayrıl", _leave)
-	leave_btn.custom_minimum_size = Vector2(260, 48)
-	col.add_child(leave_btn)
+	_leave_btn = UiKit.button("Odadan Ayrıl", _leave)
+	_leave_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_leave_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_col.add_child(_leave_btn)
+
+	_apply_responsive()
+
+
+func _apply_responsive() -> void:
+	if _col == null:
+		return
+	var vp := _vp_size()
+	_compact = vp.x < 600.0
+	# Panel kenar boşlukları ~44 px; genişlik masaüstünde ≤760, mobilde viewport içinde kalır
+	var panel_margin := 48.0
+	var inner_w := clampf(vp.x - panel_margin - 12.0, 260.0, MAX_PANEL_WIDTH - panel_margin)
+	_col.custom_minimum_size = Vector2(inner_w, 0)
+	_title_lbl.add_theme_font_size_override("font_size", 24 if _compact else 34)
+	_meta_lbl.add_theme_font_size_override("font_size", 13 if _compact else 16)
+	_emoji_grid.columns = 3 if _compact else 6
+	for eb in _emoji_grid.get_children():
+		if eb is Button:
+			(eb as Button).custom_minimum_size = Vector2(88 if _compact else 56, 36 if _compact else 38)
+	_actions_box.columns = 1 if _compact else 3
+	var btn_h := 40.0 if _compact else 44.0
+	var btn_font := 17 if _compact else 19
+	for b: Button in [_ready_btn, _copy_btn, _start_btn]:
+		b.custom_minimum_size = Vector2(0, btn_h)
+		b.add_theme_font_size_override("font_size", btn_font)
+	_leave_btn.custom_minimum_size = Vector2(minf(240.0, inner_w), 40.0 if _compact else 42.0)
+	_leave_btn.add_theme_font_size_override("font_size", btn_font)
+
+
+func _on_viewport_resized() -> void:
+	_apply_responsive()
+	_refresh()
 
 
 func _refresh() -> void:
 	if _lobby.is_empty():
 		return
+	_apply_responsive()
 	_title_lbl.text = str(_lobby.get("name", "Bekleme Odası"))
 	var arena_local := NetProtocol.net_arena_to_local(str(_lobby.get("arena", "hackathon")))
 	var arena_label := str(MatchSetup.ARENAS.get(arena_local, arena_local))
 	var vis_txt := "Özel" if str(_lobby.get("visibility", "public")) == "private" else "Herkese açık"
-	var bot_txt := "Bot doldur: Açık" if bool(_lobby.get("fill_bots", true)) else "Bot doldur: Kapalı"
-	_meta_lbl.text = "%s · %s · En fazla %d oyuncu · %s" % [arena_label, vis_txt, int(_lobby.get("max_players", 4)), bot_txt]
+	var bot_txt := "Bot: Açık" if bool(_lobby.get("fill_bots", true)) else "Bot: Kapalı"
+	_meta_lbl.text = "%s · %s · %d kişi · %s" % [arena_label, vis_txt, int(_lobby.get("max_players", 4)), bot_txt]
 
 	for c in _players_box.get_children():
+		_players_box.remove_child(c)
 		c.queue_free()
 	_slot_emoji_labels.clear()
 
@@ -117,51 +210,69 @@ func _refresh() -> void:
 	for p: Dictionary in players:
 		by_slot[int(p.get("slot", 0))] = p
 
+	var name_font := 15 if _compact else 19
+	var meta_font := 13 if _compact else 16
+
 	for s in max_p:
 		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 10)
+		row.custom_minimum_size = Vector2(0, ROW_HEIGHT)
+		row.add_theme_constant_override("separation", 6 if _compact else 10)
 		_players_box.add_child(row)
 
-		var badge := UiKit.badge(s, 32)
+		var badge := UiKit.badge(s, 26 if _compact else 30)
 		if badge:
+			badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			row.add_child(badge)
 
 		if by_slot.has(s):
 			var p: Dictionary = by_slot[s]
 			var pname := str(p.get("name", "Oyuncu"))
 			if bool(p.get("host", false)):
-				pname += " [Ev Sahibi]"
+				pname += " [Ev]" if _compact else " [Ev Sahibi]"
 			if s == _client.my_slot:
 				pname += " (Sen)"
-			var name_l := UiKit.text(pname, 22, SLOT_COLORS[s % SLOT_COLORS.size()])
+			var name_l := _make_label(pname, name_font, SLOT_COLORS[s % SLOT_COLORS.size()], false)
 			name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			name_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			name_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 			row.add_child(name_l)
 
-			var ready_l := UiKit.text("Hazır" if bool(p.get("ready", false)) else "Bekliyor", 18,
-				Color("#34A853") if bool(p.get("ready", false)) else Color(0.65, 0.7, 0.8))
+			var ready_on := bool(p.get("ready", false))
+			var ready_l := _make_label("Hazır" if ready_on else "Bekliyor", meta_font,
+				Color("#34A853") if ready_on else Color(0.65, 0.7, 0.8), false)
+			ready_l.custom_minimum_size = Vector2(58 if _compact else 78, 0)
+			ready_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			ready_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			row.add_child(ready_l)
 
 			var ms := int(p.get("ping_ms", 0))
-			var ping_l := UiKit.text("%d ms" % ms, 18, NetProtocol.ping_color(ms))
-			ping_l.custom_minimum_size = Vector2(76, 0)
+			var ping_l := _make_label("%d ms" % ms, meta_font, NetProtocol.ping_color(ms), false)
+			ping_l.custom_minimum_size = Vector2(50 if _compact else 68, 0)
 			ping_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			ping_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			row.add_child(ping_l)
 
-			var em_l := UiKit.text("", 18, Color("#7ee0ff"))
-			em_l.custom_minimum_size = Vector2(72, 0)
+			var em_l := _make_label("", meta_font, Color("#7ee0ff"), false)
+			em_l.custom_minimum_size = Vector2(0 if _compact else 64, 0)
+			em_l.visible = not _compact
+			em_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			row.add_child(em_l)
 			_slot_emoji_labels[s] = {"label": em_l, "hide_at": 0.0}
 
 			if _client.is_host and s != _client.my_slot:
 				var kick_btn := Button.new()
 				kick_btn.text = "At"
-				kick_btn.custom_minimum_size = Vector2(56, 36)
+				kick_btn.custom_minimum_size = Vector2(44 if _compact else 52, 32)
+				kick_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+				kick_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+				kick_btn.add_theme_font_size_override("font_size", 14)
 				kick_btn.pressed.connect(func() -> void: _client.send_kick(s))
 				row.add_child(kick_btn)
 		else:
 			var empty_txt := "Bot slotu" if bool(_lobby.get("fill_bots", true)) else "Boş slot"
-			var empty_l := UiKit.text(empty_txt, 20, Color(0.5, 0.55, 0.65))
+			var empty_l := _make_label(empty_txt, name_font - 1, Color(0.5, 0.55, 0.65), false)
 			empty_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			empty_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			row.add_child(empty_l)
 
 	var can_start := _client.is_host and (players.size() >= 2 or (players.size() >= 1 and bool(_lobby.get("fill_bots", true))))
@@ -179,12 +290,15 @@ func _process(_delta: float) -> void:
 			var l: Label = info["label"]
 			if is_instance_valid(l):
 				l.text = ""
+				if _compact:
+					l.visible = false
 			info["hide_at"] = 0.0
 
 
 func _toggle_ready() -> void:
 	_ready_on = not _ready_on
 	_client.send_ready(_ready_on)
+	_net_sfx("ready")
 	_ready_btn.text = "Hazır Değil" if _ready_on else "Hazır"
 
 
@@ -206,30 +320,80 @@ func _copy_invite() -> void:
 
 
 func _leave() -> void:
+	_net_sfx("leave")
 	_client.disconnect_ws(true)
 	left_room.emit("")
 
 
+func _net_sfx(kind: String) -> void:
+	if Audio.has_method("net_event"):
+		Audio.call("net_event", kind)
+
+
+func _emoji_sfx() -> void:
+	if Audio.has_method("ui_emoji"):
+		Audio.call("ui_emoji")
+
+
+func _extract_slots(lobby: Dictionary) -> Array:
+	var out: Array = []
+	for p: Dictionary in lobby.get("players", []):
+		out.append(int(p.get("slot", -1)))
+	return out
+
+
 func _on_lobby_updated(lobby: Dictionary) -> void:
+	var next_slots := _extract_slots(lobby)
+	for s in next_slots:
+		if not _known_slots.has(s):
+			_net_sfx("join")
+			break
+	for s in _known_slots:
+		if not next_slots.has(s):
+			_net_sfx("leave")
+			break
+	_known_slots = next_slots
 	_lobby = lobby
 	_refresh()
 
 
 func _on_emoji_received(slot: int, key: String) -> void:
+	_emoji_sfx()
 	if _slot_emoji_labels.has(slot):
 		var info: Dictionary = _slot_emoji_labels[slot]
 		var l: Label = info["label"]
 		if is_instance_valid(l):
 			l.text = NetProtocol.emoji_label(key)
+			l.visible = true
 		info["hide_at"] = Time.get_ticks_msec() / 1000.0 + 1.5
 
 
 func _on_match_started(start_msg: Dictionary) -> void:
+	_net_sfx("start")
 	OnlineSession.begin_match(_client, start_msg)
 	get_tree().change_scene_to_file("res://scenes/match.tscn")
 
 
+func _on_reconnecting(attempt: int, max_attempts: int) -> void:
+	if attempt == 1:
+		_net_sfx("lost")
+	_was_reconnecting = true
+	if is_instance_valid(_status_lbl):
+		_status_lbl.text = "Bağlantı koptu, yeniden bağlanılıyor (%d/%d)..." % [attempt, max_attempts]
+
+
+func _on_reconnected() -> void:
+	if _was_reconnecting:
+		_was_reconnecting = false
+		_net_sfx("back")
+	if is_instance_valid(_status_lbl):
+		_status_lbl.text = "Yeniden bağlandı."
+
+
 func _on_disconnected(_code: int, reason: String) -> void:
+	if not _was_reconnecting:
+		_net_sfx("lost")
+	_was_reconnecting = false
 	var msg := "Bağlantı koptu."
 	if not reason.is_empty():
 		msg += " " + reason
@@ -249,6 +413,8 @@ func _on_net_ended(reason: String) -> void:
 
 
 func _exit_tree() -> void:
+	if get_viewport() != null and get_viewport().size_changed.is_connected(_on_viewport_resized):
+		get_viewport().size_changed.disconnect(_on_viewport_resized)
 	if is_instance_valid(_client):
 		if _client.lobby_updated.is_connected(_on_lobby_updated):
 			_client.lobby_updated.disconnect(_on_lobby_updated)
@@ -256,6 +422,10 @@ func _exit_tree() -> void:
 			_client.emoji_received.disconnect(_on_emoji_received)
 		if _client.match_started.is_connected(_on_match_started):
 			_client.match_started.disconnect(_on_match_started)
+		if _client.ws_connected.is_connected(_on_reconnected):
+			_client.ws_connected.disconnect(_on_reconnected)
+		if _client.ws_reconnecting.is_connected(_on_reconnecting):
+			_client.ws_reconnecting.disconnect(_on_reconnecting)
 		if _client.ws_disconnected.is_connected(_on_disconnected):
 			_client.ws_disconnected.disconnect(_on_disconnected)
 		if _client.server_error.is_connected(_on_server_error):

@@ -316,3 +316,172 @@ func test_two_gamepads_assigned_to_p1_and_p2_and_hotplug() -> void:
 	InputRouter.set_mock_gamepads([0, 3])
 	assert_eq(InputRouter.pad_for_slot[1], 3, "yeniden takılan 2. gamepad otomatik bağlanır")
 	InputRouter.devices_changed.disconnect(cb)
+
+
+# ---- 6. T-54b: Oda düzeni (1280×720 ve 390×844) + mobil emoji konumu
+
+func _make_four_player_lobby() -> Dictionary:
+	return {
+		"id": "lob_layout",
+		"name": "GDG Hackathon Odası",
+		"visibility": "public",
+		"listed": true,
+		"has_password": false,
+		"max_players": 4,
+		"arena": "hackathon",
+		"fill_bots": true,
+		"state": "waiting",
+		"invite_url": "https://games.selcukdinc.dev/games/bug-bash-arena/?join=lob_layout&invite=abc123",
+		"players": [
+			{"slot": 0, "name": "Selcuk", "ping_ms": 42, "ready": true, "host": true, "connected": true},
+			{"slot": 1, "name": "Talha", "ping_ms": 118, "ready": false, "host": false, "connected": true},
+			{"slot": 2, "name": "Ada", "ping_ms": 185, "ready": true, "host": false, "connected": true},
+			{"slot": 3, "name": "Kerem", "ping_ms": 64, "ready": false, "host": false, "connected": true},
+		],
+	}
+
+
+func test_online_room_layout_fits_desktop_and_mobile() -> void:
+	var cli := _add(NetClient.new()) as NetClient
+	cli.my_slot = 0
+	cli.is_host = true
+	var lobby := _make_four_player_lobby()
+
+	for vp_size: Vector2i in [Vector2i(1280, 720), Vector2i(390, 844)]:
+		var svp := _add(SubViewport.new()) as SubViewport
+		svp.size = vp_size
+		svp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		var room := OnlineRoom.new()
+		svp.add_child(room)
+		room.setup(cli, lobby)
+		await wait_process_frames(3)
+
+		var panel: PanelContainer = room._panel
+		var panel_rect := Rect2(panel.global_position, panel.size)
+		if vp_size.x >= 1200:
+			assert_lte(panel_rect.size.x, 760.0, "masaüstü panel genişliği ≤ 760")
+		var center_x := panel_rect.position.x + panel_rect.size.x * 0.5
+		assert_almost_eq(center_x, float(vp_size.x) * 0.5, 16.0, "panel yatay ortalı (%s)" % str(vp_size))
+
+		var vp_rect := Rect2(Vector2.ZERO, Vector2(vp_size))
+		var buttons := room.find_children("*", "Button", true, false)
+		assert_gt(buttons.size(), 8, "oda düğmeleri mevcut")
+		for b_node in buttons:
+			var b := b_node as Button
+			if not b.is_visible_in_tree():
+				continue
+			var r := Rect2(b.global_position, b.size)
+			assert_true(vp_rect.encloses(r), "düğme '%s' viewport (%s) içinde: %s" % [b.text, str(vp_size), str(r)])
+			if b.text == "At":
+				assert_lte(r.size.y, 44.0, "At düğmesi dikey uzamamalı")
+
+		for l_node in room.find_children("*", "Label", true, false):
+			var l := l_node as Label
+			if l.text == "Bekliyor" or l.text == "Hazır":
+				assert_eq(l.autowrap_mode, TextServer.AUTOWRAP_OFF, "durum etiketi kırılmamalı")
+				assert_lte(l.size.y, 38.0, "durum etiketi tek satır olmalı")
+
+		svp.free()
+		_nodes.erase(svp)
+
+
+func test_online_hud_emoji_button_does_not_overlap_touch_pause() -> void:
+	var srv := FakeServer.new()
+	var cli := _add(NetClient.new()) as NetClient
+	cli.fake_server = srv
+	cli.client_id = "hud-test-uuid"
+	cli.set_player_name("Tester")
+	var cfg := MatchConfig.new()
+	cfg.player_count = 2
+	var gs := GameState.new(cfg)
+	gs.start_round()
+	var hud := _add(OnlineHud.new()) as OnlineHud
+	hud.setup(null, gs, cli, {"slots": [{"slot": 0, "name": "P1"}, {"slot": 1, "name": "P2"}]})
+	await wait_process_frames(2)
+
+	var vp := hud.get_viewport().get_visible_rect().size
+	var pause_rect := Rect2(vp.x - TouchControls.PAUSE_SIZE - 16.0, 150.0, TouchControls.PAUSE_SIZE, TouchControls.PAUSE_SIZE)
+	var emoji_rect := hud.emoji_button_rect()
+	assert_false(emoji_rect.intersects(pause_rect), "emoji düğmesi TouchControls duraklat düğmesiyle çakışmamalı")
+	assert_lt(emoji_rect.end.x, pause_rect.position.x, "emoji düğmesi duraklat düğmesinin solunda olmalı")
+
+
+# ---- 7. T-54b: FakeServer ile 3 kez yeniden bağlanma
+
+func test_net_client_reconnects_then_fails_after_three_attempts() -> void:
+	var srv := FakeServer.new()
+	var cli := _add(NetClient.new()) as NetClient
+	cli.fake_server = srv
+	cli.client_id = "reconn-uuid-9999"
+	cli.set_player_name("Reconnecter")
+	cli.reconnect_delays = [0.02, 0.03, 0.04]
+
+	var info := srv.create_lobby({"name": "Reconn Oda", "visibility": "public", "listed": true, "max_players": 4, "arena": "hackathon", "fill_bots": true})
+	var lid := str(info["id"])
+
+	var events := {"reconnecting": [], "connected": 0, "disconnected": 0}
+	cli.ws_reconnecting.connect(func(a: int, m: int) -> void: (events["reconnecting"] as Array).append([a, m]))
+	cli.ws_connected.connect(func() -> void: events["connected"] = int(events["connected"]) + 1)
+	cli.ws_disconnected.connect(func(_c: int, _r: String) -> void: events["disconnected"] = int(events["disconnected"]) + 1)
+
+	cli.connect_lobby(lid, "", "", str(info["host_key"]))
+	assert_true(cli.is_ws_open())
+	assert_eq(int(events["connected"]), 1)
+
+	# 1) Geçici kopma: 1. deneme başarısız, sonra sunucu açılır ve 2. denemede aynı client_id ile bağlanır
+	srv.accept_connections = false
+	cli.simulate_connection_drop(1006, "Geçici kopma")
+	assert_eq((events["reconnecting"] as Array).size(), 1)
+	assert_eq(int(events["disconnected"]), 0)
+	await wait_seconds(0.03)
+	assert_eq((events["reconnecting"] as Array).size(), 2)
+	srv.accept_connections = true
+	await wait_seconds(0.05)
+	assert_true(cli.is_ws_open(), "2. denemede yeniden bağlanmalı")
+	assert_eq(cli.client_id, "reconn-uuid-9999")
+	assert_eq(int(events["disconnected"]), 0)
+
+	# 2) Kalıcı kopma: 3 denemenin hepsi başarısız -> ws_disconnected yayılır
+	(events["reconnecting"] as Array).clear()
+	srv.accept_connections = false
+	cli.simulate_connection_drop(1006, "Sunucu kapalı")
+	await wait_seconds(0.15)
+	assert_eq((events["reconnecting"] as Array).size(), 3, "tam 3 kez yeniden bağlanma denenmeli")
+	assert_eq(int(events["disconnected"]), 1, "3 deneme başarısızsa ws_disconnected yayılmalı")
+	assert_false(cli.is_ws_open())
+
+
+func test_lockstep_catchup_matches_continuous_client() -> void:
+	var start_msg := {
+		"seed": 555777,
+		"arena": "hackathon",
+		"slots": [
+			{"slot": 0, "kind": "human", "name": "P1"},
+			{"slot": 1, "kind": "bot", "name": "Bot 2", "level": 1},
+		],
+		"tick_rate": 60,
+		"ticks_per_frame": 3,
+		"input_delay": 2,
+		"start_frame": 0,
+	}
+	var continuous := LockstepEngine.new()
+	var rejoined := LockstepEngine.new()
+	continuous.setup_from_start(start_msg, 0)
+	rejoined.setup_from_start(start_msg, 0)
+	continuous.start_round()
+	rejoined.start_round()
+
+	var catchup_frames: Array = []
+	for f in 40:
+		var c := [[[1, 0, 0, 0], [0, 0, 0, 0], [0, 1, 0, 0]], null] if f % 2 == 0 else [null, null]
+		continuous.apply_frame_sync(f, c)
+		if f < 10:
+			rejoined.apply_frame_sync(f, c)
+		else:
+			catchup_frames.append({"f": f, "c": c})
+
+	var applied := rejoined.apply_catchup(10, catchup_frames)
+	assert_eq(applied, 30, "30 kaçırılan kare catchup ile uygulanmalı")
+	assert_eq(rejoined.current_frame, continuous.current_frame)
+	assert_eq(LockstepEngine.compute_state_hash(rejoined.state), LockstepEngine.compute_state_hash(continuous.state),
+		"catchup sonrası durum özeti kesintisiz istemciyle birebir aynı olmalı")

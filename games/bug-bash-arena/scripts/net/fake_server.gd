@@ -6,6 +6,7 @@ extends RefCounted
 const VERSION := "1.1.0-fake"
 
 var lobbies: Dictionary = {}        # id -> Dictionary (lobi durumu)
+var accept_connections: bool = true # testlerde geçici ağ kesintisi simülasyonu için
 var _next_id := 1
 var _next_seed := 100001
 
@@ -78,6 +79,8 @@ func create_lobby(req: Dictionary) -> Dictionary:
 
 ## İstemciyi WS olarak lobiye bağlar. Başarısızsa {"ok": false, "code": ..., "msg": ...} döner.
 func connect_client(lobby_id: String, params: Dictionary, on_msg: Callable) -> Dictionary:
+	if not accept_connections:
+		return {"ok": false, "code": "network", "msg": "Sunucuya ulaşılamadı."}
 	if not lobbies.has(lobby_id):
 		return _reject(on_msg, "not_found", "Lobi bulunamadı.")
 	var lob: Dictionary = lobbies[lobby_id]
@@ -95,20 +98,21 @@ func connect_client(lobby_id: String, params: Dictionary, on_msg: Callable) -> D
 		if not invite_ok and not pw_ok:
 			return _reject(on_msg, "bad_password", "Parola veya davet kodu hatalı.")
 
-	if str(lob["state"]) != "waiting":
+	var clients: Dictionary = lob["clients"]
+	var is_rejoin := clients.has(cid)
+	if not is_rejoin and str(lob["state"]) != "waiting":
 		return _reject(on_msg, "full", "Maç zaten başladı.")
 
-	var clients: Dictionary = lob["clients"]
-	var slot := _free_slot(lob)
+	var slot: int = int(clients[cid]["slot"]) if is_rejoin else _free_slot(lob)
 	if slot < 0:
 		return _reject(on_msg, "full", "Lobi dolu.")
 
-	var make_host := is_host_key or not _has_host(lob)
+	var make_host: bool = is_host_key or (bool(clients[cid]["host"]) if is_rejoin else not _has_host(lob))
 	clients[cid] = {
 		"client_id": cid,
 		"slot": slot,
 		"name": pname,
-		"ready": false,
+		"ready": bool(clients[cid]["ready"]) if is_rejoin else false,
 		"host": make_host,
 		"ping_ms": 24,
 		"connected": true,

@@ -1,5 +1,5 @@
 ## Çevrimiçi maç HUD katmanı: oyuncu ping'leri, emoji gönderme (1-8 + dokunmatik ızgara),
-## karakter üstü emoji balonu (1.5 sn yükselip söner), bağlantı kopma ve desync mesajları.
+## karakter üstü emoji balonu (1.5 sn yükselip söner), yeniden bağlanma, bağlantı kopma ve desync mesajları.
 ## hud.gd'ye dokunmadan çalışır; yalnız çevrimiçi maçta ArenaView tarafından eklenir.
 class_name OnlineHud
 extends CanvasLayer
@@ -7,6 +7,8 @@ extends CanvasLayer
 const BUBBLE_DURATION := 1.5
 const EMOJI_COOLDOWN := 1.0
 const SLOT_COLORS := [Color("#4285F4"), Color("#EA4335"), Color("#FBBC04"), Color("#34A853")]
+## TouchControls duraklat düğmesi: (vp.x - 76, 150), boyut 60×60. Emoji düğmesi hemen solunda durur.
+const EMOJI_BTN_SIZE := Vector2(84.0, 48.0)
 
 var _client: NetClient
 var _view: ArenaView
@@ -18,9 +20,12 @@ var _emoji_btn: Button
 var _emoji_grid: PanelContainer
 var _bubble_layer: Control
 var _bubbles: Array = []            # {node: Control, slot: int, age: float}
+var _reconnect_banner: PanelContainer
+var _reconnect_lbl: Label
 var _modal: Control
 var _last_emoji_sent := -10.0
 var _names_by_slot: Dictionary = {}
+var _was_reconnecting := false
 
 
 func setup(view: ArenaView, state: GameState, client: NetClient, start_msg: Dictionary) -> void:
@@ -33,8 +38,13 @@ func setup(view: ArenaView, state: GameState, client: NetClient, start_msg: Dict
 		_names_by_slot[int(entry.get("slot", 0))] = str(entry.get("name", "P%d" % (int(entry.get("slot", 0)) + 1)))
 	_build()
 	_refresh_pings(client.current_lobby)
+	if get_viewport() != null:
+		get_viewport().size_changed.connect(_layout)
 	client.lobby_updated.connect(_on_lobby_updated)
 	client.emoji_received.connect(_on_emoji_received)
+	client.player_left.connect(_on_player_left)
+	client.ws_connected.connect(_on_reconnected)
+	client.ws_reconnecting.connect(_on_reconnecting)
 	client.ws_disconnected.connect(_on_disconnected)
 	client.server_error.connect(_on_server_error)
 	client.match_ended_net.connect(_on_net_ended)
@@ -75,21 +85,17 @@ func _build() -> void:
 		_ping_bar.add_child(l)
 		_ping_labels[p.id] = l
 
-	# Sağ üstte emoji düğmesi (dokunmatik + fare) ve 1-8 kısayol ipucu
+	# Sağ üstte emoji düğmesi (TouchControls duraklat düğmesinin hemen solunda, çakışmaz)
 	_emoji_btn = Button.new()
 	_emoji_btn.text = "Emoji"
-	_emoji_btn.custom_minimum_size = Vector2(96, 44)
-	_emoji_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_emoji_btn.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_emoji_btn.position = Vector2(-116, 92)
+	_emoji_btn.add_theme_font_size_override("font_size", 16)
+	_emoji_btn.custom_minimum_size = EMOJI_BTN_SIZE
+	_emoji_btn.size = EMOJI_BTN_SIZE
 	_emoji_btn.pressed.connect(_toggle_emoji_grid)
 	_root.add_child(_emoji_btn)
 
 	_emoji_grid = PanelContainer.new()
 	_emoji_grid.visible = false
-	_emoji_grid.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_emoji_grid.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_emoji_grid.position = Vector2(-340, 144)
 	_root.add_child(_emoji_grid)
 
 	var grid := GridContainer.new()
@@ -102,19 +108,52 @@ func _build() -> void:
 		var e: Dictionary = NetProtocol.EMOJIS[i]
 		var k := str(e["k"])
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(72, 54)
+		b.custom_minimum_size = Vector2(64, 50)
 		var tex := _emoji_texture(k)
 		if tex:
 			b.icon = tex
 			b.expand_icon = true
+			b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			b.tooltip_text = str(e["label"])
 		else:
 			b.text = str(e["label"])
-			b.add_theme_font_size_override("font_size", 14)
+			b.add_theme_font_size_override("font_size", 13)
 		b.pressed.connect(func() -> void:
 			_send_emoji(k)
 			_emoji_grid.visible = false)
 		grid.add_child(b)
+
+	# Yeniden bağlanma üst şeridi (3 deneme süresince)
+	_reconnect_banner = PanelContainer.new()
+	_reconnect_banner.visible = false
+	_reconnect_banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_reconnect_banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_reconnect_banner.position.y = 92
+	_reconnect_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(_reconnect_banner)
+	_reconnect_lbl = Label.new()
+	_reconnect_lbl.add_theme_font_size_override("font_size", 18)
+	_reconnect_lbl.add_theme_color_override("font_color", Color("#FBBC04"))
+	_reconnect_banner.add_child(_reconnect_lbl)
+
+	_layout()
+
+
+func _layout() -> void:
+	if _emoji_btn == null:
+		return
+	var vp := get_viewport().get_visible_rect().size if get_viewport() != null else Vector2(1280.0, 720.0)
+	if vp.x <= 0.0:
+		vp = Vector2(1280.0, 720.0)
+	# TouchControls._pause: x = vp.x - 76 .. vp.x - 16, y = 150 .. 210
+	var pause_left := vp.x - TouchControls.PAUSE_SIZE - 16.0
+	_emoji_btn.position = Vector2(pause_left - EMOJI_BTN_SIZE.x - 10.0, 156.0)
+	var grid_w := 310.0
+	_emoji_grid.position = Vector2(clampf(vp.x - grid_w - 16.0, 8.0, vp.x - grid_w), 212.0)
+
+
+func emoji_button_rect() -> Rect2:
+	return Rect2(_emoji_btn.position, _emoji_btn.size) if _emoji_btn else Rect2()
 
 
 func _emoji_texture(key: String) -> Texture2D:
@@ -175,7 +214,18 @@ func _player_screen_pos(slot: int) -> Vector2:
 	return get_viewport().get_visible_rect().size * 0.5
 
 
+func _net_sfx(kind: String) -> void:
+	if Audio.has_method("net_event"):
+		Audio.call("net_event", kind)
+
+
+func _on_player_left(_slot: int, _from_frame: int) -> void:
+	_net_sfx("leave")
+
+
 func _on_emoji_received(slot: int, key: String) -> void:
+	if Audio.has_method("ui_emoji"):
+		Audio.call("ui_emoji")
 	var panel := PanelContainer.new()
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var tex := _emoji_texture(key)
@@ -224,7 +274,29 @@ func _refresh_pings(lobby: Dictionary) -> void:
 			l.add_theme_color_override("font_color", Color(0.65, 0.7, 0.8))
 
 
+func _on_reconnecting(attempt: int, max_attempts: int) -> void:
+	if attempt == 1:
+		_net_sfx("lost")
+	_was_reconnecting = true
+	if is_instance_valid(_reconnect_banner):
+		_reconnect_lbl.text = "Bağlantı koptu, yeniden bağlanılıyor (%d/%d)..." % [attempt, max_attempts]
+		_reconnect_banner.visible = true
+
+
+func _on_reconnected() -> void:
+	if _was_reconnecting:
+		_was_reconnecting = false
+		_net_sfx("back")
+	if is_instance_valid(_reconnect_banner):
+		_reconnect_banner.visible = false
+
+
 func _on_disconnected(_code: int, reason: String) -> void:
+	if not _was_reconnecting:
+		_net_sfx("lost")
+	_was_reconnecting = false
+	if is_instance_valid(_reconnect_banner):
+		_reconnect_banner.visible = false
 	var msg := "Sunucu bağlantısı koptu."
 	if not reason.is_empty():
 		msg += "\n" + reason
@@ -282,11 +354,19 @@ func _show_modal(title: String, body: String, can_return_room: bool) -> void:
 
 
 func _exit_tree() -> void:
+	if get_viewport() != null and get_viewport().size_changed.is_connected(_layout):
+		get_viewport().size_changed.disconnect(_layout)
 	if is_instance_valid(_client):
 		if _client.lobby_updated.is_connected(_on_lobby_updated):
 			_client.lobby_updated.disconnect(_on_lobby_updated)
 		if _client.emoji_received.is_connected(_on_emoji_received):
 			_client.emoji_received.disconnect(_on_emoji_received)
+		if _client.player_left.is_connected(_on_player_left):
+			_client.player_left.disconnect(_on_player_left)
+		if _client.ws_connected.is_connected(_on_reconnected):
+			_client.ws_connected.disconnect(_on_reconnected)
+		if _client.ws_reconnecting.is_connected(_on_reconnecting):
+			_client.ws_reconnecting.disconnect(_on_reconnecting)
 		if _client.ws_disconnected.is_connected(_on_disconnected):
 			_client.ws_disconnected.disconnect(_on_disconnected)
 		if _client.server_error.is_connected(_on_server_error):
