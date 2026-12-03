@@ -136,3 +136,29 @@ test("10-second disconnect grace period delays bot takeover; after takeover rejo
     assert.equal(rAfter.code, "too_late");
   }
 });
+
+test("in-memory avatar stored in waiting room, deleted on leave, rejected during match", () => {
+  const lobby = makeLobby({ max_players: 4, fill_bots: true });
+  lobby.addPlayer("c0", "Host", true);
+  lobby.addPlayer("c1", "Guest", false);
+
+  const set0 = lobby.setAvatar("c0", "iVBORw0KGgo=");
+  assert.deepEqual(set0, { ok: true, slot: 0, data: "iVBORw0KGgo=" });
+  assert.deepEqual(lobby.getAvatars(), [{ slot: 0, data: "iVBORw0KGgo=" }]);
+
+  // Not included in LobbyState 1s broadcasts
+  const state = lobby.toLobbyState(true);
+  assert.equal("avatar" in state.players[0], false);
+
+  // Removing player in waiting room deletes their avatar
+  lobby.setAvatar("c1", "iVBORw0KGgo=");
+  assert.equal(lobby.getAvatars().length, 2);
+  lobby.removePlayer("c1");
+  assert.deepEqual(lobby.getAvatars(), [{ slot: 0, data: "iVBORw0KGgo=" }]);
+
+  // Rejected during match
+  lobby.startMatch("c0", 42);
+  const inMatch = lobby.setAvatar("c0", "");
+  assert.equal(inMatch.ok, false);
+  if (!inMatch.ok) assert.equal(inMatch.code, "bad_msg");
+});

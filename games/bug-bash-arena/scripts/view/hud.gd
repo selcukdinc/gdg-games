@@ -189,12 +189,17 @@ func _apply_touch_layout() -> void:
 		if _touch_layout:
 			if not _touch_saved.has(pair[0]):
 				_touch_saved[pair[0]] = [panel.anchor_left, panel.anchor_top, panel.anchor_right, panel.anchor_bottom, panel.position]
-			panel.anchor_left = ref.anchor_left
-			panel.anchor_right = ref.anchor_right
-			panel.anchor_top = ref.anchor_top
-			panel.anchor_bottom = ref.anchor_bottom
+			# Değer değişmediyse atama yapma: her kare anchor/position yazmak kapsayıcıyı her karede yeniden yerleştiriyordu (T-61)
+			if panel.anchor_left != ref.anchor_left or panel.anchor_right != ref.anchor_right \
+					or panel.anchor_top != ref.anchor_top or panel.anchor_bottom != ref.anchor_bottom:
+				panel.anchor_left = ref.anchor_left
+				panel.anchor_right = ref.anchor_right
+				panel.anchor_top = ref.anchor_top
+				panel.anchor_bottom = ref.anchor_bottom
 			var x: float = ref.position.x + ref.size.x + 8 if not pair[2] else ref.position.x - panel.size.x - 8
-			panel.position = Vector2(x, ref.position.y)
+			var want := Vector2(x, ref.position.y)
+			if panel.position != want:
+				panel.position = want
 		elif _touch_saved.has(pair[0]):
 			var sv: Array = _touch_saved[pair[0]]
 			panel.anchor_left = sv[0]; panel.anchor_top = sv[1]; panel.anchor_right = sv[2]; panel.anchor_bottom = sv[3]
@@ -306,21 +311,32 @@ func _on_powerup_collected(_cell: Vector2i, kind: String, player_id: int) -> voi
 	tw.chain().tween_callback(ic.queue_free)
 
 
+var _last_time_sec := -1
+var _last_sd := false
+var _last_edge_a := -1.0
+
+
 func _process(delta: float) -> void:
 	if _state == null:
 		return
 	_pulse_t += delta
 	var t := int(ceil(_state.time_left() - 1e-4))
-	_time.text = "%d:%02d" % [t / 60, t % 60]
+	if t != _last_time_sec:   # metin/tema her karede yazılırsa Label yeniden boyutlanır (T-61)
+		_last_time_sec = t
+		_time.text = "%d:%02d" % [t / 60, t % 60]
 	var sd := _state.is_sudden_death()
-	_time.add_theme_color_override("font_color", Color("#FF5252") if sd else Color.WHITE)
+	if sd != _last_sd:
+		_last_sd = sd
+		_time.add_theme_color_override("font_color", Color("#FF5252") if sd else Color.WHITE)
 
 	# Sudden death kenar kırmızı nabzı
 	var edge_a := 0.0
 	if sd:
 		edge_a = 0.42 if Settings.reduced_fx else (0.28 + 0.36 * (0.5 + 0.5 * sin(_pulse_t * 6.5)))
-	for r in _sd_edges:
-		r.color.a = edge_a
+	if not is_equal_approx(edge_a, _last_edge_a):
+		_last_edge_a = edge_a
+		for r in _sd_edges:
+			r.color.a = edge_a
 
 	for p: PlayerState in _state.players():
 		_refresh_panel(p)

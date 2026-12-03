@@ -22,7 +22,7 @@ Bir oyun eklemek için tek bir klasör ve tek bir kayıt yeterlidir.
    | `engine` | Ör. `Godot 4` |
    | `authors` | Yazar listesi |
    | `tags` | Etiketler |
-   | `version` | Sürüm, ör. `1.0.0` |
+   | `version` | Sürüm, ör. `1.0.0`. **Godot oyunlarında yazılmaz**: tek kaynak `games/<slug>/project.godot` içindeki `application/config/version` (oyun içi etiket de bunu okur); `build_games_json.py` vitrin için buradan doldurur, `game.json`'da farklı bir `version` varsa hata verir. Godot projesi olmayan oyunlarda zorunludur |
 
    Ek alanlar (`desc`, `category`, `emoji`, `accent`, `controls`, `lang`, `license`) isteğe bağlıdır ve olduğu gibi vitrine aktarılır.
 
@@ -32,7 +32,7 @@ Bir oyun eklemek için tek bir klasör ve tek bir kayıt yeterlidir.
    python3 tools/build_games_json.py
    ```
 
-   Script tüm `games/*/game.json` dosyalarını okur, eksik alan veya slug uyuşmazlığı varsa hata verir ve sonucu `site/games.json` dosyasına yazar. `tools/build_site.sh` de aynı dosyayı üretir; yerelde üretip değişikliği commit'lemeniz önerilir.
+   Script tüm `games/*/game.json` dosyalarını okur (sürümü `project.godot`'tan ekler), eksik alan veya slug uyuşmazlığı varsa hata verir ve sonucu `site/games.json` dosyasına yazar. `tools/build_site.sh` de aynı dosyayı üretir; yerelde üretip değişikliği commit'lemeniz önerilir.
 
 5. **Boyut ve link kontrollerini çalıştırın:**
 

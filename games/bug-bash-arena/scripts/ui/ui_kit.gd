@@ -43,6 +43,114 @@ static func is_compact(node: Node) -> bool:
 	return s.x < 720.0 or s.y < 520.0
 
 
+## Dokunmatik / telefon-tablet yerleşimi (T-69): dokunmatik ekran ya da kısa (yatay telefon) pencere.
+## Masaüstü (fare+klavye, geniş pencere) false döner ve yerleşim değişmez.
+static func is_touch_layout(node: Node) -> bool:
+	if DisplayServer.get_name() == "headless":
+		return force_touch_layout == 1
+	if force_touch_layout >= 0:
+		return force_touch_layout == 1
+	return MatchSetup.touch_mode()
+
+
+## Testler/ekran görüntüleri için: -1 otomatik, 0 kapalı, 1 açık.
+static var force_touch_layout := -1
+
+const MIN_TOUCH := 48.0   ## en küçük dokunma hedefi (dp = CSS px)
+const AVATAR_SLOT_SIZE := 64.0   ## T-68 profil fotoğrafı için ayrılan kare (96×96 kaynak)
+
+
+## canvas_items+expand yüzünden 915×412 telefonda 720 mantıksal px ≈ 382 CSS px olur (her şey ~0,53×).
+## Dokunmatik düzende pencere ölçek faktörünü mantıksal px ≈ CSS px olacak şekilde yükseltir.
+## Dönen değer uygulanan faktördür; çıkışta reset_dp_scale çağrılmalıdır.
+static func apply_dp_scale(node: Node, max_factor := 2.2) -> float:
+	var win := node.get_window() if node and node.is_inside_tree() else null
+	if win == null or not is_touch_layout(node) or DisplayServer.get_name() == "headless":
+		return 1.0
+	var base := win.content_scale_factor
+	var logical := node.get_viewport().get_visible_rect().size
+	var phys := Vector2(win.size)
+	if logical.x <= 0.0 or phys.x <= 0.0:
+		return 1.0
+	var dpr := maxf(1.0, DisplayServer.screen_get_scale())
+	var cur_scale := phys.x / logical.x          # fiziksel px / mantıksal px (mevcut faktör dahil)
+	var f := clampf(base * dpr / cur_scale, 1.0, max_factor)
+	if absf(f - 1.0) < 0.05:
+		return base
+	win.content_scale_factor = base * f
+	return win.content_scale_factor
+
+
+static func reset_dp_scale(node: Node) -> void:
+	var win := node.get_window() if node and node.is_inside_tree() else null
+	if win:
+		win.content_scale_factor = 1.0
+
+
+## Klavye açılınca (tuval küçülür) odaktaki alanı kaydırılabilir üst kapsayıcıda görünür tut.
+static func keep_visible_on_focus(edit: Control) -> void:
+	edit.focus_entered.connect(func() -> void: _reveal(edit))
+	edit.resized.connect(func() -> void:
+		if edit.has_focus():
+			_reveal(edit))
+	if edit.is_inside_tree():
+		_hook_viewport(edit)
+	else:
+		edit.tree_entered.connect(func() -> void: _hook_viewport(edit), CONNECT_ONE_SHOT)
+
+
+static func _hook_viewport(edit: Control) -> void:
+	var vp := edit.get_viewport()
+	if vp == null:
+		return
+	vp.size_changed.connect(func() -> void:
+		if is_instance_valid(edit) and edit.has_focus():
+			_reveal(edit))
+
+
+static func _reveal(edit: Control) -> void:
+	if not is_instance_valid(edit) or not edit.is_inside_tree():
+		return
+	var scroll: ScrollContainer = null
+	var n := edit.get_parent()
+	while n:
+		if n is ScrollContainer:
+			scroll = n
+			break
+		n = n.get_parent()
+	if scroll == null:
+		return
+	await edit.get_tree().process_frame
+	if is_instance_valid(edit) and is_instance_valid(scroll):
+		scroll.ensure_control_visible(edit)
+		# Klavye animasyonu sürerken bir kez daha
+		await edit.get_tree().create_timer(0.3).timeout
+		if is_instance_valid(edit) and is_instance_valid(scroll) and edit.has_focus():
+			scroll.ensure_control_visible(edit)
+
+
+## T-68 profil fotoğrafı için ayrılmış kare yuva (şimdilik boş çerçeve; resim set_avatar ile gelir).
+static func avatar_slot(size := AVATAR_SLOT_SIZE) -> PanelContainer:
+	var p := PanelContainer.new()
+	p.name = "AvatarSlot"
+	p.custom_minimum_size = Vector2(size, size)
+	p.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	p.add_theme_stylebox_override("panel", box_style(Color(0.10, 0.13, 0.20, 0.9), Color(1, 1, 1, 0.22), 2, int(size * 0.2), 0, 0))
+	var tr := TextureRect.new()
+	tr.name = "AvatarImage"
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_child(tr)
+	return p
+
+
+static func set_avatar(slot_node: Control, tex: Texture2D) -> void:
+	var tr := slot_node.get_node_or_null("AvatarImage") as TextureRect
+	if tr:
+		tr.texture = tex
+
+
 static func fit_width(node: Node, ideal: float, margin := 56.0) -> float:
 	var s := viewport_size(node)
 	return clampf(ideal, 260.0, maxf(260.0, s.x - margin))

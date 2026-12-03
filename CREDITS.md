@@ -68,8 +68,23 @@ GDG on Campus topluluk projesi olarak Google maskotları kullanıldı (proje sah
 | `games/bug-bash-arena/assets/ui/emoji/dash_happy.png` — Dash Mutlu | Dash temalı; üretici `assets/_src/generate_emoji.py` (T-52). Yukarıdaki Dash notu geçerlidir | Flutter ve Dash, Google LLC'nin markalarıdır. |
 | `gdg_heart.png`, `gdg_brackets.png` — GDG emojileri | GDG işaretleri; üretici `assets/_src/generate_emoji.py` (T-52) | GDG adı ve logosu Google'a aittir; topluluk kullanımı. |
 | `games/bug-bash-arena/thumb.webp`, `assets/ui/thumb.webp`, `assets/ui/cover_1920.webp`, `site/assets/img/og-image.png` — Sinematik vitrin kapağı (T-62 / T-62b) | Oyunun kendi 3B modelleriyle (`chr_blue.glb` Dash, `chr_green.glb` Android, `chr_red.glb`, `chr_yellow.glb`, `bmb_commit.glb`, `arn_lab.tscn`) ve GDG emojileriyle (`thinking.png`, `fire.png`) Godot 4 Compatibility render'ı; kaynak: `assets/_src/cover_source_1920.png`, `render_cover.gd`, `compose_cover.py`. Yukarıdaki Android (CC BY 3.0) ve Dash / GDG atıfları geçerlidir | Flutter/Dash ve Android atıfları yukarıdaki satırlarla aynıdır. |
+| `games/bug-bash-arena/assets/ui/badge_p1_blue.png`, `badge_p4_green.png` — 2B oyuncu/bot portre rozetleri (T-64) | Dash (mavi kuş) ve Android robotu temalı 192×192 (2x) 2B illüstrasyonlar; üretici `assets/_src/generate_ui_assets.py`. Yukarıdaki Android (CC BY 3.0) ve Dash atıfları geçerlidir | Flutter/Dash ve Android atıfları yukarıdaki satırlarla aynıdır. |
 
 Diğer GDG emojileri (`bug`, `merge_conflict`, `ship_it`, `lgtm`, `fire`, `gg`, `thinking`, `coffee`) proje tarafından özgün olarak üretilmiştir (`generate_emoji.py`). Emoji anahtarları ve yazıları için [docs/CONTROLS.md](docs/CONTROLS.md) dosyasına bakın.
+
+## Araç logoları ve geliştirici fotoğrafı (v1.1, T-67)
+
+"Hakkında" ekranında (oyun içi ve sitenin altbilgisi) araç teşekkürü için iki logo gösterilir. Logolar ilgili markaların sahiplerine aittir; bu projenin lisansı (MIT) bu logolara uygulanmaz. Logolar yalnızca tanıtım ve teşekkür amacıyla, tek renk ve küçük boyutta kullanılır; resmi sayfalarına bağlanır. Google, Anthropic ya da bu markaların onayı yoktur.
+
+| Dosya | Marka | Kaynak | Bağlantı |
+| --- | --- | --- | --- |
+| `games/bug-bash-arena/assets/ui/about/logo_antigravity.svg`, `site/assets/img/logo-antigravity.svg` | Antigravity (Google) | Tek renkli SVG, LobeHub simge paketi (`@lobehub/icons-static-svg`, MIT paket lisansı; marka hakları Google'a aittir) | https://antigravity.google |
+| `games/bug-bash-arena/assets/ui/about/logo_claude.svg`, `site/assets/img/logo-claude.svg` | Claude (Anthropic) | Tek renkli SVG, Simple Icons paketi (CC0 paket lisansı; marka hakları Anthropic'e aittir) | https://claude.ai |
+
+- Logolar tek renge (`#9AA0A6`) çevrildi; marka renkleri kullanılmadı.
+- Logo dosyaları üçüncü taraf paketlerden alındı. Resmi marka varlıkları için kaynak sayfalar (`antigravity.google`, `anthropic.com`) esas alınmalı; kullanım koşulları değişebilir.
+
+**Geliştirici fotoğrafı:** `games/bug-bash-arena/assets/ui/about/dev_avatar.webp` ve `site/assets/img/dev-avatar.webp`, proje sahibinin GitHub profil fotoğrafından (256×256 WebP) alındı. Çalışma anında dış kaynaktan çekilmez; proje sahibinin kendi fotoğrafıdır.
 
 ## Kod
 
