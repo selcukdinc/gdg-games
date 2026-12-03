@@ -7,6 +7,7 @@ import {
   generateInviteCode,
   generateLobbyId,
   generateSalt,
+  hashIp,
   hashPassword,
 } from "./auth.js";
 import {
@@ -26,6 +27,14 @@ export interface Env {
   ASSETS: Fetcher;
   LOBBY_INDEX: DurableObjectNamespace;
   LOBBY_ROOM: DurableObjectNamespace;
+  SERVER_VERSION?: string;
+}
+
+async function getClientIpHash(request: Request): Promise<string> {
+  const cfIp = request.headers.get("CF-Connecting-IP");
+  const xff = request.headers.get("X-Forwarded-For")?.split(",")[0]?.trim();
+  const rawIp = cfIp || xff || "local";
+  return hashIp(rawIp);
 }
 
 const ALLOWED_PREVIEW_RE = /^https:\/\/[a-z0-9-]+\.selcukdinc2508\.workers\.dev$/;
@@ -121,6 +130,18 @@ async function handleCreateLobby(request: Request, env: Env): Promise<Response> 
   const inviteCode = generateInviteCode();
   const hostKey = generateHostKey();
 
+  const ipHash = await getClientIpHash(request);
+  const indexStub = env.LOBBY_INDEX.get(env.LOBBY_INDEX.idFromName("global"));
+  const reserveResp = await indexStub.fetch("https://lobby-index/reserve-lobby", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ip_hash: ipHash, lobby_id: id }),
+  });
+  if (!reserveResp.ok) {
+    const errBody = await reserveResp.json().catch(() => ({ error: "rate", msg: "Lobi oluşturma sınırı aşıldı" }));
+    return jsonResponse(errBody, request, reserveResp.status);
+  }
+
   const config: LobbyConfig = {
     id,
     name,
@@ -135,12 +156,19 @@ async function handleCreateLobby(request: Request, env: Env): Promise<Response> 
     fill_bots: body.fill_bots,
   };
 
-  const roomStub = env.LOBBY_ROOM.get(env.LOBBY_ROOM.idFromName(id));
-  await roomStub.fetch("https://lobby-room/init", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(config),
-  });
+  try {
+    const roomStub = env.LOBBY_ROOM.get(env.LOBBY_ROOM.idFromName(id));
+    await roomStub.fetch("https://lobby-room/init", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(config),
+    });
+  } catch (err) {
+    await indexStub.fetch(`https://lobby-index/remove/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+    throw err;
+  }
 
   return jsonResponse(
     {
@@ -169,7 +197,7 @@ export default {
 
     // GET /api/health
     if (request.method === "GET" && url.pathname === "/api/health") {
-      return jsonResponse({ ok: true, version: PROTOCOL_VERSION }, request);
+      return jsonResponse({ ok: true, version: env.SERVER_VERSION || PROTOCOL_VERSION }, request);
     }
 
     // GET /api/lobbies
@@ -205,7 +233,10 @@ export default {
       const roomStub = env.LOBBY_ROOM.get(env.LOBBY_ROOM.idFromName(lobbyId));
       const forwardUrl = new URL("https://lobby-room/ws");
       forwardUrl.search = url.search;
-      return roomStub.fetch(new Request(forwardUrl.toString(), request));
+      const ipHash = await getClientIpHash(request);
+      const forwardHeaders = new Headers(request.headers);
+      forwardHeaders.set("x-client-ip-hash", ipHash);
+      return roomStub.fetch(new Request(forwardUrl.toString(), { method: request.method, headers: forwardHeaders }));
     }
 
     // GET /api/lobbies/:id

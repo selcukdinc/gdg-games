@@ -18,9 +18,16 @@ export const MIN_PLAYERS = 2;
 export const MAX_PLAYERS = 4;
 
 export const IDLE_TIMEOUT_MS = 10 * 60 * 1000; // 10 minutes
+export const STALE_LOBBY_MS = 2 * 60 * 1000; // 2 minutes without state update -> drop from index
 export const FRAME_INTERVAL_MS = 50; // 20 frames/s
 export const PING_INTERVAL_MS = 1000; // 1 s
 export const PING_WINDOW_SIZE = 5;
+
+export const MAX_LOBBIES_CREATE_PER_MIN_PER_IP = 20; // kampüs NAT: bir salon tek IP
+export const MAX_OPEN_LOBBIES_PER_IP = 12;
+export const MAX_TOTAL_OPEN_LOBBIES = 200;
+export const MAX_WS_CONNS_PER_IP = 48;
+export const LOBBY_CREATE_WINDOW_MS = 60 * 1000;
 
 export const TICK_RATE = 60;
 export const TICKS_PER_FRAME = 3;
@@ -167,4 +174,125 @@ export function computeMedianPing(samples: readonly number[]): number {
     return sorted[mid];
   }
   return Math.round((sorted[mid - 1] + sorted[mid]) / 2);
+}
+
+export interface AbuseTrackerOptions {
+  maxCreatePerMinPerIp?: number;
+  maxOpenLobbiesPerIp?: number;
+  maxTotalOpenLobbies?: number;
+  maxWsPerIp?: number;
+  createWindowMs?: number;
+}
+
+export class AbuseTracker {
+  private readonly createLimiter: SlidingWindowRateLimiter;
+  private readonly maxOpenLobbiesPerIp: number;
+  private readonly maxTotalOpenLobbies: number;
+  private readonly maxWsPerIp: number;
+
+  // lobbyId -> ipHash (in-memory only, never persisted)
+  private readonly lobbyOwner = new Map<string, string>();
+  // ipHash -> Set<lobbyId>
+  private readonly ipLobbies = new Map<string, Set<string>>();
+  // connId -> ipHash
+  private readonly wsOwner = new Map<string, string>();
+  // ipHash -> Set<connId>
+  private readonly ipWs = new Map<string, Set<string>>();
+
+  constructor(opts: AbuseTrackerOptions = {}) {
+    this.createLimiter = new SlidingWindowRateLimiter(
+      opts.maxCreatePerMinPerIp ?? MAX_LOBBIES_CREATE_PER_MIN_PER_IP,
+      opts.createWindowMs ?? LOBBY_CREATE_WINDOW_MS
+    );
+    this.maxOpenLobbiesPerIp = opts.maxOpenLobbiesPerIp ?? MAX_OPEN_LOBBIES_PER_IP;
+    this.maxTotalOpenLobbies = opts.maxTotalOpenLobbies ?? MAX_TOTAL_OPEN_LOBBIES;
+    this.maxWsPerIp = opts.maxWsPerIp ?? MAX_WS_CONNS_PER_IP;
+  }
+
+  reserveLobby(
+    ipHash: string,
+    lobbyId: string,
+    totalKnownLobbies: number,
+    nowMs: number
+  ): { ok: true } | { ok: false; code: "rate"; msg: string } {
+    const effectiveTotal = Math.max(totalKnownLobbies, this.lobbyOwner.size);
+    if (effectiveTotal >= this.maxTotalOpenLobbies) {
+      return { ok: false, code: "rate", msg: "Sunucu lobi kapasitesi dolu" };
+    }
+    const owned = this.ipLobbies.get(ipHash);
+    if (owned && owned.size >= this.maxOpenLobbiesPerIp) {
+      return { ok: false, code: "rate", msg: `Aynı anda en fazla ${this.maxOpenLobbiesPerIp} açık lobi oluşturabilirsiniz` };
+    }
+    if (!this.createLimiter.allow(ipHash, nowMs)) {
+      return { ok: false, code: "rate", msg: "Dakikalık lobi oluşturma sınırı aşıldı" };
+    }
+
+    this.lobbyOwner.set(lobbyId, ipHash);
+    let set = this.ipLobbies.get(ipHash);
+    if (!set) {
+      set = new Set();
+      this.ipLobbies.set(ipHash, set);
+    }
+    set.add(lobbyId);
+    return { ok: true };
+  }
+
+  releaseLobby(lobbyId: string): void {
+    const ipHash = this.lobbyOwner.get(lobbyId);
+    if (!ipHash) return;
+    this.lobbyOwner.delete(lobbyId);
+    const set = this.ipLobbies.get(ipHash);
+    if (set) {
+      set.delete(lobbyId);
+      if (set.size === 0) this.ipLobbies.delete(ipHash);
+    }
+  }
+
+  pruneLobbiesNotIn(activeIds: ReadonlySet<string>): void {
+    for (const id of [...this.lobbyOwner.keys()]) {
+      if (!activeIds.has(id)) {
+        this.releaseLobby(id);
+      }
+    }
+  }
+
+  acquireWs(
+    ipHash: string,
+    connId: string
+  ): { ok: true } | { ok: false; code: "rate"; msg: string } {
+    if (this.wsOwner.has(connId)) {
+      return { ok: true };
+    }
+    const existing = this.ipWs.get(ipHash);
+    if (existing && existing.size >= this.maxWsPerIp) {
+      return { ok: false, code: "rate", msg: "IP başına en fazla 8 WebSocket bağlantısı açılabilir" };
+    }
+    this.wsOwner.set(connId, ipHash);
+    let set = this.ipWs.get(ipHash);
+    if (!set) {
+      set = new Set();
+      this.ipWs.set(ipHash, set);
+    }
+    set.add(connId);
+    return { ok: true };
+  }
+
+  releaseWs(connId: string): void {
+    const ipHash = this.wsOwner.get(connId);
+    if (!ipHash) return;
+    this.wsOwner.delete(connId);
+    const set = this.ipWs.get(ipHash);
+    if (set) {
+      set.delete(connId);
+      if (set.size === 0) this.ipWs.delete(ipHash);
+    }
+  }
+
+  get openLobbyCount(): number {
+    return this.lobbyOwner.size;
+  }
+
+  get activeWsCount(): number {
+    return this.wsOwner.size;
+  }
 }

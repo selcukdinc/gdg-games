@@ -18,6 +18,9 @@
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["LobbyIndex", "LobbyRoom"] }
   ],
+  "vars": {
+    "SERVER_VERSION": "1.1.0-dev"
+  },
   "routes": [{ "pattern": "games.selcukdinc.dev", "custom_domain": true }],
   "workers_dev": true,
   "preview_urls": true
