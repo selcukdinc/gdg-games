@@ -25,7 +25,9 @@ var _pending_left: Dictionary = {}  # from_f: int -> Array[int] (bot'a devredile
 
 var _local_tick_buf: Array = []     # yerel oyuncunun biriken tick komutları
 var _next_send_frame: int = 0
+var _latest_server_frame: int = -1   # alınan en büyük kesinleşmiş kare numarası
 var _pending_hash: String = ""
+var _pending_hash_frame: int = -1
 var _last_hash: String = ""
 var _last_hash_frame: int = -1
 
@@ -48,6 +50,8 @@ func setup_from_start(start_msg: Dictionary, p_local_slot: int) -> void:
 	_pending_left.clear()
 	_local_tick_buf.clear()
 	_pending_hash = ""
+	_pending_hash_frame = -1
+	_latest_server_frame = -1
 	_last_hash = ""
 	_last_hash_frame = -1
 	stall_ticks = 0
@@ -99,6 +103,7 @@ func push_frame(frame: int, commands_by_slot: Array) -> bool:
 		return false
 	if _frame_buffer.has(frame):
 		return false
+	_latest_server_frame = maxi(_latest_server_frame, frame)
 	_frame_buffer[frame] = commands_by_slot
 	return true
 
@@ -128,13 +133,35 @@ func record_local_tick(cmd: PlayerCommand) -> Dictionary:
 		return {}
 	var encoded := NetProtocol.encode_frame_commands(_local_tick_buf, ticks_per_frame)
 	_local_tick_buf.clear()
+	# Sunucu kesinleşmiş kareye gelen girdiyi geç sayıp atar. Sim takıldıysa (sahne yükleme, ağ boşluğu) yerel sayaç
+	# sunucunun gerisinde kalır ve sonraki tüm girdiler atılır; 1 kareden fazla gerideyse son alınan kare + input_delay'e
+	# yetiştir. 1 karelik payı tolere et: normal akışta hedef titremesin (girdi gecikmesi sabit kalsın).
+	var target := _next_send_frame
+	if target < _latest_server_frame + input_delay - 1:
+		target = _latest_server_frame + input_delay
 	var packet := {
-		"f": _next_send_frame,
+		"f": target,
 		"c": encoded,
+		"h": "",
+	}
+	_next_send_frame = target + 1
+	return packet
+
+
+## Senkron özeti hesaplandığı sim karesiyle etiketlenmiş ayrı bir paket olarak gider (yoksa {}).
+## Sunucu özetleri `f`'ye göre karşılaştırır; özet girdi hedef karesine iliştirilirse istemciler arası sim/gönderim
+## farkı (takılma, yükleme) farklı karelerin özetlerini karşılaştırıp yanlış `desync` üretir. Bu paket zaten
+## kesinleşmiş bir kareyi hedeflediğinden komutları geç sayılıp atılır; yalnız özet karşılaştırılır.
+func take_hash_packet() -> Dictionary:
+	if _pending_hash.is_empty():
+		return {}
+	var packet := {
+		"f": _pending_hash_frame,
+		"c": NetProtocol.encode_frame_commands([], ticks_per_frame),
 		"h": _pending_hash,
 	}
 	_pending_hash = ""
-	_next_send_frame += 1
+	_pending_hash_frame = -1
 	return packet
 
 
@@ -230,6 +257,7 @@ func _run_one_tick() -> int:
 			_last_hash = compute_state_hash(state)
 			_last_hash_frame = current_frame
 			_pending_hash = _last_hash
+			_pending_hash_frame = current_frame
 	return 1
 
 

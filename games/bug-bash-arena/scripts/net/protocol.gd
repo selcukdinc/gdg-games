@@ -192,6 +192,15 @@ static func msg_in(frame: int, cmds_encoded: Array, state_hash := "") -> String:
 	return encode_msg(d)
 
 
+## WebRTC el sıkışması (T-71): sunucu ev sahibi <-> misafir arasında opak olarak aktarır. k: offer|answer|ice|bye
+const SIG_KINDS := ["offer", "answer", "ice", "bye"]
+const MAX_SIG_DATA_LEN := 7 * 1024
+
+
+static func msg_sig(to_slot: int, kind: String, data: String) -> String:
+	return encode_msg({"t": "sig", "to": to_slot, "k": kind, "d": data})
+
+
 static func msg_emoji(key: String) -> String:
 	return encode_msg({"t": "emoji", "k": key})
 

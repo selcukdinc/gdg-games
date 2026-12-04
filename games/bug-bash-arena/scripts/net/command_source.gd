@@ -56,9 +56,21 @@ class Online extends CommandSource:
 		client.frame_received.connect(_on_frame)
 		client.catchup_received.connect(_on_catchup)
 		client.player_left.connect(_on_player_left)
+		_drain_backlog()
 
 	func is_online() -> bool:
 		return true
+
+	## Sahne yüklenirken (dinleyici yokken) gelen kareleri motora aktarır; aksi halde kare 0 kaybolur ve sim durur.
+	func _drain_backlog() -> void:
+		for msg: Dictionary in client.take_match_backlog():
+			match str(msg.get("t", "")):
+				"fr":
+					_on_frame(int(msg.get("f", 0)), msg.get("c", []))
+				"left":
+					_on_player_left(int(msg.get("slot", -1)), int(msg.get("from_f", 0)))
+				"catchup":
+					_on_catchup(int(msg.get("from_f", 0)), msg.get("frames", []), msg.get("events", []))
 
 	func send_initial_inputs() -> void:
 		if not is_instance_valid(client):
@@ -74,6 +86,9 @@ class Online extends CommandSource:
 		if not pkt.is_empty():
 			client.send_input(int(pkt["f"]), pkt["c"], str(pkt["h"]))
 		engine.step_tick()
+		var hpkt := engine.take_hash_packet()
+		if not hpkt.is_empty():
+			client.send_input(int(hpkt["f"]), hpkt["c"], str(hpkt["h"]))
 
 	func _on_frame(frame: int, commands: Array) -> void:
 		engine.push_frame(frame, commands)

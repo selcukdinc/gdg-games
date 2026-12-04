@@ -21,6 +21,8 @@ signal avatar_received(slot: int, tex: Texture2D)
 signal player_left(slot: int, from_frame: int)
 signal match_ended_net(reason: String)
 signal server_error(code: String, msg: String)
+## WebRTC el sıkışması (T-71): ev sahibi <-> misafir; k = offer|answer|ice|bye, d = opak metin (SDP / ICE JSON)
+signal sig_received(from_slot: int, kind: String, data: String)
 
 var base_url: String = ""
 var client_id: String = ""
@@ -52,6 +54,10 @@ var _reconnect_attempt := 0
 var _reconnect_timer := -1.0
 var _last_disconnect_code := 0
 var _last_disconnect_reason := ""
+## Maç başında `start` ile maç sahnesinin hazır olması arasında gelen `fr`/`left`/`catchup` mesajları.
+## Sahne yüklenirken dinleyici yoktur; bunlar atılırsa kare 0 hiç gelmez ve sim sonsuza dek durur (sayaç 3'te kalır).
+var _match_backlog: Array = []
+const MAX_MATCH_BACKLOG := 1200   # 60 sn @ 20 kare/sn; güvenlik sınırı
 
 
 func _ready() -> void:
@@ -311,6 +317,13 @@ func send_input(frame: int, cmds_encoded: Array, state_hash := "") -> void:
 	send_raw(NetProtocol.msg_in(frame, cmds_encoded, state_hash))
 
 
+func send_sig(to_slot: int, kind: String, data: String) -> bool:
+	if not NetProtocol.SIG_KINDS.has(kind) or data.length() > NetProtocol.MAX_SIG_DATA_LEN:
+		return false
+	send_raw(NetProtocol.msg_sig(to_slot, kind, data))
+	return true
+
+
 func send_emoji(key: String) -> void:
 	if NetProtocol.is_allowed_emoji(key):
 		send_raw(NetProtocol.msg_emoji(key))
@@ -380,10 +393,15 @@ func _on_raw_message(raw: String) -> void:
 			_prune_disconnected_avatars()
 			lobby_updated.emit(current_lobby)
 		"start":
+			_match_backlog.clear()
 			match_started.emit(msg)
 		"fr":
+			if frame_received.get_connections().is_empty():
+				_backlog_push(msg)
 			frame_received.emit(int(msg.get("f", 0)), msg.get("c", []))
 		"catchup":
+			if catchup_received.get_connections().is_empty():
+				_backlog_push(msg)
 			catchup_received.emit(int(msg.get("from_f", 0)), msg.get("frames", []), msg.get("events", []))
 		"emoji":
 			var k := str(msg.get("k", ""))
@@ -400,9 +418,16 @@ func _on_raw_message(raw: String) -> void:
 				if tex != null:
 					avatars[sl] = tex
 					avatar_received.emit(sl, tex)
+		"sig":
+			var kind := str(msg.get("k", ""))
+			if NetProtocol.SIG_KINDS.has(kind):
+				sig_received.emit(int(msg.get("from", -1)), kind, str(msg.get("d", "")))
 		"left":
+			if player_left.get_connections().is_empty():
+				_backlog_push(msg)
 			player_left.emit(int(msg.get("slot", -1)), int(msg.get("from_f", 0)))
 		"end":
+			_match_backlog.clear()
 			_fatal_server_err = true
 			match_ended_net.emit(str(msg.get("reason", "")))
 		"err":
@@ -410,6 +435,18 @@ func _on_raw_message(raw: String) -> void:
 			if err_code in ["bad_password", "not_found", "full", "version"]:
 				_fatal_server_err = true
 			server_error.emit(err_code, str(msg.get("msg", "Sunucu hatası.")))
+
+
+func _backlog_push(msg: Dictionary) -> void:
+	if _match_backlog.size() < MAX_MATCH_BACKLOG:
+		_match_backlog.append(msg)
+
+
+## Maç sahnesi kurulurken çağrılır: dinleyici yokken biriken maç mesajlarını (geliş sırasıyla) verir ve tamponu boşaltır.
+func take_match_backlog() -> Array:
+	var out := _match_backlog
+	_match_backlog = []
+	return out
 
 
 func _prune_disconnected_avatars() -> void:

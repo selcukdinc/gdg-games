@@ -10,6 +10,13 @@ export const MAX_AVATAR_MESSAGE_BYTES = 16 * 1024 + 512; // 16.5 KB raw JSON env
 export const MAX_AVATAR_DIM = 256; // px; 12 KB'lık sıkıştırılmış PNG/WebP/JPEG çözülünce dev bellek patlatamasın (istemci tarafı decompression bomb)
 export const AVATAR_COOLDOWN_MS = 10 * 1000; // 1 change per 10s per player
 export const MAX_MESSAGES_PER_SEC = 40;
+// WebRTC el sıkışması (P2P ev sahibi modu, T-71): SDP teklifi/yanıtı 2 KB'ı aşabilir.
+export const MAX_SIG_MESSAGE_BYTES = 8 * 1024;
+export const MAX_SIG_DATA_LEN = 7 * 1024;
+export const SIG_KINDS = ["offer", "answer", "ice", "bye"] as const;
+export type SigKind = (typeof SIG_KINDS)[number];
+export const SIG_MAX_PER_WINDOW = 80; // ICE adayları damla damla gelir; 10 sn'de 80 yeter
+export const SIG_WINDOW_MS = 10 * 1000;
 export const WS_CLOSE_AUTH = 4001;
 export const WS_CLOSE_RATE_LIMIT = 4008;
 export const WS_CLOSE_TOO_LATE = 4009;
@@ -84,6 +91,37 @@ export function isMessageWithinSizeLimit(raw: string | ArrayBuffer): boolean {
     return utf8ByteLength(raw) <= MAX_MESSAGE_BYTES;
   }
   return raw.byteLength <= MAX_MESSAGE_BYTES;
+}
+
+export function isMessageWithinSigLimit(raw: string | ArrayBuffer): boolean {
+  if (typeof raw === "string") {
+    return utf8ByteLength(raw) <= MAX_SIG_MESSAGE_BYTES;
+  }
+  return raw.byteLength <= MAX_SIG_MESSAGE_BYTES;
+}
+
+/** `sig` mesajı: `{t: "sig", to: slot, k: SigKind, d: string}`. Sunucu içeriğe bakmaz, yalnız biçimi doğrular. */
+export function validateSigMessage(
+  parsed: Record<string, unknown>
+): { ok: true; to: number; k: SigKind; d: string } | { ok: false; msg: string } {
+  const to = parsed.to;
+  if (typeof to !== "number" || !Number.isInteger(to) || to < 0 || to >= MAX_PLAYERS) {
+    return { ok: false, msg: "Geçersiz hedef slot" };
+  }
+  const k = parsed.k;
+  if (typeof k !== "string" || !(SIG_KINDS as readonly string[]).includes(k)) {
+    return { ok: false, msg: "Geçersiz sig türü" };
+  }
+  const d = parsed.d === undefined ? "" : parsed.d;
+  if (typeof d !== "string" || d.length > MAX_SIG_DATA_LEN) {
+    return { ok: false, msg: "Geçersiz sig verisi" };
+  }
+  return { ok: true, to, k: k as SigKind, d };
+}
+
+/** Yıldız topoloji: el sıkışması yalnız ev sahibi ile misafir arasında olur (misafirler birbirine bağlanmaz). */
+export function isSigPairAllowed(senderIsHost: boolean, targetIsHost: boolean, senderSlot: number, targetSlot: number): boolean {
+  return senderSlot !== targetSlot && senderIsHost !== targetIsHost;
 }
 
 export function isMessageWithinAvatarLimit(raw: string | ArrayBuffer): boolean {
