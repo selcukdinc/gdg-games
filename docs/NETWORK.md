@@ -156,3 +156,14 @@ python3 tools/net_e2e.py
 # Worker paketleme doğrulaması (canlıya yükleme yapmaz)
 npx --yes wrangler@4 deploy --dry-run --outdir /tmp/gdg-games-worker-dryrun
 ```
+
+
+## 10. P2P ev sahibi modu (T-71..T-79, taslak — ayrıntı: docs/P2P_HOST_PLAN.md)
+
+- Bekleme odasında ev sahibi her misafire WebRTC DataChannel açar (`sig` ile; teklif ev sahibinden). Ping 5 Hz (`{t:"p"|"po", ts}`).
+- Tüm misafirler hazırsa ev sahibi `start{mode:"p2p", tpf: 1|3, d}` yollar (RTT p95 ≤ 60 ms → tpf=1). DO seed/slotları üretir,
+  `start`'a `mode`, `host_slot`, `ticks_per_frame`, `input_delay` ekler ve **kare zamanlayıcısı çalıştırmaz**. Değilse bugünkü relay.
+- Kareyi ev sahibinin tarayıcısı (`HostAuthority`) kesinleştirir: ev sahibinin girdisi aynı tick'te, misafirinki `in{f,c}` ile.
+  Bağlantı mesajları: `in`, `h{f,h}` (özet, f = sim karesi), `fr`, `left`, `abort{reason}`.
+- Misafir bağlantısı koparsa slot bota devredilir; ev sahibi 30 sn sessiz kalırsa / bağlantı koparsa misafirde maç biter.
+- Web şablonunda `module_webrtc_enabled=yes` gerekir; desteklenmeyen ortamda (headless, eski şablon) otomatik relay. `?net=relay` P2P'yi kapatır.

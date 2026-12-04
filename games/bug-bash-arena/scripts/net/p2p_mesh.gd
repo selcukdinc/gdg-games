@@ -59,7 +59,8 @@ func _export_stats() -> void:
 		var l: NetLink = links[sl]
 		link_info[str(sl)] = {"open": l.is_open(), "rtt": rtt_ms(int(sl)), "p95": rtt_p95_ms(int(sl))}
 	var st := {"slot": client.my_slot, "host": client.is_host, "supported": is_supported(), "links": link_info,
-		"channel": "", "frame": -1, "stall": 0, "late": -1.0, "start": {}}
+		"channel": "", "frame": -1, "stall": 0, "late": -1.0,
+		"invite_url": str(client.current_lobby.get("invite_url", ""))}   # yalnız ev sahibinde dolu (arayüzdeki kopyala linki)
 	var ch := OnlineSession.match_channel
 	if ch != null:
 		st["channel"] = ch.kind()
