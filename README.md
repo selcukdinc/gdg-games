@@ -3,8 +3,13 @@
 GDG on Campus Selçuk University topluluğu için tarayıcıda kurulumsuz çalışan oyunların vitrini.
 
 - **Canlı adres:** https://games.selcukdinc.dev
-- **İlk oyun:** Merge Conflict (slug: `bug-bash-arena`), Godot 4 ile yapılmış 3D bomba arena oyunu. 1 kişi botlara karşı, 2–4 kişi aynı bilgisayarda oynanır.
-- **Kontroller:** [docs/CONTROLS.md](docs/CONTROLS.md) (klavye ve gamepad tablosu)
+- **İlk oyun:** Merge Conflict (slug: `bug-bash-arena`), Godot 4 ile yapılmış 3D bomba arena oyunu.
+  - Tek kişi botlara karşı; 2–4 kişi aynı bilgisayarda (klavye + gamepad) ya da tablette iki kişi dokunmatik.
+  - **Çevrimiçi:** 2–4 kişilik lobiler, davet linki, parolalı/özel oda, emoji, profil fotoğrafı; boş yerlere bot.
+  - **P2P ev sahibi modu:** lobiyi kuran oyuncunun tarayıcısı maçın sunucusu olur, misafirler ona doğrudan (WebRTC) bağlanır.
+    Aynı Wi-Fi'da ping neredeyse sıfıra iner; bağlantı kurulamazsa oyun kendiliğinden Cloudflare sunucusu üzerinden oynanır.
+  - Maç içinde kopan ya da sayfayı yenileyen oyuncu aynı davet linkiyle maça geri döner.
+- **Kontroller:** [docs/CONTROLS.md](docs/CONTROLS.md) (klavye, gamepad ve dokunmatik)
 
 > Bu proje GDG on Campus Selçuk University topluluk projesi için yapıldı; resmi GDG sitesi değildir.
 
@@ -16,7 +21,24 @@ GDG on Campus Selçuk University topluluğu için tarayıcıda kurulumsuz çalı
 
 - Statik vitrin sitesi (`site/`): build adımı ve framework yok. Oyun kartları `site/games.json` dosyasından üretilir.
 - Oyunlar (`games/<slug>/`): her oyun kendi Godot 4 projesidir ve kendi `game.json` kaydını taşır.
-- Araçlar (`tools/`): boyut kontrolü, link kontrolü ve `games.json` üretici.
+- Çevrimiçi sunucu (`server/`): aynı Cloudflare Worker içinde lobi API'si ve her lobi için bir Durable Object (WebSocket).
+- Araçlar (`tools/`): yerel CI, export, boyut/link kontrolü, ağ uçtan uca ve tarayıcı duman testleri, yayın.
+
+## Çevrimiçi mimari (kısa)
+
+Maç **kilit adımlı (lockstep)** çalışır: oyun durumu deterministiktir, ağdan yalnız oyuncu girdileri geçer, her tarayıcı aynı simülasyonu koşar.
+Girdileri toplayıp kareyi "kesinleştiren" bir otorite vardır; iki mod:
+
+| Mod | Otorite | Ne zaman |
+| --- | --- | --- |
+| **P2P (varsayılan)** | Ev sahibinin tarayıcısı (`HostAuthority`), misafirler WebRTC DataChannel ile bağlı | Bekleme odasında tüm misafirler ev sahibine doğrudan bağlanabildiyse |
+| **Relay** | Cloudflare Durable Object (`server/src/lobby_room.ts`) | P2P kurulamazsa (ör. ağ istemcileri birbirinden yalıtıyorsa) ya da `?net=relay` |
+
+- Sinyalleşme (WebRTC el sıkışması) mevcut lobi WebSocket'i üzerinden `sig` mesajıyla yapılır; Supabase/ek servis yok.
+- Odada misafir satırında **"P2P n ms"** görünüyorsa maç P2P oynanacaktır (n = ev sahibine doğrudan ping).
+- Ev sahibinin sekmesi maç boyunca **önde ve açık** kalmalı; arka plana alınırsa maç donar (misafirde "Ev sahibi bekleniyor").
+- Protokol: [docs/NETWORK.md](docs/NETWORK.md) (§10 P2P), plan ve kararlar: [docs/P2P_HOST_PLAN.md](docs/P2P_HOST_PLAN.md),
+  ölçümler: [docs/PERF_ONLINE.md](docs/PERF_ONLINE.md).
 
 ![Mobil vitrin görünümü](docs/img/site_mobile_375.webp)
 
@@ -42,7 +64,9 @@ Yeni bir oyun eklemek için [CONTRIBUTING.md](CONTRIBUTING.md) dosyasına bakın
 site/                  statik vitrin (index.html, games.json, assets/)
   games/<slug>/        CI burada oyunun web export'unu yerleştirir (repoda commit edilmez)
 games/<slug>/          Godot projeleri (project.godot, scenes/, scripts/, assets/, game.json)
-tools/                 check_size.py, check_links.py, build_games_json.py, export_web.sh
+  scripts/net/         lockstep, NetClient (lobi/WS), MatchChannel (relay/host/guest), P2PMesh, transport/ (WebRTC)
+server/                Cloudflare Worker + Durable Objects (TypeScript), test/ (node --test)
+tools/                 ci_local.sh, export_web.sh, build_site.sh, deploy_local.sh, net_e2e.py, p2p_smoke.py, smoke_v11.py …
 docs/                  ADR'ler, ASSET_SPEC.md, OWNERSHIP.md, CONTROLS.md
 .github/workflows/     GitHub Actions iş akışları (şu an kapalı; bkz. CI bölümü)
 ```
@@ -52,7 +76,17 @@ Oyun kontrolleri için [docs/CONTROLS.md](docs/CONTROLS.md) dosyasına bakın.
 
 ## Yerelde çalıştırma
 
-Siteyi yerelde açmak için Python 3 yeterlidir:
+Çevrimiçi dahil tam site (Worker + Durable Objects + statik dosyalar), önce `build/site` üretilir:
+
+```sh
+GODOT_WEB_TEMPLATE=<web şablonu zip> tools/build_site.sh
+npx wrangler@4 dev --assets build/site --port 8787     # http://127.0.0.1:8787
+```
+
+Aynı ağdaki telefonla denemek için `--ip 0.0.0.0` ekleyip bilgisayarın yerel IP'sini açın (WebRTC/ses için tarayıcılar
+güvenli bağlam ister; yerel IP'de çalışmayan özellik olursa canlı adresle deneyin).
+
+Yalnız vitrini açmak için Python 3 yeterlidir:
 
 ```sh
 python3 -m http.server -d site
@@ -66,7 +100,20 @@ Oyun sayfaları (`site/games/<slug>/`) yalnızca export edildikten sonra oluşur
 tools/export_web.sh
 ```
 
-> Godot sürümü [ADR-0001](docs/adr/ADR-0001-godot-surumu-ve-dil.md) ile sabitlenmiştir. Export için `GODOT_WEB_TEMPLATE` ortam değişkeni gerekebilir; ayrıntılar `tools/export_web.sh` içindedir.
+> Godot sürümü [ADR-0001](docs/adr/ADR-0001-godot-surumu-ve-dil.md) ile sabitlenmiştir.
+
+### Özel web şablonu
+
+Hazır Godot web şablonu 25 MiB dosya sınırını aştığı için modülleri kısılmış özel şablon kullanılır
+(`games/bug-bash-arena/custom.py`, ADR-0004). P2P modu için şablonda **WebRTC açık** olmalıdır (`module_webrtc_enabled = "yes"`);
+WebRTC'siz şablonla da oyun çalışır, yalnız her maç relay ile oynanır.
+
+```sh
+# Godot 4.7.2 kaynağı + emsdk 4.0.11 + scons (≈ 16 dk, M serisi Mac)
+scons platform=web target=template_release threads=no dlink_enabled=no \
+  optimize=size_extra lto=full production=yes profile=<repo>/games/bug-bash-arena/custom.py
+# çıktı: bin/godot.web.template_release.wasm32.nothreads.zip → GODOT_WEB_TEMPLATE
+```
 
 Export çıktısının boyutunu kontrol etmek için:
 
@@ -92,6 +139,10 @@ Her script `--help` ile kullanımını gösterir.
 
 GitHub Actions (`.github/workflows/`) şu an kapalıdır; fatura nedeniyle uzun süre kapalı kalacak. Workflow dosyaları silinmedi, Actions yeniden açıldığında kullanılabilir. Bu sürede kalıcı yol yerel araçlardır:
 
+- **Testler:** Godot GUT (`godot --headless --path games/bug-bash-arena -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`),
+  sunucu (`npm --prefix server test`), ağ uçtan uca (`python3 tools/net_e2e.py`, wrangler dev açıkken).
+- **P2P tarayıcı testi:** `python3 tools/p2p_smoke.py --headed --rejoin` (iki ayrı tarayıcı: lobi, davet, WebRTC bağlantısı, P2P maç,
+  kare hızı, geç girdi, sayfa yenileyip maça dönüş). `--relay` aynı akışı sunucu moduyla koşar.
 - **Birleştirmeden önce:** `sh tools/ci_local.sh` (GUT testleri, export, games.json, boyut, link ve smoke testi; ilk hatada durur, sonunda özet yazar). Hızlı kontrol için `sh tools/ci_local.sh --quick` (yalnız testler, games.json ve mevcut build çıktısı üzerinde boyut ve link).
 - **v1.1 tarayıcı regresyonu:** `npx wrangler dev --assets build/site --port 8787` (ayrı terminal; önce `sh tools/ci_local.sh` ile build/site üret), sonra `python3 tools/smoke_v11.py` (masaüstü, çevrimiçi, mobil 915×412, tablet 1180×820; konsol hatası 0; ekran görüntüleri `build/smoke_v11/`).
 - Canlıda: `python3 tools/smoke_v11.py --url https://games.selcukdinc.dev` (çevrimiçi senaryo canlıya geçici bir lobi açar); `--only desktop,mobile`, `--headed` (gerçek GPU) seçenekleri var.
@@ -103,6 +154,7 @@ GitHub Actions (`.github/workflows/`) şu an kapalıdır; fatura nedeniyle uzun 
 
 - Godot sürümü: 4.7.2 (stable). Renderer: Compatibility (WebGL 2). Dil: GDScript.
 - Web export tek iş parçacıklıdır (thread support kapalı); COOP/COEP başlıkları gerekmez.
+- Barındırma: Cloudflare Workers (statik varlıklar + `/api/*` Worker'a), lobiler Durable Object (SQLite, WebSocket Hibernation).
 - Tüm yollar göreli yazılmıştır. Site `/`, `/GDG-Games/` veya `/games/` alt yollarında değişiklik yapılmadan çalışmalıdır.
 - Boyut sınırları: hiçbir dosya 25 MiB'ı geçemez, `.pck` 15 MiB'ın altında olmalı, toplam gzip boyutu 20 MiB'ın altında olmalı.
 
