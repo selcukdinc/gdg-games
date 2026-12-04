@@ -258,12 +258,11 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
         this.sendJson(ws, { t: "ping", n });
       }
       // T-74: P2P maçta kare zamanlayıcısı yok; kopuş toleransı burada (1 sn) işlenir.
-      if (this.p2pMatch && this.machine.state === "playing") {
-        const grace = this.machine.checkGraceTimeouts(now);
-        if (grace.matchEnded) {
-          this.p2pMatch = false;
-          void this.syncIndex();
-        }
+      // T-80: P2P maçta bot devrine ev sahibi karar verir (30 sn); DO slotu süresiz ayırır, yalnız herkes gidince maçı bitirir.
+      if (this.p2pMatch && this.machine.state === "playing" && this.machine.connectedCount === 0) {
+        this.machine.endMatch();
+        this.p2pMatch = false;
+        void this.syncIndex();
       }
       // NETWORK §4: lobby broadcast every 1s for ping updates
       this.broadcastLobbyState();
@@ -443,7 +442,10 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
 
     // #86 race guard: recompute catchup AFTER socketsByClientId.set with NO await in between
     // so no finalized frame can slip between catchup and live `fr` broadcasts.
-    if (isPlaying && added.rejoined && this.machine.lastStartPayload && this.frameBuffer) {
+    if (isPlaying && added.rejoined && this.machine.lastStartPayload && this.p2pMatch) {
+      // T-80: P2P maça dönüş — kareler ev sahibinde; istemci `start` ile maç sahnesine geçer, eksikleri ev sahibinden ister
+      this.sendJson(ws, this.machine.lastStartPayload);
+    } else if (isPlaying && added.rejoined && this.machine.lastStartPayload && this.frameBuffer) {
       const fresh = this.frameBuffer.getCatchup(disconnectedAtFrame, att.requested_from_f);
       if (fresh && fresh.ok) {
         this.sendJson(ws, this.machine.lastStartPayload);

@@ -34,6 +34,7 @@ class Peer:
 			left.append(s)
 			eng.schedule_player_left(s, f))
 		ch.match_aborted.connect(func(r: String) -> void: aborted = r)
+		ch.catchup_received.connect(eng.apply_catchup)
 
 	func step(cmd: PlayerCommand) -> void:
 		ch.poll()
@@ -125,18 +126,77 @@ func test_guest_loads_late_catches_up_without_losing_frames() -> void:
 	assert_eq(guest.aborted, "")
 
 
-func test_guest_link_closed_bot_takeover_and_host_left_abort() -> void:
+func test_guest_link_lost_grace_then_bot_takeover_and_guest_gives_up() -> void:
 	var p := _pair(1, 3, 5)
 	var host: Peer = p[0]
 	var guest: Peer = p[1]
 	var links: Array = p[3]
 	_run(host, guest, p[2], 120)
-	(links[1] as LoopbackLink).close()   # misafir gitti
+	var hch := host.ch as MatchChannel.Host
+	var gch := guest.ch as MatchChannel.Guest
+	hch.guest_grace_ms = 100
+	gch.relink_timeout_ms = 100
+	(links[1] as LoopbackLink).close()   # bağlantı koptu
 	host.ch.poll()
-	assert_eq(host.left, [1], "ev sahibi misafir slotunu bota devretti")
-	assert_false((host.ch as MatchChannel.Host).authority.has_human(1))
 	guest.ch.poll()
-	assert_eq(guest.aborted, "host_left", "misafir tarafında bağlantı koptu → maç sonu")
+	assert_eq(host.left, [], "ev sahibi hemen bota devretmez (dönüş süresi)")
+	assert_eq(hch.lost_slots(), [1])
+	assert_eq(guest.aborted, "", "misafir hemen bitirmez, yeni bağlantı bekler")
+	assert_true(gch.is_reconnecting())
+	await wait_seconds(0.2)
+	host.ch.poll()
+	guest.ch.poll()
+	assert_eq(host.left, [1], "süre doldu → bot")
+	assert_eq(guest.aborted, "host_left", "misafir de vazgeçti")
+
+
+func test_guest_relinks_mid_match_and_stays_in_sync() -> void:
+	var p := _pair(1, 3, 5)
+	var host: Peer = p[0]
+	var guest: Peer = p[1]
+	var clock: Dictionary = p[2]
+	var links: Array = p[3]
+	_run(host, guest, clock, 200)
+	(links[1] as LoopbackLink).close()
+	host.ch.poll()
+	guest.ch.poll()
+	# Kopukken ev sahibi 1 sn oynar (misafirin girdileri boş)
+	for _i in 60:
+		clock["ms"] = int(clock["ms"]) + 17
+		host.step(PlayerCommand.new())
+	var nl := LoopbackLink.pair(clock, 5)
+	(host.ch as MatchChannel.Host).attach_guest(1, nl[0])
+	(guest.ch as MatchChannel.Guest).attach(nl[1])
+	var r := _run(host, guest, clock, 600)
+	assert_gt(int(r["checkpoints"]), 3, "yeniden bağlandıktan sonra özetler eşit")
+	assert_eq(host.left, [], "bota devredilmedi")
+	assert_eq(guest.aborted, "")
+	assert_eq(int((host.ch as MatchChannel.Host).stats["rejoins"]), 1)
+	assert_false((guest.ch as MatchChannel.Guest).is_reconnecting())
+
+
+func test_guest_reloads_page_rejoins_from_frame_0() -> void:
+	var p := _pair(1, 3, 5)
+	var host: Peer = p[0]
+	var guest: Peer = p[1]
+	var clock: Dictionary = p[2]
+	var links: Array = p[3]
+	_run(host, guest, clock, 300)
+	(links[1] as LoopbackLink).close()   # sayfa yenilendi: misafirin her şeyi gitti
+	host.ch.poll()
+	for _i in 30:
+		clock["ms"] = int(clock["ms"]) + 17
+		host.step(PlayerCommand.new())
+	# Yeni sayfa: aynı start, sıfır motor, bağlantısız Guest kanalı (P2PMesh.make_channel gibi)
+	var start := _start_msg(1, 3)
+	var fresh := Peer.new(start, 1, MatchChannel.Guest.new(null, 0))
+	var nl := LoopbackLink.pair(clock, 5)
+	(host.ch as MatchChannel.Host).attach_guest(1, nl[0])
+	(fresh.ch as MatchChannel.Guest).attach(nl[1])
+	var r := _run(host, fresh, clock, 600)
+	assert_gt(int(r["checkpoints"]), 3, "baştan yetişen misafir ev sahibiyle aynı durumda")
+	assert_eq(fresh.aborted, "")
+	assert_eq(host.left, [])
 
 
 func test_desync_detected_with_guest_slot() -> void:

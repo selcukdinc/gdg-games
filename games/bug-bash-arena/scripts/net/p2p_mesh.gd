@@ -6,6 +6,8 @@ class_name P2PMesh
 extends Node
 
 signal links_changed()
+## Bağlantı açıldı (maç sürerken de): OnlineSession bunu etkin MatchChannel'a iletir (yeniden bağlanma, T-80).
+signal link_opened(remote_slot: int, link: NetLink)
 
 const PING_INTERVAL_MS := 200
 const RTT_WINDOW := 20
@@ -102,22 +104,28 @@ func _on_lobby(lobby: Dictionary) -> void:
 		close_all()
 		return
 	var host_slot := host_slot_of(lobby)
-	var want: Dictionary = {}
+	var present: Dictionary = {}    # lobide kaydı olan (bağlı olmasa da: maç içinde dönebilir)
+	var connected: Dictionary = {}
 	if client.is_host:
 		for p: Dictionary in lobby.get("players", []):
 			var sl := int(p.get("slot", -1))
-			if sl != client.my_slot and bool(p.get("connected", true)):
-				want[sl] = true
+			if sl != client.my_slot:
+				present[sl] = true
+				if bool(p.get("connected", true)):
+					connected[sl] = true
 	elif host_slot >= 0:
-		want[host_slot] = true   # misafir: yalnız ev sahibine (bağlantıyı ev sahibi açar)
+		present[host_slot] = true   # misafir: yalnız ev sahibine (bağlantıyı ev sahibi açar)
 	for sl in links.keys():
-		if not want.has(sl):
+		if not present.has(sl):
 			_drop(int(sl))
 	if client.is_host:
 		var now := Time.get_ticks_msec()
-		for sl in want.keys():
+		for sl in connected.keys():
 			if not links.has(sl) and now >= int(_retry_at.get(sl, 0)):
 				_create(int(sl), true)
+	var ch := OnlineSession.match_channel
+	if ch is MatchChannel.Guest:
+		(ch as MatchChannel.Guest).check_host(lobby)
 
 
 func _create(remote_slot: int, offerer: bool) -> NetLink:
@@ -138,7 +146,8 @@ func _create(remote_slot: int, offerer: bool) -> NetLink:
 	link.closed.connect(_on_link_closed.bind(remote_slot))
 	link.opened.connect(func() -> void:
 		_fails.erase(remote_slot)
-		links_changed.emit())
+		links_changed.emit()
+		link_opened.emit(remote_slot, link))
 	links_changed.emit()
 	return link
 
@@ -263,6 +272,18 @@ func make_channel(start_msg: Dictionary) -> MatchChannel:
 		return MatchChannel.Host.new(start_msg, links.duplicate())
 	var host_slot := int(start_msg.get("host_slot", 0))
 	var link: NetLink = links.get(host_slot)
+	if link != null and not link.is_open():
+		link = null
+	# Bağlantı yoksa (sayfa yenilendi, maça yeniden katılım): kanal bekler, açılınca attach + eksik kareler
+	var gch := MatchChannel.Guest.new(link, host_slot)
 	if link == null:
-		link = LoopbackLink.new()   # kapalı bağlantı: Guest kanalı hemen "host_left" kuyruğa alır
-	return MatchChannel.Guest.new(link)
+		gch.relink_timeout_ms = 30000
+	return gch
+
+
+## Maç sürerken açılan bağlantıyı etkin kanala ver (yeniden bağlanma). OnlineSession bağlar.
+func route_to_channel(remote_slot: int, link: NetLink, ch: MatchChannel) -> void:
+	if ch is MatchChannel.Host:
+		(ch as MatchChannel.Host).attach_guest(remote_slot, link)
+	elif ch is MatchChannel.Guest and remote_slot == (ch as MatchChannel.Guest).host_slot:
+		(ch as MatchChannel.Guest).attach(link)

@@ -88,6 +88,7 @@ def main() -> int:
     ap.add_argument("--seconds", type=int, default=20)
     ap.add_argument("--relay", action="store_true", help="?net=relay: P2P kapalı (karşılaştırma)")
     ap.add_argument("--headed", action="store_true")
+    ap.add_argument("--rejoin", action="store_true", help="maç ortasında misafir sayfayı yeniler ve davet linkiyle döner")
     ap.add_argument("--load-timeout", type=int, default=90)
     args = ap.parse_args()
 
@@ -183,6 +184,25 @@ def main() -> int:
                 print(f"      P2P RTT ~{rtt} ms")
             host.shot("3_match")
             guest.shot("3_match")
+
+            if args.rejoin:
+                # Misafir sayfayı yeniler (aynı bağlam → aynı client_id) ve aynı davet linkiyle maça döner
+                guest.boot(base + GAME_PATH + "?" + params, args.load_timeout)
+                guest.key("Enter", 2500)
+                guest.key("Tab", 300)
+                guest.key("Enter", 3000)
+                back = wait_for(lambda: guest.stats().get("channel") == ("relay" if args.relay else "guest")
+                                and guest.stats().get("frame", -1) > 0, 40)
+                hs = host.stats()
+                caught = wait_for(lambda: abs(host.stats().get("frame", 0) - guest.stats().get("frame", 0)) < 30, 30)
+                hs, gs = host.stats(), guest.stats()
+                check("yenilenen misafir maça döndü ve yetişti", bool(back) and bool(caught),
+                      f"host frame={hs.get('frame')} guest frame={gs.get('frame')} kanal={gs.get('channel')}")
+                f1 = gs.get("frame", 0)
+                time.sleep(3)
+                gs = guest.stats()
+                check("dönüşten sonra kareler ilerliyor", gs.get("frame", 0) - f1 > 30, f"{gs.get('frame', 0) - f1} kare / 3 sn")
+                guest.shot("4_rejoined")
             errs = [e for e in host.errors + guest.errors if "favicon" not in e]
             check("konsol hatası yok", not errs, "; ".join(errs[:3]))
         finally:

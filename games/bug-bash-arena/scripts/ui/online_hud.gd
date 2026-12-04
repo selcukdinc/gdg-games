@@ -332,6 +332,13 @@ func _on_disconnected(code: int, reason: String) -> void:
 	if code == 4010:
 		_show_version_modal()
 		return
+	var ch := OnlineSession.match_channel
+	if ch != null and ch.kind() in ["host", "guest"]:
+		# P2P maç: kareler sunucudan geçmez; lobi bağlantısı koptu diye maç bitmez (bekleme odasına dönüş kapalı olur)
+		_was_reconnecting = false
+		if is_instance_valid(_reconnect_banner):
+			_reconnect_banner.visible = false
+		return
 	if not _was_reconnecting:
 		_net_sfx("lost")
 	_was_reconnecting = false
@@ -373,7 +380,8 @@ func _update_host_wait() -> void:
 		_host_wait_lbl.set_anchors_preset(Control.PRESET_CENTER_TOP)
 		_host_wait_lbl.position.y = 96
 		_root.add_child(_host_wait_lbl)
-	_host_wait_lbl.text = "Ev sahibi bekleniyor… (%d sn)" % int(silent / 1000.0)
+	var g := ch as MatchChannel.Guest
+	_host_wait_lbl.text = ("Ev sahibine yeniden bağlanılıyor… (%d sn)" if g.is_reconnecting() else "Ev sahibi bekleniyor… (%d sn)") % int(silent / 1000.0)
 	_host_wait_lbl.visible = true
 
 
