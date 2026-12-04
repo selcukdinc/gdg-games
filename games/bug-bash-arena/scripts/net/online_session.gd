@@ -10,6 +10,8 @@ static var mesh: P2PMesh = null
 ## Aktif maçın trafik kanalı (relay / P2P host / P2P guest); maç başında `start` ile kurulur.
 static var match_channel: MatchChannel = null
 static var start_msg: Dictionary = {}
+## Aktif maçın kilit adımlı motoru (yalnız tanı/ölçüm: window.__netStats)
+static var engine: LockstepEngine = null
 static var return_to_room: bool = false
 static var status_notice: String = ""
 
@@ -22,7 +24,10 @@ static func ensure_client(tree: SceneTree) -> NetClient:
 	tree.root.add_child(client)
 	mesh = P2PMesh.new()
 	mesh.name = "OnlineP2PMesh"
-	mesh.enabled = true   # P2P varsayılan; bağlanamazsa maç kendiliğinden relay ile başlar
+	# P2P varsayılan; bağlanamazsa maç kendiliğinden relay ile başlar. Karşılaştırma için ?net=relay zorlar.
+	mesh.enabled = true
+	if OS.has_feature("web"):
+		mesh.enabled = not bool(JavaScriptBridge.eval("location.search.indexOf('net=relay') >= 0", true))
 	tree.root.add_child(mesh)
 	mesh.setup(client)
 	return client
@@ -42,6 +47,7 @@ static func begin_match(p_client: NetClient, p_start_msg: Dictionary) -> void:
 
 static func end_match_to_room(notice := "") -> void:
 	active = false
+	engine = null
 	if match_channel != null:
 		match_channel.close()
 	match_channel = null
@@ -52,6 +58,7 @@ static func end_match_to_room(notice := "") -> void:
 
 static func clear_all() -> void:
 	active = false
+	engine = null
 	start_msg = {}
 	return_to_room = false
 	status_notice = ""

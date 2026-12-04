@@ -40,6 +40,38 @@ func is_supported() -> bool:
 
 func _process(_delta: float) -> void:
 	poll()
+	_export_stats()
+
+
+var _last_stats_ms := 0
+
+
+## Tanı ve ölçüm (T-79): web'de 0,5 sn'de bir window.__netStats (tools/p2p_smoke.py okur). İçerik yalnız sayılar.
+func _export_stats() -> void:
+	if not OS.has_feature("web") or client == null:
+		return
+	var now := Time.get_ticks_msec()
+	if now - _last_stats_ms < 500:
+		return
+	_last_stats_ms = now
+	var link_info := {}
+	for sl in links.keys():
+		var l: NetLink = links[sl]
+		link_info[str(sl)] = {"open": l.is_open(), "rtt": rtt_ms(int(sl)), "p95": rtt_p95_ms(int(sl))}
+	var st := {"slot": client.my_slot, "host": client.is_host, "supported": is_supported(), "links": link_info,
+		"channel": "", "frame": -1, "stall": 0, "late": -1.0, "start": {}}
+	var ch := OnlineSession.match_channel
+	if ch != null:
+		st["channel"] = ch.kind()
+		if ch is MatchChannel.Host:
+			st["late"] = (ch as MatchChannel.Host).late_ratio()
+	var eng := OnlineSession.engine
+	if OnlineSession.active and eng != null:
+		st["frame"] = eng.current_frame
+		st["stall"] = eng.stall_ticks
+		st["tpf"] = eng.ticks_per_frame
+		st["d"] = eng.input_delay
+	JavaScriptBridge.eval("window.__netStats = %s;" % JSON.stringify(st), true)
 
 
 ## Bağlantıları ilerletir ve ping yollar. MatchChannel da kendi poll'unda bağlantıları ilerletir; ikisi zararsızdır.

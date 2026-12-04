@@ -53,6 +53,7 @@ func _ready() -> void:
 	if OnlineSession.active and is_instance_valid(OnlineSession.client):
 		var src := CommandSource.Online.new(OnlineSession.client, OnlineSession.start_msg, 0, OnlineSession.match_channel)
 		command_source = src
+		OnlineSession.engine = src.engine
 		state = src.engine.state
 		bots = src.engine.bots
 		human_slots = {OnlineSession.client.my_slot: 0}
