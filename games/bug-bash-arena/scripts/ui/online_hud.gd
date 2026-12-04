@@ -222,6 +222,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _process(delta: float) -> void:
+	_update_host_wait()
 	var alive_bubbles: Array = []
 	for b: Dictionary in _bubbles:
 		b["age"] = float(b["age"]) + delta
@@ -351,6 +352,29 @@ func _on_server_error(code: String, msg: String) -> void:
 		_show_modal("Bağlantı Kesildi", "Çok fazla mesaj gönderildi.", false)
 	else:
 		_show_modal("Sunucu Hatası", msg, is_instance_valid(_client) and _client.is_ws_open())
+
+
+var _host_wait_lbl: Label
+
+
+## P2P misafir: ev sahibinden 1,5 sn kare gelmezse (sekmesi arka planda olabilir) bekleme yazısı. T-77
+func _update_host_wait() -> void:
+	var ch := OnlineSession.match_channel
+	var silent := 0
+	if ch is MatchChannel.Guest and _modal == null:
+		silent = (ch as MatchChannel.Guest).host_silent_ms()
+	if silent < 1500:
+		if is_instance_valid(_host_wait_lbl):
+			_host_wait_lbl.visible = false
+		return
+	if not is_instance_valid(_host_wait_lbl):
+		_host_wait_lbl = UiKit.text("", 24)
+		_host_wait_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_host_wait_lbl.set_anchors_preset(Control.PRESET_CENTER_TOP)
+		_host_wait_lbl.position.y = 96
+		_root.add_child(_host_wait_lbl)
+	_host_wait_lbl.text = "Ev sahibi bekleniyor… (%d sn)" % int(silent / 1000.0)
+	_host_wait_lbl.visible = true
 
 
 ## P2P maç sürdürülemez (T-73): ev sahibi bağlantısı koptu ya da durum sapması.

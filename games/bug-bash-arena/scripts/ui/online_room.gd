@@ -399,7 +399,7 @@ func _start_match() -> void:
 	if is_instance_valid(mesh) and mesh.ready_for_p2p(_lobby):
 		# Tüm misafirler ev sahibine doğrudan bağlı: kareyi bu tarayıcı kesinleştirir (T-74)
 		var prm := P2PMesh.choose_params(mesh.max_guest_rtt_p95(_lobby))
-		_status_lbl.text = "Maç başlatılıyor (P2P)..."
+		_status_lbl.text = "Maç başlatılıyor (P2P). Ev sahibisin: maç boyunca bu sekme önde ve açık kalmalı."
 		_client.send_start_p2p(int(prm["tpf"]), int(prm["d"]))
 		return
 	_status_lbl.text = "Maç başlatılıyor..."

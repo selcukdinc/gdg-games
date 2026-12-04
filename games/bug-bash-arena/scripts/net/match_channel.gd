@@ -207,7 +207,11 @@ class Host extends MatchChannel:
 # ======================================================================== Guest (P2P misafir)
 
 class Guest extends MatchChannel:
+	## Ev sahibinden bu kadar süre kare gelmezse maç biter (sekme arka planda / makine uyudu). T-77
+	var host_timeout_ms := 30000
 	var link: NetLink
+	var _last_fr_ms := -1
+	var _timed_out := false
 
 	func _init(p_link: NetLink) -> void:
 		link = p_link
@@ -227,10 +231,20 @@ class Guest extends MatchChannel:
 
 	func _pump() -> void:
 		link.poll()
+		if not _timed_out and host_silent_ms() > host_timeout_ms:
+			_timed_out = true
+			_queue({"t": "abort", "reason": "host_left"})
+
+	## Son kareden beri geçen süre (ms); henüz kare gelmediyse 0. HUD "Ev sahibi bekleniyor" için.
+	func host_silent_ms() -> int:
+		return 0 if _last_fr_ms < 0 else Time.get_ticks_msec() - _last_fr_ms
 
 	func _on_msg(msg: Dictionary) -> void:
 		match str(msg.get("t", "")):
-			"fr", "left", "abort":
+			"fr":
+				_last_fr_ms = Time.get_ticks_msec()
+				_queue(msg)
+			"left", "abort":
 				_queue(msg)
 
 	func _on_closed(_reason: String) -> void:

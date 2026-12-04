@@ -155,3 +155,17 @@ func test_initial_link_missing_guest_dropped_at_frame_0() -> void:
 	ch.player_left.connect(func(s: int, f: int) -> void: left.append([s, f]))
 	ch.poll()
 	assert_eq(left, [[1, 0]], "bağlantısız misafir kare 0'dan bot")
+
+
+func test_guest_times_out_when_host_goes_silent() -> void:
+	var p := _pair(1, 3, 0)
+	var host: Peer = p[0]
+	var guest: Peer = p[1]
+	_run(host, guest, p[2], 30)
+	var gch := guest.ch as MatchChannel.Guest
+	gch.host_timeout_ms = 150
+	assert_lt(gch.host_silent_ms(), 150)
+	await wait_seconds(0.25)   # ev sahibi sekmesi arka planda: kare yok
+	assert_gt(gch.host_silent_ms(), 150)
+	guest.ch.poll()
+	assert_eq(guest.aborted, "host_left")
