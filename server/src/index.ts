@@ -30,6 +30,8 @@ export interface Env {
   LOBBY_INDEX: DurableObjectNamespace;
   LOBBY_ROOM: DurableObjectNamespace;
   SERVER_VERSION?: string;
+  TURN_KEY_ID?: string;
+  TURN_KEY_API_TOKEN?: string;
 }
 
 async function getClientIpHash(request: Request): Promise<string> {

@@ -199,6 +199,39 @@ static func msg_in(frame: int, cmds_encoded: Array, state_hash := "") -> String:
 
 ## WebRTC el sıkışması (T-71): sunucu ev sahibi <-> misafir arasında opak olarak aktarır. k: offer|answer|ice|bye
 const SIG_KINDS := ["offer", "answer", "ice", "bye"]
+const MAX_ICE_SERVERS := 4
+const MAX_ICE_URLS := 8
+
+
+## T-81: sunucunun `ice{servers}` listesini doğrular (yalnız stun:/turn:/turns: ve metin kimlik).
+## RTCPeerConnection'a doğrudan gideceği için bilinmeyen alanlar atılır.
+static func sanitize_ice_servers(v: Variant) -> Array:
+	var out: Array = []
+	if not (v is Array):
+		return out
+	for entry: Variant in v:
+		if out.size() >= MAX_ICE_SERVERS or not (entry is Dictionary):
+			continue
+		var e: Dictionary = entry
+		var urls: Array = []
+		var raw: Variant = e.get("urls", [])
+		if raw is String:
+			raw = [raw]
+		if raw is Array:
+			for u: Variant in raw:
+				var us := str(u) if u is String else ""
+				if (us.begins_with("stun:") or us.begins_with("turn:") or us.begins_with("turns:")) and urls.size() < MAX_ICE_URLS:
+					urls.append(us)
+		if urls.is_empty():
+			continue
+		var s := {"urls": urls}
+		if e.get("username") is String and e.get("credential") is String:
+			s["username"] = e["username"]
+			s["credential"] = e["credential"]
+		elif urls.any(func(x: String) -> bool: return x.begins_with("turn")):
+			continue
+		out.append(s)
+	return out
 const MAX_SIG_DATA_LEN := 7 * 1024
 
 

@@ -20,6 +20,8 @@ var client: NetClient
 var link_factory: Callable
 ## Kapalıysa her maç relay (ör. "Yalnız sunucu" ayarı ya da desteklenmeyen platform).
 var enabled := true
+## ?net=turn: yalnız TURN (tanı/test). Sunucu TURN vermezse bağlantı kurulamaz → relay.
+var relay_only := false
 
 var links: Dictionary = {}          # uzak slot -> NetLink
 var _rtt: Dictionary = {}           # uzak slot -> Array[float]
@@ -64,7 +66,8 @@ func _export_stats() -> void:
 		link_info[str(sl)] = {"open": l.is_open(), "rtt": rtt_ms(int(sl)), "p95": rtt_p95_ms(int(sl))}
 	var st := {"slot": client.my_slot, "host": client.is_host, "supported": is_supported(), "links": link_info,
 		"channel": "", "frame": -1, "stall": 0, "late": -1.0,
-		"invite_url": str(client.current_lobby.get("invite_url", "")), "diag": diag}   # yalnız ev sahibinde dolu (arayüzdeki kopyala linki)
+		"invite_url": str(client.current_lobby.get("invite_url", "")), "diag": diag,
+		"turn": has_turn(), "relay_only": relay_only}   # yalnız ev sahibinde dolu (arayüzdeki kopyala linki)
 	var ch := OnlineSession.match_channel
 	if ch != null:
 		st["channel"] = ch.kind()
@@ -140,7 +143,7 @@ func _create(remote_slot: int, offerer: bool) -> NetLink:
 			if is_instance_valid(client):
 				diag["sig_out"] = int(diag["sig_out"]) + 1
 				client.send_sig(remote_slot, k, d))
-		if not rtc.start(offerer):
+		if not rtc.start(offerer, ice_config(), relay_only):
 			return null
 		link = rtc
 	links[remote_slot] = link
@@ -154,6 +157,25 @@ func _create(remote_slot: int, offerer: bool) -> NetLink:
 		link_opened.emit(remote_slot, link))
 	links_changed.emit()
 	return link
+
+
+## Sunucunun ICE listesi (TURN dahil) varsa o, yoksa varsayılan STUN. Google STUN yedek olarak eklenir.
+func ice_config() -> Array:
+	if client == null or client.ice_servers.is_empty():
+		return RtcLink.DEFAULT_ICE
+	var out := client.ice_servers.duplicate(true)
+	out.append({"urls": ["stun:stun.l.google.com:19302"]})
+	return out
+
+
+func has_turn() -> bool:
+	if client == null:
+		return false
+	for s: Dictionary in client.ice_servers:
+		for u: String in s.get("urls", []):
+			if u.begins_with("turn"):
+				return true
+	return false
 
 
 func _drop(remote_slot: int) -> void:

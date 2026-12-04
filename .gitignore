@@ -12,3 +12,6 @@ server/dist/
 .DS_Store
 .nodeterm/
 *.zip
+
+# wrangler dev yerel gizli değerleri (TURN_KEY_ID / TURN_KEY_API_TOKEN)
+.dev.vars
