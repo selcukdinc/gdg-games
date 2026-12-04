@@ -27,6 +27,8 @@ var _retry_at: Dictionary = {}      # uzak slot -> en erken yeniden deneme (ms);
 var _fails: Dictionary = {}         # uzak slot -> art arda başarısızlık
 var _last_ping_ms := 0
 var _ping_n := 0
+## Tanı (window.__netStats.diag): sig sayıları ve son kopma nedeni
+var diag := {"sig_out": 0, "sig_in": 0, "created": 0, "last_fail": "", "fails": 0}
 
 
 func setup(p_client: NetClient) -> void:
@@ -62,7 +64,7 @@ func _export_stats() -> void:
 		link_info[str(sl)] = {"open": l.is_open(), "rtt": rtt_ms(int(sl)), "p95": rtt_p95_ms(int(sl))}
 	var st := {"slot": client.my_slot, "host": client.is_host, "supported": is_supported(), "links": link_info,
 		"channel": "", "frame": -1, "stall": 0, "late": -1.0,
-		"invite_url": str(client.current_lobby.get("invite_url", ""))}   # yalnız ev sahibinde dolu (arayüzdeki kopyala linki)
+		"invite_url": str(client.current_lobby.get("invite_url", "")), "diag": diag}   # yalnız ev sahibinde dolu (arayüzdeki kopyala linki)
 	var ch := OnlineSession.match_channel
 	if ch != null:
 		st["channel"] = ch.kind()
@@ -136,11 +138,13 @@ func _create(remote_slot: int, offerer: bool) -> NetLink:
 		var rtc := RtcLink.new()
 		rtc.sig_out.connect(func(k: String, d: String) -> void:
 			if is_instance_valid(client):
+				diag["sig_out"] = int(diag["sig_out"]) + 1
 				client.send_sig(remote_slot, k, d))
 		if not rtc.start(offerer):
 			return null
 		link = rtc
 	links[remote_slot] = link
+	diag["created"] = int(diag["created"]) + 1
 	_rtt[remote_slot] = []
 	link.message.connect(_on_link_msg.bind(remote_slot))
 	link.closed.connect(_on_link_closed.bind(remote_slot))
@@ -167,6 +171,7 @@ func close_all() -> void:
 
 
 func _on_sig(from_slot: int, kind: String, data: String) -> void:
+	diag["sig_in"] = int(diag["sig_in"]) + 1
 	if not enabled or not is_supported():
 		return
 	if not links.has(from_slot):
@@ -196,7 +201,9 @@ func _on_link_msg(msg: Dictionary, remote_slot: int) -> void:
 			_rtt[remote_slot] = arr
 
 
-func _on_link_closed(_reason: String, remote_slot: int) -> void:
+func _on_link_closed(reason: String, remote_slot: int) -> void:
+	diag["last_fail"] = reason
+	diag["fails"] = int(diag["fails"]) + 1
 	if links.has(remote_slot):
 		links.erase(remote_slot)
 		_rtt.erase(remote_slot)

@@ -37,11 +37,29 @@ class Browser:
             launch += ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
         self.browser = pw.chromium.launch(headless=not args.headed, args=launch)
         self.ctx = self.browser.new_context(viewport={"width": VIEWPORT[0], "height": VIEWPORT[1]})
+        # WebRTC tanısı: her RTCPeerConnection olayını konsola yaz (<ad>_console.txt)
+        self.ctx.add_init_script("""
+(() => { const O = window.RTCPeerConnection; if (!O) return;
+  window.RTCPeerConnection = function(cfg) { const pc = new O(cfg); const id = Math.random().toString(36).slice(2,6);
+    console.log('[rtc '+id+'] new '+JSON.stringify(cfg));
+    pc.addEventListener('icecandidate', e => console.log('[rtc '+id+'] cand '+(e.candidate ? e.candidate.candidate : 'END')));
+    pc.addEventListener('icecandidateerror', e => console.log('[rtc '+id+'] canderr '+e.url+' '+e.errorCode+' '+e.errorText));
+    pc.addEventListener('iceconnectionstatechange', () => console.log('[rtc '+id+'] ice '+pc.iceConnectionState));
+    pc.addEventListener('connectionstatechange', () => console.log('[rtc '+id+'] conn '+pc.connectionState));
+    const sr = pc.setRemoteDescription.bind(pc);
+    pc.setRemoteDescription = d => { console.log('[rtc '+id+'] setRemote '+(d && d.type)); return sr(d).catch(err => { console.log('[rtc '+id+'] setRemote ERR '+err); throw err; }); };
+    const ai = pc.addIceCandidate.bind(pc);
+    pc.addIceCandidate = c => { console.log('[rtc '+id+'] addIce '+(c && c.candidate)); return ai(c).catch(err => { console.log('[rtc '+id+'] addIce ERR '+err); throw err; }); };
+    return pc; };
+  window.RTCPeerConnection.prototype = O.prototype;
+})();""")
         self.page = self.ctx.new_page()
         self.name = name
         self.out_dir = out_dir
         self.errors: list[str] = []
-        self.page.on("console", lambda m: self.errors.append(m.text[:200]) if m.type == "error" else None)
+        self.log: list[str] = []
+        self.page.on("console", lambda m: (self.log.append(f"[{m.type}] {m.text[:300]}"),
+                                           self.errors.append(m.text[:200]) if m.type == "error" else None))
         self.page.on("pageerror", lambda e: self.errors.append(f"pageerror: {e}"))
 
     def boot(self, url: str, timeout_s: int) -> None:
@@ -69,6 +87,8 @@ class Browser:
             return {}
 
     def close(self) -> None:
+        with open(os.path.join(self.out_dir, f"{self.name}_console.txt"), "w") as fh:
+            fh.write("\n".join(self.log))
         self.browser.close()
 
 
@@ -149,7 +169,8 @@ def main() -> int:
                                               for v in host.stats().get("links", {}).values()), 25)
                 hs = host.stats()
                 check("WebRTC bağlantısı kuruldu (bekleme odası)", bool(linked),
-                      f"desteklenir={hs.get('supported')} links={json.dumps(hs.get('links'))}")
+                      f"desteklenir={hs.get('supported')} links={json.dumps(hs.get('links'))} "
+                      f"diag host={json.dumps(hs.get('diag'))} guest={json.dumps(guest.stats().get('diag'))}")
                 time.sleep(1.5)   # ≥ 3 RTT örneği
             host.shot("2_room_linked")
 
