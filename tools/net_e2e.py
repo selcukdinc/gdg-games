@@ -479,6 +479,19 @@ def run_e2e(base_url: str) -> None:
             assert em_guest == {"t": "emoji", "slot": 0, "k": "dash_wave"}
             print("[OK] Emoji broadcast received by both clients")
 
+            # 9b. WebRTC signaling relay (T-71): host <-> guest only, opaque, > 2 KB allowed up to 8 KB
+            big_sdp = "v=0\r\n" + "a=x\r\n" * 700  # ~3.5 KB (genel 2 KB sınırını aşar)
+            ws_host.send_json({"t": "sig", "to": 1, "k": "offer", "d": big_sdp})
+            sig_g = recv_until(ws_guest, lambda m: m.get("t") == "sig")
+            assert sig_g == {"t": "sig", "from": 0, "k": "offer", "d": big_sdp}, f"sig relay mismatch: {str(sig_g)[:120]}"
+            ws_guest.send_json({"t": "sig", "to": 0, "k": "answer", "d": "v=0 ans"})
+            sig_h = recv_until(ws_host, lambda m: m.get("t") == "sig")
+            assert sig_h == {"t": "sig", "from": 1, "k": "answer", "d": "v=0 ans"}
+            ws_guest.send_json({"t": "sig", "to": 1, "k": "ice", "d": "{}"})
+            sig_err = recv_until(ws_guest, lambda m: m.get("t") == "err")
+            assert sig_err["code"] == "bad_msg", f"self-sig not rejected: {sig_err}"
+            print("[OK] sig relay host<->guest (3.5 KB offer), self-target rejected")
+
             # 10. Start match & exchange 100 frames (f = 0..99)
             ws_host.send_json({"t": "start"})
             start_h = recv_until(ws_host, lambda m: m.get("t") == "start")
