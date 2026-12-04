@@ -12,7 +12,8 @@ const PC_FAILED := 4
 const PC_CLOSED := 5
 const CH_OPEN := 1
 const CH_CLOSED := 3
-const CONNECT_TIMEOUT_MS := 10000
+## TURN üzerinden (özellikle TCP/TLS 443) kurulum daha uzun sürebilir
+const CONNECT_TIMEOUT_MS := 15000
 
 var offerer := false
 var _pc: Object = null
@@ -31,13 +32,17 @@ func kind() -> String:
 	return "rtc"
 
 
-func start(p_offerer: bool, ice_servers: Array = DEFAULT_ICE) -> bool:
+## relay_only: yalnız TURN adayları (iceTransportPolicy "relay"); ?net=turn tanı/test bayrağı.
+func start(p_offerer: bool, ice_servers: Array = DEFAULT_ICE, relay_only := false) -> bool:
 	offerer = p_offerer
 	_started_ms = Time.get_ticks_msec()
 	_pc = ClassDB.instantiate("WebRTCPeerConnection")
 	if _pc == null:
 		return false
-	if int(_pc.call("initialize", {"iceServers": ice_servers})) != OK:
+	var cfg := {"iceServers": ice_servers}
+	if relay_only:
+		cfg["iceTransportPolicy"] = "relay"
+	if int(_pc.call("initialize", cfg)) != OK:
 		return false
 	_pc.connect("session_description_created", _on_sdp)
 	_pc.connect("ice_candidate_created", _on_ice)

@@ -23,6 +23,8 @@ signal match_ended_net(reason: String)
 signal server_error(code: String, msg: String)
 ## WebRTC el sıkışması (T-71): ev sahibi <-> misafir; k = offer|answer|ice|bye, d = opak metin (SDP / ICE JSON)
 signal sig_received(from_slot: int, kind: String, data: String)
+## T-81: sunucu TURN kimliği yolladı (welcome'dan hemen sonra; TURN yapılandırılmamışsa hiç gelmez)
+signal ice_servers_received(servers: Array)
 
 var base_url: String = ""
 var client_id: String = ""
@@ -34,6 +36,8 @@ var current_lobby_id: String = ""
 var current_lobby: Dictionary = {}
 ## Aktif odadaki oyuncu profil fotoğrafları (slot -> ImageTexture)
 var avatars: Dictionary = {}
+## Sunucudan gelen ICE sunucuları (TURN dahil, süreli). Boşsa RtcLink varsayılan STUN'u kullanır.
+var ice_servers: Array = []
 ## Boşsa NetProtocol.build_id() kullanılır; testlerde sürüm uyuşmazlığı simülasyonu için ezilebilir.
 var client_version: String = ""
 
@@ -422,6 +426,11 @@ func _on_raw_message(raw: String) -> void:
 				if tex != null:
 					avatars[sl] = tex
 					avatar_received.emit(sl, tex)
+		"ice":
+			var servers := NetProtocol.sanitize_ice_servers(msg.get("servers", []))
+			if not servers.is_empty():
+				ice_servers = servers
+				ice_servers_received.emit(servers)
 		"sig":
 			var kind := str(msg.get("k", ""))
 			if NetProtocol.SIG_KINDS.has(kind):

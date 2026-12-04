@@ -28,6 +28,7 @@ static func ensure_client(tree: SceneTree) -> NetClient:
 	mesh.enabled = true
 	if OS.has_feature("web"):
 		mesh.enabled = not bool(JavaScriptBridge.eval("location.search.indexOf('net=relay') >= 0", true))
+		mesh.relay_only = bool(JavaScriptBridge.eval("location.search.indexOf('net=turn') >= 0", true))
 	tree.root.add_child(mesh)
 	mesh.setup(client)
 	mesh.link_opened.connect(func(sl: int, link: NetLink) -> void:

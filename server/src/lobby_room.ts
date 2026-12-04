@@ -1,6 +1,7 @@
 // LobbyRoom Durable Object (SQLite-backed, WebSocket Hibernation API).
 // Manages a single lobby's waiting room, auth, ping/RTT, emoji relay, lockstep frames, and idle timeout.
 
+import { TurnCredentialCache, type TurnEnv } from "./turn.js";
 import { DurableObject } from "cloudflare:workers";
 import { checkJoinAuth, generateSalt, hashPassword } from "./auth.js";
 import { FrameBuffer, validateFrameCmds, type CatchupLeftEvent } from "./frame.js";
@@ -40,7 +41,7 @@ import {
   type SettingsPatch,
 } from "./lobby_state.js";
 
-export interface RoomEnv {
+export interface RoomEnv extends TurnEnv {
   LOBBY_INDEX: DurableObjectNamespace;
 }
 
@@ -70,6 +71,7 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
   private pingTimer: ReturnType<typeof setInterval> | null = null;
 
   private readonly socketsByClientId = new Map<string, WebSocket>();
+  private readonly turnCache = new TurnCredentialCache();
   private readonly pendingAuthTimers = new Map<WebSocket, ReturnType<typeof setTimeout>>();
   // 3 sn pencere: ort. 40 msg/sn, ama ~1,2 sn ağ takılmasından sonra biriken `in` patlamasını tolere eder (T-58c)
   private readonly msgRateLimiter = new SlidingWindowRateLimiter(MAX_MESSAGES_PER_SEC * MSG_RATE_WINDOW_SEC, MSG_RATE_WINDOW_SEC * 1000);
@@ -434,6 +436,9 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
       },
       lobby: this.machine.toLobbyState(added.player.host),
     });
+
+    // T-81: TURN kimlikleri welcome'ı bekletmeden ayrı mesajla (yalnız lobi üyesine)
+    void this.sendIceServers(ws);
 
     // Send existing players' in-memory avatars individually right after welcome
     for (const av of this.machine.getAvatars()) {
@@ -1014,6 +1019,15 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
       default: {
         this.sendErr(ws, "bad_msg", `Bilinmeyen mesaj türü: ${t}`);
       }
+    }
+  }
+
+  private async sendIceServers(ws: WebSocket): Promise<void> {
+    try {
+      const servers = await this.turnCache.get(this.env, Date.now());
+      if (servers.length > 0) this.sendJson(ws, { t: "ice", servers });
+    } catch {
+      // TURN yoksa STUN ile devam
     }
   }
 

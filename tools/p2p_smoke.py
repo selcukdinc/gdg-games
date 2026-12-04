@@ -108,6 +108,8 @@ def main() -> int:
     ap.add_argument("--seconds", type=int, default=20)
     ap.add_argument("--relay", action="store_true", help="?net=relay: P2P kapalı (karşılaştırma)")
     ap.add_argument("--headed", action="store_true")
+    ap.add_argument("--turn-only", action="store_true",
+                    help="?net=turn: yalnız TURN adayları (sunucuda TURN anahtarı gerekir; canlıda)")
     ap.add_argument("--rejoin", action="store_true", help="maç ortasında misafir sayfayı yeniler ve davet linkiyle döner")
     ap.add_argument("--load-timeout", type=int, default=90)
     args = ap.parse_args()
@@ -118,7 +120,8 @@ def main() -> int:
     out_dir = os.path.join(root, "build", "p2p_smoke")
     os.makedirs(out_dir, exist_ok=True)
     base = args.url.rstrip("/")
-    q = "?net=relay" if args.relay else ""
+    net = "net=relay" if args.relay else ("net=turn" if args.turn_only else "")
+    q = "?" + net if net else ""
     ne.wait_for_health(base)
     _, before = ne.http_json(base, "GET", "/api/lobbies")
     old_ids = {lob["id"] for lob in before.get("lobbies", [])}
@@ -153,7 +156,7 @@ def main() -> int:
                 return 1
 
             # Misafir: davet linki → açılış → katılma ekranı → Katıl
-            params = ("net=relay&" if args.relay else "") + f"join={lobby_id}&invite={invite}"
+            params = (net + "&" if net else "") + f"join={lobby_id}&invite={invite}"
             guest.boot(base + GAME_PATH + "?" + params, args.load_timeout)
             guest.key("Enter", 2500)
             guest.shot("1_join")
@@ -169,7 +172,7 @@ def main() -> int:
                                               for v in host.stats().get("links", {}).values()), 25)
                 hs = host.stats()
                 check("WebRTC bağlantısı kuruldu (bekleme odası)", bool(linked),
-                      f"desteklenir={hs.get('supported')} links={json.dumps(hs.get('links'))} "
+                      f"desteklenir={hs.get('supported')} turn={hs.get('turn')} links={json.dumps(hs.get('links'))} "
                       f"diag host={json.dumps(hs.get('diag'))} guest={json.dumps(guest.stats().get('diag'))}")
                 time.sleep(1.5)   # ≥ 3 RTT örneği
             host.shot("2_room_linked")

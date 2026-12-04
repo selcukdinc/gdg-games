@@ -8,6 +8,8 @@ const VERSION := "1.1.0-fake"
 var lobbies: Dictionary = {}        # id -> Dictionary (lobi durumu)
 var accept_connections: bool = true # testlerde geçici ağ kesintisi simülasyonu için
 var avatar_rate_limit_ms: int = 10000
+## T-81: sunucunun TURN kimliği (lobby_room.ts sendIceServers gibi welcome'dan sonra `ice`); boşsa gönderilmez
+var ice_servers: Array = []
 var _next_id := 1
 var _next_seed := 100001
 
@@ -133,6 +135,8 @@ func connect_client(lobby_id: String, params: Dictionary, on_msg: Callable) -> D
 		"lobby": _lobby_state_for(lob, make_host),
 	}
 	on_msg.call(JSON.stringify(welcome))
+	if not ice_servers.is_empty():
+		on_msg.call(JSON.stringify({"t": "ice", "servers": ice_servers}))
 	# NETWORK §6a: welcome hemen ardından mevcut avatarları tek tek gönder
 	for av_slot in (lob["avatars"] as Dictionary).keys():
 		on_msg.call(JSON.stringify({"t": "avatar", "slot": int(av_slot), "data": str(lob["avatars"][av_slot])}))

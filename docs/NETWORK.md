@@ -167,3 +167,13 @@ npx --yes wrangler@4 deploy --dry-run --outdir /tmp/gdg-games-worker-dryrun
   Bağlantı mesajları: `in`, `h{f,h}` (özet, f = sim karesi), `fr`, `left`, `abort{reason}`.
 - Misafir bağlantısı koparsa slot bota devredilir; ev sahibi 30 sn sessiz kalırsa / bağlantı koparsa misafirde maç biter.
 - Web şablonunda `module_webrtc_enabled=yes` gerekir; desteklenmeyen ortamda (headless, eski şablon) otomatik relay. `?net=relay` P2P'yi kapatır.
+
+### 10.1 TURN (T-81)
+
+- Worker'da gizli değerler: `TURN_KEY_ID`, `TURN_KEY_API_TOKEN` (`npx wrangler secret put …`; yerelde `.dev.vars`, repoya girmez).
+- DO, `welcome`'dan hemen sonra (beklemeden) `{t:"ice", servers:[{urls:[…], username?, credential?}]}` yollar.
+  Kimlik Cloudflare Realtime `…/credentials/generate-ice-servers` ile 4 saatlik üretilir, DO örneğinde önbelleklenir
+  (kalan < 1 saat ise yenilenir); port 53 adresleri atılır. Anahtar yoksa ya da API hata verirse mesaj gönderilmez.
+- İstemci listeyi doğrular (`NetProtocol.sanitize_ice_servers`: yalnız stun:/turn:/turns:, kimliksiz TURN atılır) ve
+  `P2PMesh.ice_config()` ile RTCPeerConnection'a verir; gelmezse varsayılan STUN.
+- `?net=turn`: yalnız TURN adayları (`iceTransportPolicy: "relay"`), tanı/test için. `__netStats.turn` kimliğin geldiğini gösterir.
