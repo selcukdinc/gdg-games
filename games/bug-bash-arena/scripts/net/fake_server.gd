@@ -211,6 +211,19 @@ func receive_from_client(lobby_id: String, client_id: String, raw: String) -> vo
 			if not lob["inputs"].has(f):
 				lob["inputs"][f] = {}
 			lob["inputs"][f][int(cli["slot"])] = msg.get("c", null)
+		"sig":
+			# Gerçek sunucu gibi (lobby_room.ts): yalnız ev sahibi <-> misafir, içerik opak.
+			var to_slot := int(msg.get("to", -1))
+			var kind := str(msg.get("k", ""))
+			if not NetProtocol.SIG_KINDS.has(kind):
+				_send_one(cli, {"t": "err", "code": "bad_msg", "msg": "Geçersiz sig türü"})
+				return
+			for other: Dictionary in clients.values():
+				if int(other["slot"]) == to_slot and int(other["slot"]) != int(cli["slot"]) \
+						and bool(other["host"]) != bool(cli["host"]):
+					_send_one(other, {"t": "sig", "from": int(cli["slot"]), "k": kind, "d": str(msg.get("d", ""))})
+					return
+			_send_one(cli, {"t": "err", "code": "bad_msg", "msg": "sig hedefi geçersiz"})
 		"emoji":
 			var k := str(msg.get("k", ""))
 			if not NetProtocol.is_valid_emoji_format(k):

@@ -131,3 +131,23 @@ func test_hash_packet_tagged_with_sim_frame_no_false_desync() -> void:
 				(clients[i] as NetClient).send_input(int(hp["f"]), hp["c"], str(hp["h"]))
 	assert_true(hash_frames.has(60), "kare 60 özeti iki istemciden de gitti")
 	assert_eq((box["errors"] as Array).count("desync"), 0, "sahte desync yok")
+
+
+# ---- T-71: WebRTC el sıkışması aktarımı (sig) — FakeServer, gerçek sunucunun kuralıyla
+
+func test_sig_relay_host_guest_only() -> void:
+	var ctx := _pair()
+	var host: NetClient = ctx["host"]
+	var guest: NetClient = ctx["guest"]
+	var box: Dictionary = ctx["box"]
+	var got_host: Array = []
+	var got_guest: Array = []
+	host.sig_received.connect(func(f: int, k: String, d: String) -> void: got_host.append([f, k, d]))
+	guest.sig_received.connect(func(f: int, k: String, d: String) -> void: got_guest.append([f, k, d]))
+	assert_true(host.send_sig(guest.my_slot, "offer", "v=0 sdp"))
+	assert_eq(got_guest, [[host.my_slot, "offer", "v=0 sdp"]], "ev sahibinin teklifi misafire gitti")
+	assert_true(guest.send_sig(host.my_slot, "answer", "v=0 ans"))
+	assert_eq(got_host, [[guest.my_slot, "answer", "v=0 ans"]], "misafirin yanıtı ev sahibine gitti")
+	assert_false(host.send_sig(guest.my_slot, "hack", ""), "bilinmeyen tür istemcide reddedilir")
+	guest.send_sig(guest.my_slot, "ice", "{}")
+	assert_true((box["errors"] as Array).has("bad_msg"), "kendine sig reddedilir")

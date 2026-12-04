@@ -60,6 +60,7 @@ Değişiklik gerekiyorsa şefe sorulur; iki taraf da bu belgeye göre yazar.
 | `in` | `f: int, c: [[mx, my, b, a], ...]` | maç girişi: `f` hedef kare, `c` o karedeki 3 tick'in komutları (aşağıya bak) |
 | `emoji` | `k: string` | GDG emoji anahtarı (§6) |
 | `avatar` | `data: string` | profil fotoğrafı (base64, ham ≤ 12 KB, yalnız WebP/JPEG/PNG; `""` = kaldır); yalnız bekleme odasında, 10 sn'de 1 (§6a) |
+| `sig` | `to: slot, k: "offer"\|"answer"\|"ice"\|"bye", d: string` | WebRTC el sıkışması (T-71, P2P ev sahibi modu). Yalnız ev sahibi ↔ misafir (yıldız). `d` opak (SDP / ICE aday JSON'u), ≤ 7 KB; mesaj ≤ 8 KB (genel 2 KB sınırının istisnası); istemci başına 10 sn'de ≤ 80. Geçersiz hedef → `err: bad_msg`. |
 | `bye` | — | çıkış |
 
 Sunucu → istemci:
@@ -71,6 +72,7 @@ Sunucu → istemci:
 | `ping` | `n` | 1 sn'de bir; RTT sunucuda ölçülür |
 | `start` | `seed, arena, slots: [{slot, kind: "human"\|"bot", client_id?, name, level?}], tick_rate: 60, ticks_per_frame: 3, input_delay: 3–6, start_frame: 0` | maç başlar |
 | `fr` | `f: int, c: [[[mx,my,b,a]×3] \| null, ...4 slot]` | kesinleşmiş kare: her insan slot için 3 tick'lik komut (gelmediyse `null` = boş komut) |
+| `sig` | `from: slot, k, d` | hedef oyuncuya aktarılan WebRTC el sıkışması (içerik değiştirilmez) |
 | `emoji` | `slot, k` | herkese yayılır (bekleme odasında ve maçta) |
 | `avatar` | `slot, data` | oyuncunun profil fotoğrafı (base64 veya `""`); değişiklikte herkese, yeni katılana `welcome` sonrası mevcut avatarlar tek tek gönderilir (§6a) |
 | `left` | `slot, from_f?` | oyuncu ayrıldı; maçta WS kopunca 10 sn tolerans sonrası bota devredilir (`level: 1`), herkes aynı karede devralır: `from_f` alanıyla |

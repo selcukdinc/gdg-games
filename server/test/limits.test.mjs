@@ -240,3 +240,22 @@ test("validateAvatarData validates WebP/JPEG/PNG magic bytes, 12 KB limit, and c
   assert.equal(avLimiter.allow("c1", 19_999), false);
   assert.equal(avLimiter.allow("c1", 20_000), true);
 });
+
+test("sig message validation and star-topology pairing (T-71)", async () => {
+  const { validateSigMessage, isSigPairAllowed, isMessageWithinSigLimit, MAX_SIG_MESSAGE_BYTES, MAX_SIG_DATA_LEN } =
+    await import("../dist/limits.js");
+  assert.deepEqual(validateSigMessage({ t: "sig", to: 1, k: "offer", d: "v=0" }), { ok: true, to: 1, k: "offer", d: "v=0" });
+  assert.equal(validateSigMessage({ t: "sig", to: 1, k: "bye" }).ok, true);
+  assert.equal(validateSigMessage({ t: "sig", to: 4, k: "offer", d: "" }).ok, false);
+  assert.equal(validateSigMessage({ t: "sig", to: 1.5, k: "offer", d: "" }).ok, false);
+  assert.equal(validateSigMessage({ t: "sig", to: 1, k: "hack", d: "" }).ok, false);
+  assert.equal(validateSigMessage({ t: "sig", to: 1, k: "ice", d: 5 }).ok, false);
+  assert.equal(validateSigMessage({ t: "sig", to: 1, k: "offer", d: "x".repeat(MAX_SIG_DATA_LEN + 1) }).ok, false);
+  // host <-> guest only
+  assert.equal(isSigPairAllowed(true, false, 0, 1), true);
+  assert.equal(isSigPairAllowed(false, true, 2, 0), true);
+  assert.equal(isSigPairAllowed(false, false, 1, 2), false);
+  assert.equal(isSigPairAllowed(true, true, 0, 0), false);
+  assert.equal(isMessageWithinSigLimit("a".repeat(MAX_SIG_MESSAGE_BYTES)), true);
+  assert.equal(isMessageWithinSigLimit("a".repeat(MAX_SIG_MESSAGE_BYTES + 1)), false);
+});

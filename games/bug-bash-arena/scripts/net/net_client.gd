@@ -21,6 +21,8 @@ signal avatar_received(slot: int, tex: Texture2D)
 signal player_left(slot: int, from_frame: int)
 signal match_ended_net(reason: String)
 signal server_error(code: String, msg: String)
+## WebRTC el sıkışması (T-71): ev sahibi <-> misafir; k = offer|answer|ice|bye, d = opak metin (SDP / ICE JSON)
+signal sig_received(from_slot: int, kind: String, data: String)
 
 var base_url: String = ""
 var client_id: String = ""
@@ -315,6 +317,13 @@ func send_input(frame: int, cmds_encoded: Array, state_hash := "") -> void:
 	send_raw(NetProtocol.msg_in(frame, cmds_encoded, state_hash))
 
 
+func send_sig(to_slot: int, kind: String, data: String) -> bool:
+	if not NetProtocol.SIG_KINDS.has(kind) or data.length() > NetProtocol.MAX_SIG_DATA_LEN:
+		return false
+	send_raw(NetProtocol.msg_sig(to_slot, kind, data))
+	return true
+
+
 func send_emoji(key: String) -> void:
 	if NetProtocol.is_allowed_emoji(key):
 		send_raw(NetProtocol.msg_emoji(key))
@@ -409,6 +418,10 @@ func _on_raw_message(raw: String) -> void:
 				if tex != null:
 					avatars[sl] = tex
 					avatar_received.emit(sl, tex)
+		"sig":
+			var kind := str(msg.get("k", ""))
+			if NetProtocol.SIG_KINDS.has(kind):
+				sig_received.emit(int(msg.get("from", -1)), kind, str(msg.get("d", "")))
 		"left":
 			if player_left.get_connections().is_empty():
 				_backlog_push(msg)

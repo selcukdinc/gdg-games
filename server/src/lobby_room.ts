@@ -18,6 +18,11 @@ import {
   WS_CLOSE_RATE_LIMIT,
   WS_CLOSE_TOO_LATE,
   isMessageWithinAvatarLimit,
+  isMessageWithinSigLimit,
+  isSigPairAllowed,
+  validateSigMessage,
+  SIG_MAX_PER_WINDOW,
+  SIG_WINDOW_MS,
   isMessageWithinSizeLimit,
   isValidArena,
   isValidClientId,
@@ -67,6 +72,7 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
   private readonly msgRateLimiter = new SlidingWindowRateLimiter(MAX_MESSAGES_PER_SEC * MSG_RATE_WINDOW_SEC, MSG_RATE_WINDOW_SEC * 1000);
   private readonly emojiRateLimiter = new EmojiRateLimiter();
   private readonly avatarRateLimiter = new EmojiRateLimiter(AVATAR_COOLDOWN_MS);
+  private readonly sigRateLimiter = new SlidingWindowRateLimiter(SIG_MAX_PER_WINDOW, SIG_WINDOW_MS);
   private readonly pendingPings = new Map<string, PendingPing>();
 
   private pingSeq = 0;
@@ -655,8 +661,13 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
       return;
     }
 
-    // Enforce general 2 KB limit for all message types except `avatar`
-    if (t !== "avatar" && !isMessageWithinSizeLimit(message)) {
+    // Enforce general 2 KB limit for all message types except `avatar` and `sig` (WebRTC SDP, ≤ 8 KB)
+    if (t === "sig") {
+      if (!isMessageWithinSigLimit(message)) {
+        this.sendErr(ws, "bad_msg", "sig mesajı 8 KB sınırını aşıyor");
+        return;
+      }
+    } else if (t !== "avatar" && !isMessageWithinSizeLimit(message)) {
       this.sendErr(ws, "bad_msg", "Mesaj boyutu 2 KB sınırını aşıyor");
       return;
     }
@@ -823,6 +834,7 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
           this.msgRateLimiter.delete(res.kickedClientId);
           this.emojiRateLimiter.delete(res.kickedClientId);
           this.avatarRateLimiter.delete(res.kickedClientId);
+          this.sigRateLimiter.delete(res.kickedClientId);
           this.pendingPings.delete(res.kickedClientId);
           await this.releaseWsSlot(kickedAtt?.conn_id);
           try {
@@ -930,6 +942,30 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
         return;
       }
 
+      case "sig": {
+        // WebRTC el sıkışması aktarımı (T-71): ev sahibi <-> misafir; içerik opak, sunucu yalnız yönlendirir.
+        const sig = validateSigMessage(parsed);
+        if (!sig.ok) {
+          this.sendErr(ws, "bad_msg", sig.msg);
+          return;
+        }
+        const sender = this.machine.getPlayer(clientId);
+        const target = this.machine.getPlayerBySlot(sig.to);
+        if (!sender || !target || !isSigPairAllowed(sender.host, target.host, sender.slot, target.slot)) {
+          this.sendErr(ws, "bad_msg", "sig hedefi geçersiz");
+          return;
+        }
+        if (!this.sigRateLimiter.allow(clientId, now)) {
+          this.sendErr(ws, "rate", "sig hız sınırı");
+          return;
+        }
+        const targetWs = this.socketsByClientId.get(target.client_id);
+        if (targetWs) {
+          this.sendJson(targetWs, { t: "sig", from: sender.slot, k: sig.k, d: sig.d });
+        }
+        return;
+      }
+
       case "bye": {
         try {
           ws.close(1000, "bye");
@@ -987,6 +1023,7 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
     this.msgRateLimiter.delete(clientId);
     this.emojiRateLimiter.delete(clientId);
     this.avatarRateLimiter.delete(clientId);
+    this.sigRateLimiter.delete(clientId);
     this.pendingPings.delete(clientId);
     await this.releaseWsSlot(att?.conn_id);
 
