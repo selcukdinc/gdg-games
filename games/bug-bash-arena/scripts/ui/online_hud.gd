@@ -54,6 +54,9 @@ func setup(view: ArenaView, state: GameState, client: NetClient, start_msg: Dict
 	client.server_error.connect(_on_server_error)
 	client.match_ended_net.connect(_on_net_ended)
 	state.match_ended.connect(_on_local_match_ended)
+	if OnlineSession.match_channel != null:
+		OnlineSession.match_channel.match_aborted.connect(_on_p2p_aborted)
+		OnlineSession.match_channel.player_left.connect(_on_player_left)
 
 
 func _build() -> void:
@@ -348,6 +351,21 @@ func _on_server_error(code: String, msg: String) -> void:
 		_show_modal("Bağlantı Kesildi", "Çok fazla mesaj gönderildi.", false)
 	else:
 		_show_modal("Sunucu Hatası", msg, is_instance_valid(_client) and _client.is_ws_open())
+
+
+## P2P maç sürdürülemez (T-73): ev sahibi bağlantısı koptu ya da durum sapması.
+func _on_p2p_aborted(reason: String) -> void:
+	if _modal != null:
+		return
+	var room_ok := is_instance_valid(_client) and _client.is_ws_open()
+	match reason:
+		"desync":
+			_on_server_error("desync", "")
+		"host_left":
+			_net_sfx("lost")
+			_show_modal("Ev Sahibi Ayrıldı", "Ev sahibiyle doğrudan bağlantı koptu.\nBekleme odasına dönüp yeni maç başlatabilirsiniz.", room_ok)
+		_:
+			_show_modal("Bağlantı Koptu", "Maç sürdürülemiyor.", room_ok)
 
 
 func _show_version_modal() -> void:

@@ -1,0 +1,235 @@
+## P2P bağlantı ağı (T-75): bekleme odasında ev sahibi ↔ her misafir için bir NetLink kurar (yıldız topoloji),
+## 5 Hz ping ile RTT ölçer ve maç başlatırken P2P mi relay mi kararını verir. Sinyalleşme NetClient `sig` ile (DO aktarır).
+## Ev sahibi teklif eder; misafir yalnız ev sahibinden gelen `offer` ile bağlantı açar.
+## Bağlantılar maçlar arasında açık kalır; maç trafiği MatchChannel.Host/Guest üzerinden aynı bağlantılardan akar.
+class_name P2PMesh
+extends Node
+
+signal links_changed()
+
+const PING_INTERVAL_MS := 200
+const RTT_WINDOW := 20
+const MIN_RTT_SAMPLES := 3
+## P2P'de tpf=1 (60 kare/sn) seçmek için en yüksek RTT p95 sınırı
+const TPF1_MAX_RTT_MS := 60.0
+
+var client: NetClient
+## Testlerde LoopbackLink üretmek için: func(remote_slot: int, offerer: bool) -> NetLink. Boşsa RtcLink (yalnız web).
+var link_factory: Callable
+## Kapalıysa her maç relay (ör. "Yalnız sunucu" ayarı ya da desteklenmeyen platform).
+var enabled := true
+
+var links: Dictionary = {}          # uzak slot -> NetLink
+var _rtt: Dictionary = {}           # uzak slot -> Array[float]
+var _retry_at: Dictionary = {}      # uzak slot -> en erken yeniden deneme (ms); başarısız bağlantı spam'i önlenir
+var _fails: Dictionary = {}         # uzak slot -> art arda başarısızlık
+var _last_ping_ms := 0
+var _ping_n := 0
+
+
+func setup(p_client: NetClient) -> void:
+	client = p_client
+	client.sig_received.connect(_on_sig)
+	client.lobby_updated.connect(_on_lobby)
+	client.welcome_received.connect(func(_you: Dictionary, lobby: Dictionary) -> void: _on_lobby(lobby))
+
+
+func is_supported() -> bool:
+	return link_factory.is_valid() or RtcLink.is_supported()
+
+
+func _process(_delta: float) -> void:
+	poll()
+
+
+## Bağlantıları ilerletir ve ping yollar. MatchChannel da kendi poll'unda bağlantıları ilerletir; ikisi zararsızdır.
+func poll() -> void:
+	for link: NetLink in links.values():
+		link.poll()
+	var now := Time.get_ticks_msec()
+	if now - _last_ping_ms >= PING_INTERVAL_MS:
+		_last_ping_ms = now
+		_ping_n += 1
+		for link: NetLink in links.values():
+			if link.is_open():
+				link.send({"t": "p", "ts": now})
+
+
+# ---------------------------------------------------------------- lobi → bağlantılar
+
+func host_slot_of(lobby: Dictionary) -> int:
+	for p: Dictionary in lobby.get("players", []):
+		if bool(p.get("host", false)):
+			return int(p.get("slot", -1))
+	return -1
+
+
+func _on_lobby(lobby: Dictionary) -> void:
+	if not enabled or not is_supported() or client == null or client.my_slot < 0:
+		close_all()
+		return
+	var host_slot := host_slot_of(lobby)
+	var want: Dictionary = {}
+	if client.is_host:
+		for p: Dictionary in lobby.get("players", []):
+			var sl := int(p.get("slot", -1))
+			if sl != client.my_slot and bool(p.get("connected", true)):
+				want[sl] = true
+	elif host_slot >= 0:
+		want[host_slot] = true   # misafir: yalnız ev sahibine (bağlantıyı ev sahibi açar)
+	for sl in links.keys():
+		if not want.has(sl):
+			_drop(int(sl))
+	if client.is_host:
+		var now := Time.get_ticks_msec()
+		for sl in want.keys():
+			if not links.has(sl) and now >= int(_retry_at.get(sl, 0)):
+				_create(int(sl), true)
+
+
+func _create(remote_slot: int, offerer: bool) -> NetLink:
+	var link: NetLink
+	if link_factory.is_valid():
+		link = link_factory.call(remote_slot, offerer)
+	else:
+		var rtc := RtcLink.new()
+		rtc.sig_out.connect(func(k: String, d: String) -> void:
+			if is_instance_valid(client):
+				client.send_sig(remote_slot, k, d))
+		if not rtc.start(offerer):
+			return null
+		link = rtc
+	links[remote_slot] = link
+	_rtt[remote_slot] = []
+	link.message.connect(_on_link_msg.bind(remote_slot))
+	link.closed.connect(_on_link_closed.bind(remote_slot))
+	link.opened.connect(func() -> void:
+		_fails.erase(remote_slot)
+		links_changed.emit())
+	links_changed.emit()
+	return link
+
+
+func _drop(remote_slot: int) -> void:
+	var link: NetLink = links.get(remote_slot)
+	links.erase(remote_slot)
+	_rtt.erase(remote_slot)
+	if link != null:
+		link.close()
+	links_changed.emit()
+
+
+func close_all() -> void:
+	for sl in links.keys():
+		_drop(int(sl))
+
+
+func _on_sig(from_slot: int, kind: String, data: String) -> void:
+	if not enabled or not is_supported():
+		return
+	if not links.has(from_slot):
+		# Misafir: ev sahibinin yeni teklifi → yeni bağlantı. (Ev sahibi gelen teklifi kabul etmez.)
+		if kind != "offer" or client.is_host:
+			return
+		if _create(from_slot, false) == null:
+			return
+	elif kind == "offer" and not client.is_host:
+		# Ev sahibi yeniden teklif etti (ör. sayfa yeniledi): eskisini kapat, baştan kur
+		_drop(from_slot)
+		if _create(from_slot, false) == null:
+			return
+	(links[from_slot] as NetLink).apply_sig(kind, data)
+
+
+func _on_link_msg(msg: Dictionary, remote_slot: int) -> void:
+	match str(msg.get("t", "")):
+		"p":
+			(links[remote_slot] as NetLink).send({"t": "po", "ts": msg.get("ts", 0)})
+		"po":
+			var rtt := float(Time.get_ticks_msec() - int(msg.get("ts", 0)))
+			var arr: Array = _rtt.get(remote_slot, [])
+			arr.append(rtt)
+			while arr.size() > RTT_WINDOW:
+				arr.pop_front()
+			_rtt[remote_slot] = arr
+
+
+func _on_link_closed(_reason: String, remote_slot: int) -> void:
+	if links.has(remote_slot):
+		links.erase(remote_slot)
+		_rtt.erase(remote_slot)
+		# Ev sahibi tekrar dener: 2, 4, 8 … en çok 30 sn sonra (lobi güncellemesinde)
+		var n := int(_fails.get(remote_slot, 0)) + 1
+		_fails[remote_slot] = n
+		_retry_at[remote_slot] = Time.get_ticks_msec() + mini(30000, 1000 * (1 << mini(n, 5)))
+		links_changed.emit()
+
+
+# ---------------------------------------------------------------- ölçüm ve karar
+
+func rtt_ms(remote_slot: int) -> float:
+	var arr: Array = _rtt.get(remote_slot, [])
+	if arr.is_empty():
+		return -1.0
+	var s := arr.duplicate()
+	s.sort()
+	return float(s[s.size() / 2])
+
+
+func rtt_p95_ms(remote_slot: int) -> float:
+	var arr: Array = _rtt.get(remote_slot, [])
+	if arr.is_empty():
+		return -1.0
+	var s := arr.duplicate()
+	s.sort()
+	return float(s[mini(s.size() - 1, int(ceil(s.size() * 0.95)) - 1)])
+
+
+func link_ready(remote_slot: int) -> bool:
+	var link: NetLink = links.get(remote_slot)
+	return link != null and link.is_open() and (_rtt.get(remote_slot, []) as Array).size() >= MIN_RTT_SAMPLES
+
+
+## Ev sahibi: tüm bağlı insan misafirler P2P'ye hazır mı?
+func ready_for_p2p(lobby: Dictionary) -> bool:
+	if not enabled or not is_supported() or not client.is_host:
+		return false
+	var any_guest := false
+	for p: Dictionary in lobby.get("players", []):
+		var sl := int(p.get("slot", -1))
+		if sl == client.my_slot or not bool(p.get("connected", true)):
+			continue
+		any_guest = true
+		if not link_ready(sl):
+			return false
+	return any_guest
+
+
+## {tpf, d}: en yüksek misafir RTT p95'ine göre. tpf=1'de d tick, tpf=3'te d kare cinsinden.
+static func choose_params(max_rtt_p95: float) -> Dictionary:
+	if max_rtt_p95 <= TPF1_MAX_RTT_MS:
+		# gönderim fazı 1 tick + 15 ms jitter payı; en az 2 tick
+		return {"tpf": 1, "d": clampi(int(ceil((max_rtt_p95 + 16.7 + 15.0) / 16.667)), 2, 12)}
+	return {"tpf": 3, "d": clampi(int(ceil((max_rtt_p95 + 50.0 + 15.0) / 50.0)), 2, 8)}
+
+
+func max_guest_rtt_p95(lobby: Dictionary) -> float:
+	var worst := 0.0
+	for p: Dictionary in lobby.get("players", []):
+		var sl := int(p.get("slot", -1))
+		if sl != client.my_slot and links.has(sl):
+			worst = maxf(worst, rtt_p95_ms(sl))
+	return worst
+
+
+## Maç başladığında kanal üretir. start.mode != "p2p" → relay. P2P'de bağlantı eksikse Guest hemen "host_left" verir.
+func make_channel(start_msg: Dictionary) -> MatchChannel:
+	if str(start_msg.get("mode", "relay")) != "p2p":
+		return MatchChannel.Relay.new(client)
+	if client.is_host or client.my_slot == int(start_msg.get("host_slot", -1)):
+		return MatchChannel.Host.new(start_msg, links.duplicate())
+	var host_slot := int(start_msg.get("host_slot", 0))
+	var link: NetLink = links.get(host_slot)
+	if link == null:
+		link = LoopbackLink.new()   # kapalı bağlantı: Guest kanalı hemen "host_left" kuyruğa alır
+	return MatchChannel.Guest.new(link)

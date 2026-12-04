@@ -322,7 +322,13 @@ func _refresh() -> void:
 			row.add_child(ready_l)
 
 			var ms := int(p.get("ping_ms", 0))
-			var ping_l := _make_label("%d ms" % ms, meta_font, NetProtocol.ping_color(ms), false)
+			var ping_txt := "%d ms" % ms
+			var mesh := OnlineSession.mesh
+			var psl := int(p.get("slot", -1))
+			if is_instance_valid(mesh) and psl != _client.my_slot and mesh.link_ready(psl):
+				ms = roundi(mesh.rtt_ms(psl))
+				ping_txt = "P2P %d ms" % ms   # ev sahibi ↔ misafir doğrudan bağlantı
+			var ping_l := _make_label(ping_txt, meta_font, NetProtocol.ping_color(ms), false)
 			ping_l.custom_minimum_size = Vector2(80 if _touch else (50 if _compact else 68), 0)
 			ping_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 			ping_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -389,6 +395,13 @@ func _toggle_ready() -> void:
 
 
 func _start_match() -> void:
+	var mesh := OnlineSession.mesh
+	if is_instance_valid(mesh) and mesh.ready_for_p2p(_lobby):
+		# Tüm misafirler ev sahibine doğrudan bağlı: kareyi bu tarayıcı kesinleştirir (T-74)
+		var prm := P2PMesh.choose_params(mesh.max_guest_rtt_p95(_lobby))
+		_status_lbl.text = "Maç başlatılıyor (P2P)..."
+		_client.send_start_p2p(int(prm["tpf"]), int(prm["d"]))
+		return
 	_status_lbl.text = "Maç başlatılıyor..."
 	_client.send_start()
 
