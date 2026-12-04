@@ -259,3 +259,15 @@ test("sig message validation and star-topology pairing (T-71)", async () => {
   assert.equal(isMessageWithinSigLimit("a".repeat(MAX_SIG_MESSAGE_BYTES)), true);
   assert.equal(isMessageWithinSigLimit("a".repeat(MAX_SIG_MESSAGE_BYTES + 1)), false);
 });
+
+test("parseP2PStart accepts only valid p2p mode/tpf/d (T-74)", async () => {
+  const { parseP2PStart } = await import("../dist/limits.js");
+  assert.deepEqual(parseP2PStart({ t: "start", mode: "p2p", tpf: 1, d: 4 }), { tpf: 1, d: 4 });
+  assert.deepEqual(parseP2PStart({ t: "start", mode: "p2p", tpf: 3, d: 2 }), { tpf: 3, d: 2 });
+  assert.equal(parseP2PStart({ t: "start" }), null);
+  assert.equal(parseP2PStart({ t: "start", mode: "relay", tpf: 1, d: 4 }), null);
+  assert.equal(parseP2PStart({ t: "start", mode: "p2p", tpf: 2, d: 4 }), null);
+  assert.equal(parseP2PStart({ t: "start", mode: "p2p", tpf: 1, d: 0 }), null);
+  assert.equal(parseP2PStart({ t: "start", mode: "p2p", tpf: 1, d: 13 }), null);
+  assert.equal(parseP2PStart({ t: "start", mode: "p2p", tpf: 1, d: 2.5 }), null);
+});

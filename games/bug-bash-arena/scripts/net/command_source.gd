@@ -41,54 +41,48 @@ class Local extends CommandSource:
 class Online extends CommandSource:
 	var engine: LockstepEngine
 	var client: NetClient
+	## Maç trafiği: relay (DO) ya da P2P (ev sahibi / misafir). Verilmezse NetClient üzerinden relay.
+	var channel: MatchChannel
 	## Yerel oyuncunun maç içindeki slotu (ev sahibi 0, misafir 1..3)
 	var local_player_slot: int = 0
 	## Yerel klavye/gamepad/dokunmatik girdisinin okunduğu InputRouter slotu
 	var local_input_slot: int = 0
 
-	func _init(p_client: NetClient, start_msg: Dictionary, p_input_slot := 0) -> void:
+	func _init(p_client: NetClient, start_msg: Dictionary, p_input_slot := 0, p_channel: MatchChannel = null) -> void:
 		client = p_client
 		local_player_slot = client.my_slot
 		local_input_slot = clampi(p_input_slot, 0, 3)
 		InputRouter.setup_online_local(local_input_slot)
 		engine = LockstepEngine.new()
 		engine.setup_from_start(start_msg, local_player_slot)
-		client.frame_received.connect(_on_frame)
-		client.catchup_received.connect(_on_catchup)
-		client.player_left.connect(_on_player_left)
-		_drain_backlog()
+		channel = p_channel if p_channel != null else MatchChannel.Relay.new(client)
+		channel.frame_received.connect(_on_frame)
+		channel.catchup_received.connect(_on_catchup)
+		channel.player_left.connect(_on_player_left)
+		# Sahne yüklenirken kuyrukta bekleyenler (T-70) hemen motora
+		channel.poll()
 
 	func is_online() -> bool:
 		return true
 
-	## Sahne yüklenirken (dinleyici yokken) gelen kareleri motora aktarır; aksi halde kare 0 kaybolur ve sim durur.
-	func _drain_backlog() -> void:
-		for msg: Dictionary in client.take_match_backlog():
-			match str(msg.get("t", "")):
-				"fr":
-					_on_frame(int(msg.get("f", 0)), msg.get("c", []))
-				"left":
-					_on_player_left(int(msg.get("slot", -1)), int(msg.get("from_f", 0)))
-				"catchup":
-					_on_catchup(int(msg.get("from_f", 0)), msg.get("frames", []), msg.get("events", []))
-
 	func send_initial_inputs() -> void:
-		if not is_instance_valid(client):
-			return
+		if channel == null or channel.kind() == "host":
+			return   # ev sahibi kareyi kendisi kesinleştirir; boş ön paketler kareleri boşuna ilerletirdi
 		for pkt: Dictionary in engine.initial_input_packets():
-			client.send_input(int(pkt["f"]), pkt["c"], str(pkt["h"]))
+			channel.send_input(int(pkt["f"]), pkt["c"], str(pkt["h"]))
 
 	func step(_delta: float) -> void:
-		if not is_instance_valid(client):
+		if channel == null:
 			return
+		channel.poll()
 		var cmd := InputRouter.poll(local_input_slot)
 		var pkt := engine.record_local_tick(cmd)
 		if not pkt.is_empty():
-			client.send_input(int(pkt["f"]), pkt["c"], str(pkt["h"]))
+			channel.send_input(int(pkt["f"]), pkt["c"], str(pkt["h"]))
 		engine.step_tick()
 		var hpkt := engine.take_hash_packet()
 		if not hpkt.is_empty():
-			client.send_input(int(hpkt["f"]), hpkt["c"], str(hpkt["h"]))
+			channel.send_input(int(hpkt["f"]), hpkt["c"], str(hpkt["h"]))
 
 	func _on_frame(frame: int, commands: Array) -> void:
 		engine.push_frame(frame, commands)
@@ -101,10 +95,11 @@ class Online extends CommandSource:
 
 	func cleanup() -> void:
 		InputRouter.reset_default_assignments()
-		if is_instance_valid(client):
-			if client.frame_received.is_connected(_on_frame):
-				client.frame_received.disconnect(_on_frame)
-			if client.catchup_received.is_connected(_on_catchup):
-				client.catchup_received.disconnect(_on_catchup)
-			if client.player_left.is_connected(_on_player_left):
-				client.player_left.disconnect(_on_player_left)
+		if channel != null:
+			if channel.frame_received.is_connected(_on_frame):
+				channel.frame_received.disconnect(_on_frame)
+			if channel.catchup_received.is_connected(_on_catchup):
+				channel.catchup_received.disconnect(_on_catchup)
+			if channel.player_left.is_connected(_on_player_left):
+				channel.player_left.disconnect(_on_player_left)
+			channel.close()

@@ -52,6 +52,19 @@ export const TICKS_PER_FRAME = 3;
 export const INPUT_DELAY = 3; // T-58 ölçümü: 2 karede ~100 ms RTT'de girdilerin %27–87'si geç kalıyordu
 export const MAX_INPUT_DELAY = 8;
 export const MSG_RATE_WINDOW_SEC = 3;
+// P2P ev sahibi modu (T-74): ev sahibi kareyi kendisi kesinleştirir; DO yalnız lobi + sinyal.
+export const VALID_P2P_TPF = [1, 3] as const;
+export const MAX_P2P_INPUT_DELAY = 12; // tpf=1'de tick cinsinden: 12 tick = 200 ms
+
+/** `start` mesajındaki P2P isteğini doğrular. Geçersiz/eksikse relay (null). */
+export function parseP2PStart(parsed: Record<string, unknown>): { tpf: number; d: number } | null {
+  if (parsed.mode !== "p2p") return null;
+  const tpf = parsed.tpf;
+  const d = parsed.d;
+  if (typeof tpf !== "number" || !(VALID_P2P_TPF as readonly number[]).includes(tpf)) return null;
+  if (typeof d !== "number" || !Number.isInteger(d) || d < 1 || d > MAX_P2P_INPUT_DELAY) return null;
+  return { tpf, d };
+}
 /** En yüksek insan pinginden (RTT, ms) maç başı input_delay: 50 ms kare + 40 ms pay (+1 kare >200 ms); 3..8 kare. */
 export function inputDelayForPing(maxRttMs: number): number {
   const rtt = Math.max(0, maxRttMs);

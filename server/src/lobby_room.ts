@@ -23,6 +23,7 @@ import {
   validateSigMessage,
   SIG_MAX_PER_WINDOW,
   SIG_WINDOW_MS,
+  parseP2PStart,
   isMessageWithinSizeLimit,
   isValidArena,
   isValidClientId,
@@ -63,6 +64,8 @@ const ALARM_THROTTLE_MS = 30_000;
 export class LobbyRoom extends DurableObject<RoomEnv> {
   private machine: LobbyStateMachine | null = null;
   private frameBuffer: FrameBuffer | null = null;
+  /** T-74: P2P maçta kare akışı ev sahibindedir; DO kare zamanlayıcısı çalışmaz. */
+  private p2pMatch = false;
   private frameTimer: ReturnType<typeof setInterval> | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -254,6 +257,14 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
         this.pendingPings.set(cid, { n, sentAt: now });
         this.sendJson(ws, { t: "ping", n });
       }
+      // T-74: P2P maçta kare zamanlayıcısı yok; kopuş toleransı burada (1 sn) işlenir.
+      if (this.p2pMatch && this.machine.state === "playing") {
+        const grace = this.machine.checkGraceTimeouts(now);
+        if (grace.matchEnded) {
+          this.p2pMatch = false;
+          void this.syncIndex();
+        }
+      }
       // NETWORK §4: lobby broadcast every 1s for ping updates
       this.broadcastLobbyState();
       // Heartbeat LobbyIndex every 60s so active lobbies and WS quota entries stay fresh
@@ -362,7 +373,9 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
         }
         return false;
       }
-      const preCatchup = this.frameBuffer?.getCatchup(disconnectedAtFrame, att.requested_from_f);
+      const preCatchup = this.p2pMatch
+        ? { ok: true as const } // P2P: kareler ev sahibinde; DO yalnız lobi bağlantısını geri verir
+        : this.frameBuffer?.getCatchup(disconnectedAtFrame, att.requested_from_f);
       if (!preCatchup || !preCatchup.ok) {
         this.sendErr(ws, "too_late", "Yeniden bağlanma süresi doldu");
         await this.releaseWsSlot(att.conn_id);
@@ -861,6 +874,26 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
         }
 
         this.stopFrameTimer();
+        const p2p = parseP2PStart(parsed);
+        if (p2p) {
+          // Ev sahibi otoritesi: seed ve slotları yine DO üretir (ev sahibi seed seçemez).
+          const host = this.machine.getPlayer(clientId);
+          const payload = {
+            ...res.payload,
+            mode: "p2p" as const,
+            host_slot: host ? host.slot : 0,
+            ticks_per_frame: p2p.tpf,
+            input_delay: p2p.d,
+          };
+          this.machine.lastStartPayload = payload;
+          this.p2pMatch = true;
+          this.frameBuffer = null;
+          await this.syncIndex();
+          this.broadcast(payload);
+          this.broadcastLobbyState();
+          return;
+        }
+        this.p2pMatch = false;
         this.frameBuffer = new FrameBuffer(res.humanSlots, 0);
 
         await this.syncIndex();

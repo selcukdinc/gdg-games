@@ -97,6 +97,9 @@ export interface StartMatchPayload {
   ticks_per_frame: number;
   input_delay: number;
   start_frame: number;
+  /** T-74: "p2p" ise kareyi `host_slot` kesinleştirir (WebRTC); yoksa DO (relay). */
+  mode?: "p2p" | "relay";
+  host_slot?: number;
 }
 
 export interface SettingsPatch {
