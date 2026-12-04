@@ -203,13 +203,14 @@ func receive_from_client(lobby_id: String, client_id: String, raw: String) -> vo
 			if str(lob["state"]) != "playing":
 				return
 			var f := int(msg.get("f", -1))
+			# Gerçek sunucu gibi (frame.ts submitInput): özet geç kare için de karşılaştırılır, komut atılır.
+			if msg.has("h") and str(msg["h"]) != "" and f >= 0:
+				_check_hash(lob, f, int(cli["slot"]), str(msg["h"]))
 			if f < int(lob["frame"]):
 				return
 			if not lob["inputs"].has(f):
 				lob["inputs"][f] = {}
 			lob["inputs"][f][int(cli["slot"])] = msg.get("c", null)
-			if msg.has("h") and str(msg["h"]) != "":
-				_check_hash(lob, f, int(cli["slot"]), str(msg["h"]))
 		"emoji":
 			var k := str(msg.get("k", ""))
 			if not NetProtocol.is_valid_emoji_format(k):

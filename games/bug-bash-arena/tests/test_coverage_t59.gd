@@ -98,6 +98,9 @@ func _drive(ctx: Dictionary, engines: Array, max_ticks: int, stop: Callable) -> 
 			srv.tick_frame(str(ctx["lid"]))
 		for i in 2:
 			(engines[i] as LockstepEngine).step_tick()
+			var hp: Dictionary = (engines[i] as LockstepEngine).take_hash_packet()
+			if not hp.is_empty():
+				(clients[i] as NetClient).send_input(int(hp["f"]), hp["c"], str(hp["h"]))
 		var a: LockstepEngine = engines[0]
 		var b: LockstepEngine = engines[1]
 		if a.last_hash_frame() > last_cmp and a.last_hash_frame() == b.last_hash_frame():
