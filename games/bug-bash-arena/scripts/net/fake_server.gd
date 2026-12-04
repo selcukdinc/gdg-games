@@ -198,7 +198,7 @@ func receive_from_client(lobby_id: String, client_id: String, raw: String) -> vo
 			if human_count < 2 and not bool(lob["fill_bots"]):
 				_send_one(cli, {"t": "err", "code": "bad_msg", "msg": "En az 2 oyuncu gerekli."})
 				return
-			_start_match(lob)
+			_start_match(lob, msg, int(cli["slot"]))
 		"in":
 			if str(lob["state"]) != "playing":
 				return
@@ -264,7 +264,7 @@ func tick_frame(lobby_id: String) -> Dictionary:
 	if not lobbies.has(lobby_id):
 		return {}
 	var lob: Dictionary = lobbies[lobby_id]
-	if str(lob["state"]) != "playing":
+	if str(lob["state"]) != "playing" or bool(lob.get("p2p", false)):
 		return {}
 	var f := int(lob["frame"])
 	var slot_inputs: Dictionary = lob["inputs"].get(f, {})
@@ -329,7 +329,7 @@ func _handle_avatar(lob: Dictionary, cli: Dictionary, raw: String, msg: Dictiona
 	_broadcast(lob, {"t": "avatar", "slot": slot, "data": data})
 
 
-func _start_match(lob: Dictionary) -> void:
+func _start_match(lob: Dictionary, req: Dictionary = {}, host_slot := 0) -> void:
 	var clients: Dictionary = lob["clients"]
 	var max_p := int(lob["max_players"])
 	var by_slot: Dictionary = {}
@@ -369,6 +369,17 @@ func _start_match(lob: Dictionary) -> void:
 		"input_delay": 3,
 		"start_frame": 0,
 	}
+	# Gerçek sunucu gibi (limits.ts parseP2PStart): geçerli P2P isteğinde kare zamanlayıcısı yok, ev sahibi kesinleştirir.
+	var tpf_req := int(req.get("tpf", 0))
+	var d_req := int(req.get("d", 0))
+	if str(req.get("mode", "")) == "p2p" and tpf_req in [1, 3] and d_req >= 1 and d_req <= 12:
+		start_msg["mode"] = "p2p"
+		start_msg["host_slot"] = host_slot
+		start_msg["ticks_per_frame"] = tpf_req
+		start_msg["input_delay"] = d_req
+		lob["p2p"] = true
+	else:
+		lob["p2p"] = false
 	_broadcast(lob, start_msg)
 
 

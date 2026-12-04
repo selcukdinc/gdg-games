@@ -54,6 +54,9 @@ func setup(view: ArenaView, state: GameState, client: NetClient, start_msg: Dict
 	client.server_error.connect(_on_server_error)
 	client.match_ended_net.connect(_on_net_ended)
 	state.match_ended.connect(_on_local_match_ended)
+	if OnlineSession.match_channel != null:
+		OnlineSession.match_channel.match_aborted.connect(_on_p2p_aborted)
+		OnlineSession.match_channel.player_left.connect(_on_player_left)
 
 
 func _build() -> void:
@@ -219,6 +222,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _process(delta: float) -> void:
+	_update_host_wait()
 	var alive_bubbles: Array = []
 	for b: Dictionary in _bubbles:
 		b["age"] = float(b["age"]) + delta
@@ -328,6 +332,13 @@ func _on_disconnected(code: int, reason: String) -> void:
 	if code == 4010:
 		_show_version_modal()
 		return
+	var ch := OnlineSession.match_channel
+	if ch != null and ch.kind() in ["host", "guest"]:
+		# P2P maç: kareler sunucudan geçmez; lobi bağlantısı koptu diye maç bitmez (bekleme odasına dönüş kapalı olur)
+		_was_reconnecting = false
+		if is_instance_valid(_reconnect_banner):
+			_reconnect_banner.visible = false
+		return
 	if not _was_reconnecting:
 		_net_sfx("lost")
 	_was_reconnecting = false
@@ -348,6 +359,45 @@ func _on_server_error(code: String, msg: String) -> void:
 		_show_modal("Bağlantı Kesildi", "Çok fazla mesaj gönderildi.", false)
 	else:
 		_show_modal("Sunucu Hatası", msg, is_instance_valid(_client) and _client.is_ws_open())
+
+
+var _host_wait_lbl: Label
+
+
+## P2P misafir: ev sahibinden 1,5 sn kare gelmezse (sekmesi arka planda olabilir) bekleme yazısı. T-77
+func _update_host_wait() -> void:
+	var ch := OnlineSession.match_channel
+	var silent := 0
+	if ch is MatchChannel.Guest and _modal == null:
+		silent = (ch as MatchChannel.Guest).host_silent_ms()
+	if silent < 1500:
+		if is_instance_valid(_host_wait_lbl):
+			_host_wait_lbl.visible = false
+		return
+	if not is_instance_valid(_host_wait_lbl):
+		_host_wait_lbl = UiKit.text("", 24)
+		_host_wait_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_host_wait_lbl.set_anchors_preset(Control.PRESET_CENTER_TOP)
+		_host_wait_lbl.position.y = 96
+		_root.add_child(_host_wait_lbl)
+	var g := ch as MatchChannel.Guest
+	_host_wait_lbl.text = ("Ev sahibine yeniden bağlanılıyor… (%d sn)" if g.is_reconnecting() else "Ev sahibi bekleniyor… (%d sn)") % int(silent / 1000.0)
+	_host_wait_lbl.visible = true
+
+
+## P2P maç sürdürülemez (T-73): ev sahibi bağlantısı koptu ya da durum sapması.
+func _on_p2p_aborted(reason: String) -> void:
+	if _modal != null:
+		return
+	var room_ok := is_instance_valid(_client) and _client.is_ws_open()
+	match reason:
+		"desync":
+			_on_server_error("desync", "")
+		"host_left":
+			_net_sfx("lost")
+			_show_modal("Ev Sahibi Ayrıldı", "Ev sahibiyle doğrudan bağlantı koptu.\nBekleme odasına dönüp yeni maç başlatabilirsiniz.", room_ok)
+		_:
+			_show_modal("Bağlantı Koptu", "Maç sürdürülemiyor.", room_ok)
 
 
 func _show_version_modal() -> void:

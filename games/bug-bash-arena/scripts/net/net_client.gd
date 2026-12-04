@@ -313,6 +313,10 @@ func send_start() -> void:
 	send_raw(NetProtocol.msg_start())
 
 
+func send_start_p2p(tpf: int, d: int) -> void:
+	send_raw(NetProtocol.msg_start_p2p(tpf, d))
+
+
 func send_input(frame: int, cmds_encoded: Array, state_hash := "") -> void:
 	send_raw(NetProtocol.msg_in(frame, cmds_encoded, state_hash))
 

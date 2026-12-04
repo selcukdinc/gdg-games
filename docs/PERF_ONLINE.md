@@ -87,3 +87,19 @@ Yani ilk koşudaki 1006'nın **sunucu tarafı kanıtı yok** (tail temiz; zaten 
 - **Hız sınırı tuzağı (gözlem, 1 kez):** `input_delay` 3/4 deneme turunun ilk denemesinde ağ ~6 sn takıldı (maks `fr` boşluğu 5998 ms), ardından biriken `fr`'lere her biri için bir `in` yollayan istemci 40 msg/sn sınırına çarptı: 4 (ve ikinci turda 10) istemcinin hepsi `err: rate` + kod 4008 ile kapatıldı. Tekrar çalıştırmada olmadı (nedeni tam kanıtlanmadı). **Net-İstemci için öneri:** ağ takılmasından sonra yetişirken (catch-up) her kare için ayrı `in` yollama; yalnızca en son kareye göre bir `in` yolla ya da gönderimi ≤ 30 msg/sn ile sınırla ve 4008'de kendiliğinden yeniden bağlan (3 deneme zaten var).
 - Not: `server/src/limits.ts` WS sınırı aşıldığında mesaj metni "en fazla 8" diyor, sabit ve NETWORK.md 48 (yalnız metin tutarsızlığı).
 - Sınırlar: tek istemci makine/ağ; bu sürüm 20 WS'e kadar denendi (IP başına 48'in altında); botsuz 4 insanlı lobiler, Safari/mobil ağ ve gerçek maç girdisi dağılımı ölçülmedi; `h` (senkron sağlaması) gönderilmedi.
+
+## T-79: P2P ev sahibi modu — ilk tarayıcı ölçümü (2026-12-04)
+
+`tools/p2p_smoke.py --headed` (iki ayrı Chromium bağlamı, aynı M-serisi Mac, yerel `wrangler dev`, WebRTC açık özel şablon):
+
+| Ölçüt | Sonuç |
+|---|---|
+| WebRTC bağlantısı (bekleme odası, STUN) | kuruldu, `supported=true` |
+| Kanal | ev sahibi `host`, misafir `guest` (sunucu kare üretmedi) |
+| Kare hızı | ev sahibi 20,6/sn, misafir 21,7/sn (tpf=3) |
+| Misafir takılması | 0 tick |
+| Misafir girdisi geç | %0,0 |
+| P2P RTT | 100–216 ms (**ölçüm hatası şüphesi**: iki pencere aynı ekranda, öndeki olmayan pencerenin rAF'ı kısılıyor; ping ancak çizim karesinde işleniyor) |
+
+Headless (SwiftShader) koşuda kare hızı 0,3–1,6/sn: yazılım çizimi ana döngüyü aç bırakıyor; anlamlı değil.
+Gerçek RTT her oyuncu kendi cihazında (aynı Wi-Fi / farklı ev / kampüs) ölçülmeli.

@@ -185,6 +185,11 @@ static func msg_start() -> String:
 	return encode_msg({"t": "start"})
 
 
+## P2P ev sahibi modu (T-74): kareyi ev sahibi kesinleştirir. tpf ∈ {1, 3}; d = input_delay (tpf=1'de tick).
+static func msg_start_p2p(tpf: int, d: int) -> String:
+	return encode_msg({"t": "start", "mode": "p2p", "tpf": tpf, "d": d})
+
+
 static func msg_in(frame: int, cmds_encoded: Array, state_hash := "") -> String:
 	var d := {"t": "in", "f": frame, "c": cmds_encoded}
 	if state_hash != "":
