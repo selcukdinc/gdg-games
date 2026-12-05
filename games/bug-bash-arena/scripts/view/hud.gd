@@ -18,6 +18,11 @@ var _center_hide_at := 0.0
 var _pulse_t := 0.0
 var _touch_layout := false
 var _touch_saved := {}
+## v1.2: bu cihazda oynayan insan oyuncular (perk bildirimi yalnız onlara). Boşsa bildirim yok.
+var local_ids: Array = []
+var _tips_box: VBoxContainer
+const TIP_SECONDS := 4.5
+const TIP_MAX := 3
 
 
 func setup(state: GameState) -> void:
@@ -102,6 +107,20 @@ func _build() -> void:
 	_sub.position.y = 92
 	_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_root.add_child(_sub)
+
+	# Perk bildirimi: sağ kenar, üst kartların altında (dokunmatik düğmeler altta kalır)
+	_tips_box = VBoxContainer.new()
+	_tips_box.name = "PerkTips"
+	_tips_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tips_box.anchor_left = 1.0
+	_tips_box.anchor_right = 1.0
+	_tips_box.anchor_top = 0.22
+	_tips_box.anchor_bottom = 0.22
+	_tips_box.offset_left = -360
+	_tips_box.offset_right = -14
+	_tips_box.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_tips_box.add_theme_constant_override("separation", 8)
+	_root.add_child(_tips_box)
 
 	# 4 köşe oyuncu kartları: P1 sol üst, P2 sağ alt, P3 sağ üst, P4 sol alt
 	var corners := [
@@ -287,7 +306,59 @@ func _effect_sig(p: PlayerState) -> String:
 	return out
 
 
+## Kendi aldığın perkin ne işe yaradığı (Ayarlar > Görüntü > Güçlendirme açıklamaları ile kapatılır).
+func show_perk_tip(kind: String, player_id: int) -> PanelContainer:
+	if _tips_box == null or not Settings.perk_tips or not local_ids.has(player_id):
+		return null
+	var info := PerkInfo.get_info(kind)
+	if str(info.get("short", "")).is_empty():
+		return null
+	var bad := bool(info["bad"])
+	var accent: Color = Color("#FF5252") if bad else Assets.PLAYER_COLORS.get(ArenaView.PLAYER_MODELS[player_id], Color.WHITE)
+	var card := PanelContainer.new()
+	card.name = "Tip_" + kind
+	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_theme_stylebox_override("panel", UiKit.box_style(Color(0.07, 0.09, 0.15, 0.90), accent, 2, 12, 12, 8, 6))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(row)
+	var ic := UiKit.icon(kind, 40)
+	if ic:
+		ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(ic)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 0)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(v)
+	var title := _label(19, accent.lightened(0.25))
+	title.text = ("P%d · " % (player_id + 1) if local_ids.size() > 1 else "") + str(info["name"])
+	v.add_child(title)
+	var body := Label.new()
+	body.text = str(info["short"])
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.custom_minimum_size = Vector2(250, 0)
+	body.add_theme_font_size_override("font_size", 17)
+	body.add_theme_color_override("font_color", Color(0.92, 0.95, 1.0))
+	v.add_child(body)
+	_tips_box.add_child(card)
+	while _tips_box.get_child_count() > TIP_MAX:
+		var old := _tips_box.get_child(0)
+		_tips_box.remove_child(old)
+		old.queue_free()
+	if card.is_inside_tree():
+		var tw := card.create_tween()
+		if not Settings.reduced_fx:
+			card.modulate.a = 0.0
+			tw.tween_property(card, "modulate:a", 1.0, 0.15)
+		tw.tween_interval(TIP_SECONDS)
+		tw.tween_property(card, "modulate:a", 0.0, 0.4)
+		tw.tween_callback(card.queue_free)
+	return card
+
+
 func _on_powerup_collected(_cell: Vector2i, kind: String, player_id: int) -> void:
+	show_perk_tip(kind, player_id)
 	if player_id < 0 or player_id >= _panels.size() or _root == null:
 		return
 	var ic := UiKit.icon(kind, 38)

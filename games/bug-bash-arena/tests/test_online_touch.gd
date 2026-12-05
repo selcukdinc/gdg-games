@@ -51,7 +51,7 @@ func test_touch_browser_and_forms_have_large_targets() -> void:
 	assert_true(menu.touch)
 	assert_eq(menu.current_screen(), "browser")
 	assert_eq(_small_targets(menu), [], "lobi listesi")
-	assert_not_null(menu.find_child("AvatarSlot", true, false), "T-68 avatar yuvası ayrılmalı")
+	assert_not_null(menu.find_child("NameRow", true, false), "v1.2: ad + fotoğraf tek satırda")
 	var has_make := false
 	for b in menu.find_children("*", "Button", true, false):
 		if (b as Button).text == "Lobi Kur":
@@ -87,10 +87,13 @@ func test_touch_room_large_targets_and_avatar_slots() -> void:
 	assert_eq(menu.current_screen(), "room")
 	var room := menu.find_children("*", "OnlineRoom", true, false)[0] as OnlineRoom
 	assert_eq(_small_targets(room), [], "bekleme odası")
-	assert_true(room.find_children("AvatarSlot*", "PanelContainer", true, false).size() >= 4)
+	assert_true(room.find_children("AvatarSlot*", "Control", true, false).size() >= 4, "her slotta fotoğraf ya da rozet")
+	var conn := room.find_child("ConnLabel", true, false) as Label
+	assert_not_null(conn, "v1.2: bağlantı türü satırı")
+	assert_true(conn.text.begins_with("Bağlantı:"), conn.text)
 	var copy_ok := false
 	for b in room.find_children("*", "Button", true, false):
-		if (b as Button).text == "Davet Bağlantısını Kopyala":
+		if (b as Button).text == "Davet Linkini Paylaş":
 			copy_ok = true
 	assert_true(copy_ok or not room._copy_btn.visible)
 

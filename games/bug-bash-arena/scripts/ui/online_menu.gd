@@ -112,7 +112,7 @@ func _form_label(txt: String, min_w := 110.0) -> Label:
 	return l
 
 
-func _line_edit(placeholder: String, initial := "", max_len := 0, secret := false) -> LineEdit:
+func _line_edit(placeholder: String, initial := "", max_len := 0, secret := false, prompt_label := "", kind := "text") -> LineEdit:
 	var e := LineEdit.new()
 	e.placeholder_text = placeholder
 	e.text = initial
@@ -123,11 +123,13 @@ func _line_edit(placeholder: String, initial := "", max_len := 0, secret := fals
 	e.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	e.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	if touch:
-		e.add_theme_font_size_override("font_size", 24)
-		e.virtual_keyboard_enabled = true
-		e.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_PASSWORD if secret else LineEdit.KEYBOARD_TYPE_DEFAULT
-		e.clear_button_enabled = not secret
-		UiKit.keep_visible_on_focus(e)
+		e.add_theme_font_size_override("font_size", 22)
+		# v1.2: web'de dokununca gerçek HTML giriş kutusu (Godot'un web sanal klavyesi silince yeniden yazdırmıyordu)
+		if not TextPrompt.attach(e, prompt_label if not prompt_label.is_empty() else placeholder, kind):
+			e.virtual_keyboard_enabled = true
+			e.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_PASSWORD if secret else LineEdit.KEYBOARD_TYPE_DEFAULT
+			e.clear_button_enabled = not secret
+			UiKit.keep_visible_on_focus(e)
 	return e
 
 
@@ -179,96 +181,95 @@ func _browser_screen(notice := "") -> void:
 	_clear("browser", _to_main_menu)
 	var w := _col_width(680.0)
 	var compact := _vp_size().x < 600.0
+	var short := touch and _vp_size().y < 520.0   # yatay telefon: her şey tek ekrana sığsın
 	var col := UiKit.column(_content, w)
-	col.add_theme_constant_override("separation", 10)
-	col.add_child(UiKit.title("Çevrimiçi Lobiler", 30 if compact else (34 if touch else 40)))
+	col.add_theme_constant_override("separation", 8 if short else 10)
+	col.add_child(UiKit.title("Çevrimiçi Lobiler", 26 if short else (30 if compact else (34 if touch else 40))))
 
-	var form := GridContainer.new()
-	form.columns = 2
-	form.add_theme_constant_override("h_separation", 10)
-	form.add_theme_constant_override("v_separation", 8)
-	col.add_child(form)
-	if touch:
-		# T-68: profil fotoğrafı yuvası adın solunda (şimdilik boş çerçeve)
-		var name_row := HBoxContainer.new()
-		name_row.add_theme_constant_override("separation", 10)
-		name_row.name = "NameRow"
-		name_row.add_child(UiKit.avatar_slot(UiKit.AVATAR_SLOT_SIZE))
-		form.add_child(_form_label("Adın:", 62.0))
-		_name_edit = _line_edit("Oyuncu adı (2-16 karakter)",
-			_client.player_name if not _client.player_name.is_empty() else "Oyuncu",
-			NetProtocol.MAX_NAME_LEN)
-		_name_edit.text_changed.connect(func(t: String) -> void: _client.set_player_name(t))
-		name_row.add_child(_name_edit)
-		name_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		form.add_child(name_row)
-	else:
-		form.add_child(_form_label("Adın:", 62.0))
-		_name_edit = _line_edit("Oyuncu adı (2-16 karakter)",
-			_client.player_name if not _client.player_name.is_empty() else "Oyuncu",
-			NetProtocol.MAX_NAME_LEN)
-		_name_edit.text_changed.connect(func(t: String) -> void: _client.set_player_name(t))
-		form.add_child(_name_edit)
-
-	# Profil fotoğrafı satırı (lobiye girmeden önce seç/kaldır + diğerlerini gizle)
-	var avatar_row := HBoxContainer.new()
-	avatar_row.add_theme_constant_override("separation", 8)
-	col.add_child(avatar_row)
+	var name_val := _client.player_name if not _client.player_name.is_empty() else "Oyuncu"
 	var av_holder := CenterContainer.new()
-	av_holder.custom_minimum_size = Vector2(38, 38)
-	avatar_row.add_child(av_holder)
 	var clear_av_btn := UiKit.button("Kaldır", func() -> void: pass)
 	clear_av_btn.pressed.connect(func() -> void:
 		AvatarStore.clear_local_avatar()
 		_refresh_menu_avatar(av_holder, clear_av_btn))
-	clear_av_btn.custom_minimum_size = Vector2(84, 48 if touch else 36)
-	clear_av_btn.add_theme_font_size_override("font_size", 15)
-	var pick_av_btn := UiKit.button("Fotoğraf Seç", func() -> void:
+	clear_av_btn.add_theme_font_size_override("font_size", 16)
+	var pick_av_btn := UiKit.button("Fotoğraf" if touch else "Fotoğraf Seç", func() -> void:
 		AvatarStore.pick_avatar(self, func(_bytes: PackedByteArray) -> void:
 			_refresh_menu_avatar(av_holder, clear_av_btn)
 			_set_status("Profil fotoğrafı kaydedildi."),
 			func(err_msg: String) -> void: _set_status(err_msg)))
-	pick_av_btn.custom_minimum_size = Vector2(138, 48 if touch else 36)
-	pick_av_btn.add_theme_font_size_override("font_size", 15)
-	avatar_row.add_child(pick_av_btn)
-	avatar_row.add_child(clear_av_btn)
-	var hide_av_chk := CheckButton.new()
-	hide_av_chk.text = "Diğerlerini gizle" if compact else "Diğer oyuncuların fotoğraflarını gizle"
-	hide_av_chk.button_pressed = AvatarStore.hide_other_avatars()
-	hide_av_chk.add_theme_font_size_override("font_size", 14 if compact else 15)
-	hide_av_chk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_style_check(hide_av_chk)
-	hide_av_chk.focus_entered.connect(Audio.ui_move)
-	hide_av_chk.toggled.connect(func(on: bool) -> void:
-		AvatarStore.set_hide_other_avatars(on))
-	avatar_row.add_child(hide_av_chk)
+	pick_av_btn.add_theme_font_size_override("font_size", 16)
+	_name_edit = _line_edit("Oyuncu adı (2-16 karakter)", name_val, NetProtocol.MAX_NAME_LEN, false, "Oyuncu adın (2–16 karakter)")
+	_name_edit.text_changed.connect(func(t: String) -> void: _client.set_player_name(t))
+
+	if touch:
+		# Tek satır: [fotoğraf] [ad alanı] [Fotoğraf] [Kaldır]. "Diğerlerinin fotoğraflarını gizle" Ayarlar'da.
+		var name_row := HBoxContainer.new()
+		name_row.name = "NameRow"
+		name_row.add_theme_constant_override("separation", 8)
+		col.add_child(name_row)
+		av_holder.custom_minimum_size = Vector2(52, 52)
+		name_row.add_child(av_holder)
+		_name_edit.custom_minimum_size = Vector2(0, 52)
+		name_row.add_child(_name_edit)
+		pick_av_btn.custom_minimum_size = Vector2(120, 52)
+		pick_av_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+		name_row.add_child(pick_av_btn)
+		clear_av_btn.custom_minimum_size = Vector2(92, 52)
+		clear_av_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+		name_row.add_child(clear_av_btn)
+	else:
+		var form := GridContainer.new()
+		form.columns = 2
+		form.add_theme_constant_override("h_separation", 10)
+		form.add_theme_constant_override("v_separation", 8)
+		col.add_child(form)
+		form.add_child(_form_label("Adın:", 62.0))
+		form.add_child(_name_edit)
+		# Profil fotoğrafı satırı (lobiye girmeden önce seç/kaldır + diğerlerini gizle)
+		var avatar_row := HBoxContainer.new()
+		avatar_row.add_theme_constant_override("separation", 8)
+		col.add_child(avatar_row)
+		av_holder.custom_minimum_size = Vector2(38, 38)
+		avatar_row.add_child(av_holder)
+		pick_av_btn.custom_minimum_size = Vector2(138, 36)
+		avatar_row.add_child(pick_av_btn)
+		clear_av_btn.custom_minimum_size = Vector2(84, 36)
+		avatar_row.add_child(clear_av_btn)
+		var hide_av_chk := CheckButton.new()
+		hide_av_chk.text = "Diğerlerini gizle" if compact else "Diğer oyuncuların fotoğraflarını gizle"
+		hide_av_chk.button_pressed = AvatarStore.hide_other_avatars()
+		hide_av_chk.add_theme_font_size_override("font_size", 14 if compact else 15)
+		hide_av_chk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		hide_av_chk.focus_entered.connect(Audio.ui_move)
+		hide_av_chk.toggled.connect(func(on: bool) -> void:
+			AvatarStore.set_hide_other_avatars(on))
+		avatar_row.add_child(hide_av_chk)
 	_refresh_menu_avatar(av_holder, clear_av_btn)
 
 	var top_btns := GridContainer.new()
-	top_btns.columns = 1 if compact else 3
+	top_btns.columns = 1 if (compact and not touch) else 3
 	top_btns.add_theme_constant_override("h_separation", 8)
 	top_btns.add_theme_constant_override("v_separation", 8)
 	col.add_child(top_btns)
 	for pair in [["Yenile", _refresh_lobbies], ["Lobi Kur" if touch else "Lobi Oluştur", _create_screen], ["Kodla Katıl", func() -> void: _join_direct_screen("", "")]]:
 		var b := _big_button(pair[0], pair[1], 42.0, touch and pair[0] == "Lobi Kur")
+		if short:
+			b.custom_minimum_size.y = 52
 		top_btns.add_child(b)
 
-	var scroll := ScrollContainer.new()
-	scroll.name = "LobbyScroll"
-	var list_h := 190.0 if compact else 210.0
-	if touch:
-		list_h = clampf(_vp_size().y - 300.0, 150.0, 440.0)
-	scroll.custom_minimum_size = Vector2(w, list_h)
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	if not touch:
-		col.add_child(scroll)   # dokunmatikte iç içe kaydırma olmasın: liste dış sayfa kaydırmasında
 	_list_box = VBoxContainer.new()
+	_list_box.name = "LobbyList"
 	_list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_list_box.add_theme_constant_override("separation", 10 if touch else 6)
+	_list_box.add_theme_constant_override("separation", 8 if touch else 6)
 	if touch:
-		col.add_child(_list_box)
-		scroll.free()
+		col.add_child(_list_box)   # dokunmatikte iç içe kaydırma olmasın: liste dış sayfa kaydırmasında
 	else:
+		var scroll := ScrollContainer.new()
+		scroll.name = "LobbyScroll"
+		scroll.custom_minimum_size = Vector2(w, 190.0 if compact else 210.0)
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		col.add_child(scroll)
 		scroll.add_child(_list_box)
 
 	_status_lbl = UiKit.text(notice, _fs(18), Color(1.0, 0.72, 0.45))
@@ -276,13 +277,14 @@ func _browser_screen(notice := "") -> void:
 	col.add_child(_status_lbl)
 
 	var back_btn := UiKit.button("Ana Menü", _to_main_menu)
-	back_btn.custom_minimum_size = Vector2(minf(260.0, w), _h(44))
+	back_btn.custom_minimum_size = Vector2(minf(260.0, w), 52.0 if short else _h(44))
 	back_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	if touch:
-		back_btn.add_theme_font_size_override("font_size", _fs(19))
+		back_btn.add_theme_font_size_override("font_size", _fs(17))
 	col.add_child(back_btn)
 	_refresh_lobbies()
-	UiKit.focus_first(_content)
+	if not touch:
+		UiKit.focus_first(_content)
 
 
 func _refresh_menu_avatar(holder: Control, clear_btn: Button) -> void:
@@ -328,14 +330,14 @@ func _on_lobbies_listed(lobbies: Array) -> void:
 			else:
 				_set_status("Bağlanılıyor...")
 				_client.connect_lobby(lid))
-		btn.custom_minimum_size = Vector2(0, 68 if touch else 44)
+		btn.custom_minimum_size = Vector2(0, 58 if touch else 44)
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT if touch else HORIZONTAL_ALIGNMENT_CENTER
-		btn.add_theme_font_size_override("font_size", 24 if touch else 18)
+		btn.add_theme_font_size_override("font_size", 21 if touch else 18)
 		btn.disabled = str(lob.get("state", "waiting")) == "playing" or int(lob.get("players", 0)) >= int(lob.get("max_players", 4))
 		_list_box.add_child(btn)
-	if get_viewport() != null and get_viewport().gui_get_focus_owner() == null:
+	if not touch and get_viewport() != null and get_viewport().gui_get_focus_owner() == null:
 		UiKit.focus_first(_content)
 
 
@@ -358,13 +360,13 @@ func _create_screen() -> void:
 	form.add_child(_form_label("Lobi adı:", 92.0))
 	var lobby_name := _line_edit("Lobi adı (en fazla 24 karakter)",
 		(_client.player_name if not _client.player_name.is_empty() else "GDG") + " Odası",
-		NetProtocol.MAX_LOBBY_NAME_LEN)
+		NetProtocol.MAX_LOBBY_NAME_LEN, false, "Lobi adı")
 	form.add_child(lobby_name)
 
 	var pw_lbl := _form_label("Parola:", 92.0)
 	pw_lbl.visible = false
 	form.add_child(pw_lbl)
-	var pw_edit := _line_edit("Lobi parolası", "", 0, true)
+	var pw_edit := _line_edit("Lobi parolası", "", 0, true, "Lobi parolası")
 	pw_edit.visible = false
 	form.add_child(pw_edit)
 
@@ -444,7 +446,7 @@ func _password_screen(lobby_id: String, lobby_name: String, notice := "") -> voi
 	var col := UiKit.column(_content, w)
 	col.add_child(UiKit.title("Parola Gerekli", 36))
 	col.add_child(UiKit.text("Lobi: " + lobby_name, _fs(20)))
-	var pw_edit := _line_edit("Parola", "", 0, true)
+	var pw_edit := _line_edit("Parola", "", 0, true, "Lobi parolası")
 	col.add_child(pw_edit)
 	_status_lbl = UiKit.text(notice, _fs(18), Color(1.0, 0.65, 0.45))
 	_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -481,7 +483,7 @@ func _join_direct_screen(lobby_id: String, invite_code: String, from_invite_url 
 	form.add_child(_form_label("Adın:", 96.0))
 	_name_edit = _line_edit("Oyuncu adın (2-16 karakter)",
 		_client.player_name if not _client.player_name.is_empty() else "Oyuncu",
-		NetProtocol.MAX_NAME_LEN)
+		NetProtocol.MAX_NAME_LEN, false, "Oyuncu adın (2–16 karakter)")
 	form.add_child(_name_edit)
 
 	var id_edit: LineEdit = null
@@ -494,17 +496,17 @@ func _join_direct_screen(lobby_id: String, invite_code: String, from_invite_url 
 		form.add_child(lid_lbl)
 	else:
 		form.add_child(_form_label("Kod / Link:", 96.0))
-		id_edit = _line_edit("Lobi ID veya davet linki", lobby_id)
-		if touch:
+		id_edit = _line_edit("Lobi ID veya davet linki", lobby_id, 0, false, "Lobi kodu ya da davet linki", "url")
+		if touch and id_edit.virtual_keyboard_enabled:
 			id_edit.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_URL
 		form.add_child(id_edit)
 
 		form.add_child(_form_label("Davet:", 96.0))
-		inv_edit = _line_edit("Davet kodu (varsa)", invite_code)
+		inv_edit = _line_edit("Davet kodu (varsa)", invite_code, 0, false, "Davet kodu (varsa)")
 		form.add_child(inv_edit)
 
 		form.add_child(_form_label("Parola:", 96.0))
-		pw_edit = _line_edit("Parola (varsa)", "", 0, true)
+		pw_edit = _line_edit("Parola (varsa)", "", 0, true, "Lobi parolası (varsa)")
 		form.add_child(pw_edit)
 
 	_status_lbl = UiKit.text("", _fs(18), Color(1.0, 0.65, 0.45))

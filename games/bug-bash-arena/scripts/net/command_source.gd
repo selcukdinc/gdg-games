@@ -47,6 +47,9 @@ class Online extends CommandSource:
 	var local_player_slot: int = 0
 	## Yerel klavye/gamepad/dokunmatik girdisinin okunduğu InputRouter slotu
 	var local_input_slot: int = 0
+	## v1.2: tur başlamadan gelen yetişme (maça dönüş). Hemen uygulanırsa sim ilerler, ardından sahnenin
+	## start_round()'u durumu sıfırlar → senkron bozulur. Tur başlayınca (ilk step) uygulanır.
+	var _pending_catchups: Array = []
 
 	func _init(p_client: NetClient, start_msg: Dictionary, p_input_slot := 0, p_channel: MatchChannel = null) -> void:
 		client = p_client
@@ -74,6 +77,7 @@ class Online extends CommandSource:
 	func step(_delta: float) -> void:
 		if channel == null:
 			return
+		_apply_pending_catchups()
 		channel.poll()
 		var cmd := InputRouter.poll(local_input_slot)
 		var pkt := engine.record_local_tick(cmd)
@@ -88,7 +92,18 @@ class Online extends CommandSource:
 		engine.push_frame(frame, commands)
 
 	func _on_catchup(from_frame: int, frames: Array, events: Array) -> void:
+		if engine.state == null or engine.state.round_index() <= 0 or not _pending_catchups.is_empty():
+			_pending_catchups.append([from_frame, frames, events])
+			return
 		engine.apply_catchup(from_frame, frames, events)
+
+	func _apply_pending_catchups() -> void:
+		if _pending_catchups.is_empty() or engine.state == null or engine.state.round_index() <= 0:
+			return
+		var q := _pending_catchups
+		_pending_catchups = []
+		for cu: Array in q:
+			engine.apply_catchup(int(cu[0]), cu[1], cu[2])
 
 	func _on_player_left(slot: int, from_frame: int) -> void:
 		engine.schedule_player_left(slot, from_frame)

@@ -18,6 +18,8 @@ var render_scale: float = 0.0
 var _mobile_defaults_done := false
 var touch_opacity: float = 0.85
 var touch_left_handed: bool = false
+## v1.2: maçta kendi aldığın güçlendirmenin ne işe yaradığını ekranın kenarında yaz
+var perk_tips: bool = true
 
 
 func _ready() -> void:
@@ -37,6 +39,7 @@ func load_settings() -> void:
 	touch_size = clampi(int(cfg.get_value("touch", "size", touch_size)), 0, 2)
 	touch_opacity = clampf(float(cfg.get_value("touch", "opacity", touch_opacity)), 0.3, 1.0)
 	touch_left_handed = bool(cfg.get_value("touch", "left_handed", touch_left_handed))
+	perk_tips = bool(cfg.get_value("ui", "perk_tips", perk_tips))
 	render_scale = float(cfg.get_value("fx", "render_scale", render_scale))
 	_mobile_defaults_done = bool(cfg.get_value("meta", "mobile_defaults", false))
 	# T-61 göçü: eski dokunmatik varsayılanı (%85) kalıcı kalmasın, Otomatik'e dön
@@ -62,6 +65,7 @@ func save_settings() -> void:
 	cfg.set_value("touch", "size", touch_size)
 	cfg.set_value("touch", "opacity", touch_opacity)
 	cfg.set_value("touch", "left_handed", touch_left_handed)
+	cfg.set_value("ui", "perk_tips", perk_tips)
 	cfg.save(PATH)
 
 

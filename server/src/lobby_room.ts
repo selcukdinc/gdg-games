@@ -34,6 +34,7 @@ import {
   sanitizePlayerName,
   validateAvatarData,
   type ErrCode,
+  CATCHUP_CHUNK_FRAMES,
 } from "./limits.js";
 import {
   LobbyStateMachine,
@@ -454,12 +455,17 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
       const fresh = this.frameBuffer.getCatchup(disconnectedAtFrame, att.requested_from_f);
       if (fresh && fresh.ok) {
         this.sendJson(ws, this.machine.lastStartPayload);
-        this.sendJson(ws, {
-          t: "catchup",
-          from_f: fresh.from_f,
-          frames: fresh.frames,
-          events: fresh.events,
-        });
+        // v1.2: parça parça (WS mesaj sınırı); sıra korunur, olaylar son parçada
+        const all = fresh.frames;
+        for (let i = 0; i === 0 || i < all.length; i += CATCHUP_CHUNK_FRAMES) {
+          const last = i + CATCHUP_CHUNK_FRAMES >= all.length;
+          this.sendJson(ws, {
+            t: "catchup",
+            from_f: fresh.from_f + i,
+            frames: all.slice(i, i + CATCHUP_CHUNK_FRAMES),
+            events: last ? fresh.events : [],
+          });
+        }
       }
     }
 

@@ -35,7 +35,11 @@ export const MAX_PLAYERS = 4;
 export const IDLE_TIMEOUT_MS = 10 * 60 * 1000; // 10 minutes
 export const STALE_LOBBY_MS = 2 * 60 * 1000; // 2 minutes without state update -> drop from index
 export const DISCONNECT_GRACE_MS = 10 * 1000; // 10 seconds before permanent bot takeover on WS drop
-export const FRAME_HISTORY_MAX = 600; // 30 seconds at 20 frames/s
+// v1.2: tüm maç (12 dk @ 20 kare/sn). Sayfayı yenileyen oyuncu 0. kareden yeniden kurar; 30 sn'lik pencere
+// uzun maçta yeniden katılımı kırıyordu (misafir 0. karede takılıyor ya da senkron bozuluyordu). ~1 MB bellek.
+export const FRAME_HISTORY_MAX = 14400;
+/** Yetişme (catchup) mesajı başına en çok kare: WebSocket mesaj sınırının (1 MiB) çok altında kalır. */
+export const CATCHUP_CHUNK_FRAMES = 1000;
 export const WS_QUOTA_TTL_MS = 3 * 60 * 1000; // 3 minutes without heartbeat -> drop stale WS quota
 export const FRAME_INTERVAL_MS = 50; // 20 frames/s
 export const PING_INTERVAL_MS = 1000; // 1 s

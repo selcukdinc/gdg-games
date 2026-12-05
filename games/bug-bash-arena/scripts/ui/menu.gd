@@ -425,7 +425,8 @@ func _start_match() -> void:
 
 # ---------------------------------------------------------------- sekmeli ayarlar
 
-func _settings_screen() -> void:
+## tab: 0 Ses, 1 Görüntü, 2 Kontroller, 3 Nasıl Oynanır
+func _settings_screen(tab := 0) -> void:
 	_clear("settings", _main_screen)
 	var col := UiKit.column(_content, 680)
 	_header(col, "Ayarlar")
@@ -445,12 +446,14 @@ func _settings_screen() -> void:
 	tab_video.add_theme_constant_override("separation", 14)
 	var tab_ctrl := VBoxContainer.new()
 	tab_ctrl.add_theme_constant_override("separation", 10)
+	var tab_help := _how_to_play_box()
 
 	var stack := VBoxContainer.new()
 	body.add_child(stack)
 	stack.add_child(tab_audio)
 	stack.add_child(tab_video)
 	stack.add_child(tab_ctrl)
+	stack.add_child(tab_help)
 
 	# Sekme 1: Ses (2 HSlider — GUT test_settings_change_saved_values ile tam uyumlu)
 	var music := UiKit.SliderRow.new("Müzik", Settings.music_volume)
@@ -479,6 +482,32 @@ func _settings_screen() -> void:
 		Settings.reduced_fx = on
 		Settings.save_settings())
 	tab_video.add_child(fx)
+
+	var tips := CheckButton.new()
+	tips.name = "PerkTipsToggle"
+	tips.text = "Güçlendirme açıklamaları (aldığın perkin ne yaptığını maçta yaz)"
+	tips.custom_minimum_size = Vector2(0, 52)
+	tips.add_theme_font_size_override("font_size", 20)
+	tips.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tips.button_pressed = Settings.perk_tips
+	tips.focus_entered.connect(Audio.ui_move)
+	tips.toggled.connect(func(on: bool) -> void:
+		Audio.ui_select()
+		Settings.perk_tips = on
+		Settings.save_settings())
+	tab_video.add_child(tips)
+
+	var hide_av := CheckButton.new()
+	hide_av.text = "Çevrimiçi: diğer oyuncuların fotoğraflarını gizle"
+	hide_av.custom_minimum_size = Vector2(0, 52)
+	hide_av.add_theme_font_size_override("font_size", 20)
+	hide_av.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hide_av.button_pressed = AvatarStore.hide_other_avatars()
+	hide_av.focus_entered.connect(Audio.ui_move)
+	hide_av.toggled.connect(func(on: bool) -> void:
+		Audio.ui_select()
+		AvatarStore.set_hide_other_avatars(on))
+	tab_video.add_child(hide_av)
 
 	var scale_row := UiKit.CycleRow.new("3B çözünürlük", ["Otomatik", "%100 (en net)", "%85", "%75 (en hızlı)"], Settings.render_scale_index())
 	scale_row.changed.connect(func(idx: int) -> void:
@@ -513,7 +542,7 @@ func _settings_screen() -> void:
 		"Gamepad:  Sol çubuk / D-pad hareket · A bomba · B eylem\n" +
 		"Dokunmatik:  Sol sanal çubuk · Sağ bomba / eylem düğmeleri", 19))
 
-	var panels := [tab_audio, tab_video, tab_ctrl]
+	var panels := [tab_audio, tab_video, tab_ctrl, tab_help]
 	var tab_btns: Array[Button] = []
 	var select_tab := func(idx: int) -> void:
 		for i in panels.size():
@@ -524,16 +553,71 @@ func _settings_screen() -> void:
 					UiKit.box_style(UiKit.ACCENT if active else Color(0.16, 0.20, 0.28, 0.95),
 						Color.WHITE if active else Color(0.32, 0.38, 0.52, 0.7), 2, 12, 18, 10))
 
-	for pair in [[0, "Ses"], [1, "Görüntü"], [2, "Kontroller"]]:
+	for pair in [[0, "Ses"], [1, "Görüntü"], [2, "Kontroller"], [3, "Nasıl Oynanır"]]:
 		var b := UiKit.small_button(pair[1], func() -> void: select_tab.call(pair[0]), 90, 48)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tabs_bar.add_child(b)
 		tab_btns.append(b)
 
-	select_tab.call(0)
+	select_tab.call(clampi(tab, 0, panels.size() - 1))
 	col.add_child(UiKit.button("Geri", _main_screen))
 	UiKit.fade_in(_content)
 	_focus()
+
+
+## Ayarlar > Nasıl Oynanır: amaç, bomba, kutular, sudden death, tüm güçlendirmeler (görselleriyle) ve çevrimiçi.
+func _how_to_play_box() -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.name = "HowToPlay"
+	v.add_theme_constant_override("separation", 10)
+	var sec := func(title: String, color: Color, body: String) -> void:
+		v.add_child(UiKit.text(title, 21, color.lightened(0.2)))
+		v.add_child(UiKit.text(body, 18))
+	sec.call("Amaç", UiKit.GDG_COLORS[0],
+		"Bomba koy, bug kutularını kır, rakiplerini patlat. Turda son ayakta kalan turu alır; %d tur kazanan maçı kazanır. Her tur %d dakika sürer." \
+		% [MatchConfig.new().wins_to_match, roundi(MatchConfig.new().round_seconds / 60.0)])
+	sec.call("Bomba", UiKit.GDG_COLORS[1],
+		"Bomba %s saniye sonra + şeklinde patlar. Patlama kutuda durur, değdiği diğer bombaları da patlatır (zincir). Kendi bomban seni de eler: koyduktan sonra köşeye kaç!" \
+		% ("%.1f" % MatchConfig.new().fuse_seconds).replace(".", ","))
+	sec.call("Kutular ve güçlendirmeler", UiKit.GDG_COLORS[2],
+		"Kırılan kutudan bazen güçlendirme (perk) çıkar. Üzerine yürüyerek alırsın. Patlama yerdeki güçlendirmeyi yakar.")
+	sec.call("Sudden death", Color("#FF5252"),
+		"Turun son %d saniyesinde arena dışarıdan içeriye sunucu kutularıyla dolar. Altında kalan elenir; ortaya doğru kaç." \
+		% roundi(MatchConfig.new().sudden_death_at))
+	v.add_child(UiKit.text("Güçlendirmeler", 21, UiKit.GDG_COLORS[3].lightened(0.2)))
+	for kind: String in PerkInfo.ORDER:
+		v.add_child(_perk_row(kind))
+	sec.call("Çevrimiçi", UiKit.GDG_COLORS[0],
+		"Çevrimiçi > Lobi Kur ile oda aç, \"Davet Linki\" (telefonda \"Davet Linkini Paylaş\") ile linki arkadaşına gönder. Odada \"Bağlantı: P2P doğrudan\" yazıyorsa maç ev sahibinin cihazı üzerinden en düşük gecikmeyle oynanır; P2P kurulamazsa oyun kendiliğinden sunucu üzerinden oynanır. Ev sahibi maç boyunca oyun sekmesini açık ve önde tutmalı.")
+	return v
+
+
+func _perk_row(kind: String) -> PanelContainer:
+	var info := PerkInfo.get_info(kind)
+	var bad := bool(info["bad"])
+	var card := PanelContainer.new()
+	card.name = "Perk_" + kind
+	card.add_theme_stylebox_override("panel", UiKit.box_style(Color(0.09, 0.11, 0.18, 0.9),
+		Color("#FF5252") if bad else Color(1, 1, 1, 0.14), 1, 12, 12, 8))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	card.add_child(row)
+	var t := UiKit.tex(PerkInfo.icon_path(kind))
+	if t:
+		var r := TextureRect.new()
+		r.texture = t
+		r.custom_minimum_size = Vector2(52, 52)
+		r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		r.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		r.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(r)
+	var tv := VBoxContainer.new()
+	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tv.add_theme_constant_override("separation", 2)
+	row.add_child(tv)
+	tv.add_child(UiKit.text(str(info["name"]), 19, Color("#FF8A80") if bad else Color("#FFD54F")))
+	tv.add_child(UiKit.text(str(info["long"]), 18))
+	return card
 
 
 func _touch_icon_item(path: String, label: String) -> VBoxContainer:

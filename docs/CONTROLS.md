@@ -41,6 +41,25 @@ Dokuzuncu ile on ikinci emoji (`fire`, `gg`, `thinking`, `coffee`; yazıları s�
 
 **Ping.** Çevrimiçi oda ekranında her oyuncunun yanında ping değeri ms cinsinden yazar. 80 ms ve altı yeşil, 81–160 ms sarı, üstü kırmızıdır.
 
+## Güçlendirme açıklamaları ve Nasıl Oynanır (v1.2)
+
+- Maçta bir güçlendirme aldığında ne işe yaradığı ekranın sağ kenarında 4,5 sn yazar. Yalnız bu cihazda oynayan
+  oyuncuların aldıkları gösterilir (botların ve çevrimiçi rakiplerin perkleri gösterilmez). Kapatmak için:
+  **Ayarlar > Görüntü > Güçlendirme açıklamaları**.
+- **Ayarlar > Nasıl Oynanır**: amaç, bomba, kutular, sudden death, tüm güçlendirmeler simgeleriyle ve çevrimiçi oyun.
+- Metinlerin tek kaynağı `scripts/ui/perk_info.gd` (değerler `GameState` sabitlerinden gelir).
+
+## Telefonda çevrimiçi (v1.2)
+
+- Ad, lobi adı ve parola alanına dokununca telefonun kendi klavyesiyle çalışan bir giriş kutusu açılır
+  (`TextPrompt` + `web_shell.html` içindeki `#tin`). Godot'un web sanal klavyesi kullanılmaz.
+- Bekleme odasında **Davet Linkini Paylaş** telefonun paylaş menüsünü açar; olmazsa panoya kopyalar, o da olmazsa
+  linki seçili hâlde gösterir.
+- Odadaki **Bağlantı:** satırı maçın nasıl oynanacağını söyler: "P2P doğrudan" (ev sahibinin cihazı kareyi kesinleştirir)
+  ya da "sunucu üzerinden". Maçta ping şeridinin başında da **P2P** / **Sunucu** yazar.
+- Oyun açıkken ekran kararmaz (Wake Lock). Ev sahibi maç boyunca oyun sekmesini önde tutmalıdır.
+- Hiç lobi ekranı görünmüyorsa: aynı lobi herkese açıksa telefonda **Çevrimiçi** listesinde görünür, dokunmak yeter.
+
 ## Notlar
 
 - P3 ve P4 için gamepad takılı olmalıdır. Gamepad takılıysa her slot gamepad'e atanabilir.

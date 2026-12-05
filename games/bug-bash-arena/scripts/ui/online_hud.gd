@@ -84,6 +84,18 @@ func _build() -> void:
 	_ping_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bar_panel.add_child(_ping_bar)
 
+	# v1.2: maçın bağlantı türü (P2P doğrudan / sunucu üzerinden) şeridin başında
+	var ch := OnlineSession.match_channel
+	var p2p := ch != null and ch.kind() in ["host", "guest"]
+	var mode_l := Label.new()
+	mode_l.name = "NetMode"
+	mode_l.text = "P2P" if p2p else "Sunucu"
+	mode_l.tooltip_text = "Ev sahibine doğrudan bağlantı" if p2p else "Cloudflare sunucusu üzerinden"
+	mode_l.add_theme_font_size_override("font_size", 16)
+	mode_l.add_theme_color_override("font_color", Color("#63D47F") if p2p else Color(0.72, 0.80, 0.95))
+	mode_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ping_bar.add_child(mode_l)
+
 	for p: PlayerState in _state.players():
 		var item := HBoxContainer.new()
 		item.add_theme_constant_override("separation", 5)

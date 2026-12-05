@@ -96,6 +96,7 @@ func _ready() -> void:
 	state.match_ended.connect(func(_w: int) -> void: _match_over = true)
 	hud = Hud.new()
 	hud.name = "Hud"
+	hud.local_ids = human_slots.keys()   # perk bildirimi yalnız bu cihazdaki insan oyuncular için
 	add_child(hud)
 	hud.setup(state)
 	fx = FxDirector.new()

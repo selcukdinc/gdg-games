@@ -21,7 +21,7 @@ static var _theme: Theme
 
 
 static func version_text() -> String:
-	var v := str(ProjectSettings.get_setting("application/config/version", "1.1.0-dev"))
+	var v := str(ProjectSettings.get_setting("application/config/version", "1.2.0"))
 	return v if v.begins_with("v") else "v" + v
 
 

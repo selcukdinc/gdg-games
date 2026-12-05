@@ -17,6 +17,9 @@ var _panel: PanelContainer
 var _col: VBoxContainer
 var _title_lbl: Label
 var _meta_lbl: Label
+var _conn_lbl: Label        # v1.2: bağlantı türü (P2P doğrudan / sunucu üzerinden) herkese açıkça
+var _conn_next_ms := 0
+var _conn_sig := ""
 var _status_lbl: Label
 var _players_box: VBoxContainer
 var _emoji_grid: GridContainer
@@ -110,6 +113,11 @@ func _build() -> void:
 	_meta_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_col.add_child(_meta_lbl)
 
+	_conn_lbl = _make_label("", 16, Color(0.75, 0.82, 0.95), true)
+	_conn_lbl.name = "ConnLabel"
+	_conn_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_col.add_child(_conn_lbl)
+
 	_players_box = VBoxContainer.new()
 	_players_box.add_theme_constant_override("separation", 6)
 	_col.add_child(_players_box)
@@ -195,7 +203,7 @@ func _apply_responsive() -> void:
 	var panel_margin := 48.0
 	var inner_w := clampf(vp.x - panel_margin - 12.0, 260.0, MAX_PANEL_WIDTH - panel_margin)
 	if _touch:
-		inner_w = clampf(vp.x - panel_margin - 12.0, 260.0, (vp.x * 0.55) if _split else 860.0)
+		inner_w = clampf(vp.x - panel_margin - 12.0, 260.0, (vp.x * 0.56) if _split else 860.0)
 	_col.custom_minimum_size = Vector2(inner_w, 0)
 	_place_parts()
 	_title_lbl.add_theme_font_size_override("font_size", 24 if _compact else 34)
@@ -208,17 +216,18 @@ func _apply_responsive() -> void:
 	var btn_h := 40.0 if _compact else 44.0
 	var btn_font := 17 if _compact else 19
 	if _touch:
-		btn_h = 60.0
-		btn_font = 22
-		_emoji_grid.columns = 6 if (_split or not _compact) else 3
-		var side := 56.0 if _split else 64.0
+		btn_h = 52.0 if _split else 60.0
+		btn_font = 20
+		_emoji_grid.columns = 3 if (_split or _compact) else 6
+		var side := 52.0 if _split else 60.0
 		for eb in _emoji_grid.get_children():
 			if eb is Button:
 				(eb as Button).custom_minimum_size = Vector2(side, side)
 		_meta_lbl.add_theme_font_size_override("font_size", 18)
 		_status_lbl.add_theme_font_size_override("font_size", 20)
 		_status_lbl.custom_minimum_size = Vector2(0, 28)
-		_title_lbl.add_theme_font_size_override("font_size", 28 if _compact or _split else 34)
+		_title_lbl.add_theme_font_size_override("font_size", 26 if _compact or _split else 34)
+		_conn_lbl.add_theme_font_size_override("font_size", 17)
 	for b: Button in [_ready_btn, _copy_btn, _start_btn]:
 		b.custom_minimum_size = Vector2(0, btn_h)
 		b.add_theme_font_size_override("font_size", btn_font)
@@ -227,15 +236,17 @@ func _apply_responsive() -> void:
 	_leave_btn.custom_minimum_size = Vector2(minf(240.0, inner_w), btn_h if _touch else (40.0 if _compact else 42.0))
 	_leave_btn.add_theme_font_size_override("font_size", btn_font)
 	_leave_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL if _split else Control.SIZE_SHRINK_CENTER
-	_copy_btn.text = "Davet Bağlantısını Kopyala" if _touch else "Davet Linki"
+	_avatar_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL if _split else Control.SIZE_SHRINK_CENTER
+	_copy_btn.text = "Davet Linkini Paylaş" if _touch else "Davet Linki"
 
 
 ## Yatay dokunmatikte emoji/durum/eylemleri sağ sütuna, aksi halde tek sütuna yerleştirir.
 func _place_parts() -> void:
 	var target: Control = _right if _split else _col
 	_right.visible = _split
-	_right.custom_minimum_size = Vector2(_vp_size().x * 0.34 if _split else 0.0, 0)
-	for n: Control in [_emoji_center, _status_lbl, _actions_box, _leave_btn]:
+	# panel kenarı (~48) + sütun arası (18) + sol sütun (%56) ekrana sığsın
+	_right.custom_minimum_size = Vector2(maxf(200.0, _vp_size().x * 0.44 - 86.0) if _split else 0.0, 0)
+	for n: Control in [_emoji_center, _status_lbl, _actions_box, _avatar_btn, _leave_btn]:
 		if n.get_parent() != target:
 			n.get_parent().remove_child(n)
 			target.add_child(n)
@@ -272,9 +283,9 @@ func _refresh() -> void:
 	var meta_font := 13 if _compact else 16
 	var row_h := ROW_HEIGHT
 	if _touch:
-		name_font = 24
-		meta_font = 20
-		row_h = 56.0 if _split else 64.0
+		name_font = 21
+		meta_font = 17
+		row_h = 48.0 if _split else 58.0
 
 	for s in max_p:
 		var row := HBoxContainer.new()
@@ -285,17 +296,11 @@ func _refresh() -> void:
 		var av_tex: Texture2D = _client.avatars.get(s) if by_slot.has(s) else null
 		var is_me := s == _client.my_slot
 		if _touch:
-			# T-68/T-69: dokunmatikte profil fotoğrafı yuvası + rozet yan yana (gizle ayarı yuvaya da uygulanır)
-			var show_tex: Texture2D = av_tex if (av_tex != null and (is_me or not AvatarStore.hide_other_avatars())) else null
-			var av := UiKit.avatar_slot(48.0 if _split else 56.0)
-			av.name = "AvatarSlot%d" % s
-			if show_tex != null:
-				UiKit.set_avatar(av, show_tex)
-			row.add_child(av)
-			var tbadge := UiKit.badge(s, 40)
-			if tbadge:
-				tbadge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-				row.add_child(tbadge)
+			# v1.2: fotoğraf varsa fotoğraf, yoksa renk rozeti (tek kutu; boş çerçeve yer kaplamasın)
+			var tbadge := AvatarStore.avatar_or_badge(s, av_tex, 40 if _split else 46, is_me)
+			tbadge.name = "AvatarSlot%d" % s
+			tbadge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			row.add_child(tbadge)
 		else:
 			var badge := AvatarStore.avatar_or_badge(s, av_tex, 26 if _compact else 30, is_me)
 			row.add_child(badge)
@@ -306,7 +311,7 @@ func _refresh() -> void:
 			if bool(p.get("host", false)):
 				pname += " [Ev]" if _compact else " [Ev Sahibi]"
 			if s == _client.my_slot:
-				pname += " (Sen)"
+				pname = "(Sen) " + pname if _touch else pname + " (Sen)"
 			var name_l := _make_label(pname, name_font, SLOT_COLORS[s % SLOT_COLORS.size()], false)
 			name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			name_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -316,7 +321,7 @@ func _refresh() -> void:
 			var ready_on := bool(p.get("ready", false))
 			var ready_l := _make_label("Hazır" if ready_on else "Bekliyor", meta_font,
 				Color("#34A853") if ready_on else Color(0.65, 0.7, 0.8), false)
-			ready_l.custom_minimum_size = Vector2(88 if _touch else (58 if _compact else 78), 0)
+			ready_l.custom_minimum_size = Vector2(76 if _touch else (58 if _compact else 78), 0)
 			ready_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 			ready_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			row.add_child(ready_l)
@@ -329,14 +334,14 @@ func _refresh() -> void:
 				ms = roundi(mesh.rtt_ms(psl))
 				ping_txt = "P2P %d ms" % ms   # ev sahibi ↔ misafir doğrudan bağlantı
 			var ping_l := _make_label(ping_txt, meta_font, NetProtocol.ping_color(ms), false)
-			ping_l.custom_minimum_size = Vector2(80 if _touch else (50 if _compact else 68), 0)
+			ping_l.custom_minimum_size = Vector2(110 if _touch else (50 if _compact else 68), 0)
 			ping_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 			ping_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			row.add_child(ping_l)
 
 			var em_l := _make_label("", meta_font, Color("#7ee0ff"), false)
-			em_l.custom_minimum_size = Vector2(0 if (_compact and not _touch) else 64, 0)
-			em_l.visible = (not _compact) or _touch
+			em_l.custom_minimum_size = Vector2(0 if (_compact or _touch) else 64, 0)
+			em_l.visible = not (_compact or _touch)   # dar ekranda yalnız emoji gelince görünür
 			em_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			row.add_child(em_l)
 			_slot_emoji_labels[s] = {"label": em_l, "hide_at": 0.0}
@@ -344,7 +349,7 @@ func _refresh() -> void:
 			if _client.is_host and s != _client.my_slot:
 				var kick_btn := Button.new()
 				kick_btn.text = "At"
-				kick_btn.custom_minimum_size = Vector2(64, 52) if _touch else Vector2(44 if _compact else 52, 32)
+				kick_btn.custom_minimum_size = Vector2(56, 48) if _touch else Vector2(44 if _compact else 52, 32)
 				kick_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
 				kick_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 				kick_btn.add_theme_font_size_override("font_size", 20 if _touch else 14)
@@ -358,6 +363,7 @@ func _refresh() -> void:
 			empty_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			row.add_child(empty_l)
 
+	_update_conn(true)
 	var can_start := _client.is_host and (players.size() >= 2 or (players.size() >= 1 and bool(_lobby.get("fill_bots", true))))
 	_start_btn.visible = _client.is_host
 	_start_btn.disabled = not can_start
@@ -374,7 +380,60 @@ func _unhandled_input(event: InputEvent) -> void:
 		_leave()
 
 
+## Bağlantı satırı: maçın P2P (ev sahibine doğrudan) mı sunucu üzerinden mi oynanacağı. 0,5 sn'de bir güncellenir.
+func _update_conn(force := false) -> void:
+	if _conn_lbl == null or _client == null:
+		return
+	var now_ms := Time.get_ticks_msec()
+	if not force and now_ms < _conn_next_ms:
+		return
+	_conn_next_ms = now_ms + 500
+	var info := conn_status(OnlineSession.mesh, _client, _lobby)
+	_conn_lbl.text = str(info["text"])
+	var kind_changed := str(info["kind"]) != _conn_sig
+	_conn_sig = str(info["kind"])
+	var col := Color(0.75, 0.82, 0.95)
+	match str(info["kind"]):
+		"p2p": col = Color("#63D47F")
+		"pending": col = Color("#FFD54F")
+		"relay": col = Color(0.75, 0.82, 0.95)
+	_conn_lbl.add_theme_color_override("font_color", col)
+	# Bağlantı türü değişince satırlardaki "P2P n ms" de güncellensin
+	if kind_changed and not force:
+		_refresh()
+
+
+## {text, kind}: kind = "p2p" (doğrudan hazır), "pending" (kuruluyor), "relay" (sunucu üzerinden), "solo" (misafir yok)
+static func conn_status(mesh: P2PMesh, client: NetClient, lobby: Dictionary) -> Dictionary:
+	if not is_instance_valid(mesh) or not mesh.enabled or not mesh.is_supported():
+		return {"text": "Bağlantı: sunucu üzerinden (P2P bu tarayıcıda kapalı)", "kind": "relay"}
+	var host_slot := mesh.host_slot_of(lobby)
+	var guests: Array = []
+	for p: Dictionary in lobby.get("players", []):
+		var sl := int(p.get("slot", -1))
+		if sl != host_slot and bool(p.get("connected", true)):
+			guests.append(sl)
+	if client.is_host:
+		if guests.is_empty():
+			return {"text": "Bağlantı: arkadaşın katılınca P2P (doğrudan) bağlantı kurulacak", "kind": "solo"}
+		var ready := 0
+		var worst := 0.0
+		for sl: int in guests:
+			if mesh.link_ready(sl):
+				ready += 1
+				worst = maxf(worst, mesh.rtt_ms(sl))
+		if ready == guests.size():
+			return {"text": "Bağlantı: P2P doğrudan · %d ms  (ev sahibisin: maçta bu sekme açık ve önde kalmalı)" % roundi(worst), "kind": "p2p"}
+		return {"text": "Bağlantı: P2P kuruluyor (%d/%d)… olmazsa maç sunucu üzerinden oynanır" % [ready, guests.size()], "kind": "pending"}
+	if host_slot < 0:
+		return {"text": "Bağlantı: sunucu üzerinden", "kind": "relay"}
+	if mesh.link_ready(host_slot):
+		return {"text": "Bağlantı: ev sahibine P2P doğrudan · %d ms" % roundi(mesh.rtt_ms(host_slot)), "kind": "p2p"}
+	return {"text": "Bağlantı: ev sahibine P2P kuruluyor… olmazsa sunucu üzerinden oynanır", "kind": "pending"}
+
+
 func _process(_delta: float) -> void:
+	_update_conn()
 	var now := Time.get_ticks_msec() / 1000.0
 	for s in _slot_emoji_labels.keys():
 		var info: Dictionary = _slot_emoji_labels[s]
@@ -382,7 +441,7 @@ func _process(_delta: float) -> void:
 			var l: Label = info["label"]
 			if is_instance_valid(l):
 				l.text = ""
-				if _compact and not _touch:
+				if _compact or _touch:
 					l.visible = false
 			info["hide_at"] = 0.0
 
@@ -410,12 +469,11 @@ func _copy_invite() -> void:
 	var url := str(_lobby.get("invite_url", ""))
 	if url.is_empty():
 		return
-	if OS.has_feature("web"):
-		var escaped := url.replace("\\", "\\\\").replace("'", "\\'")
-		JavaScriptBridge.eval("if (navigator.clipboard) navigator.clipboard.writeText('%s');" % escaped, true)
-	else:
-		DisplayServer.clipboard_set(url)
-	_status_lbl.text = "Davet linki kopyalandı!"
+	TextPrompt.share_link(url, func(r: String) -> void:
+		if not is_instance_valid(_status_lbl):
+			return
+		var msgs := {"shared": "Davet linki paylaşıldı.", "copied": "Davet linki kopyalandı! Arkadaşına gönder.", "cancel": ""}
+		_status_lbl.text = str(msgs.get(r, "Linki kutudan kopyalayıp gönder.")))
 
 
 func _pick_room_avatar() -> void:

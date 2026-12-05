@@ -139,6 +139,8 @@ func create_lobby(opts: Dictionary) -> void:
 		"arena": NetProtocol.local_arena_to_net(str(opts.get("arena", "hackathon"))),
 		"fill_bots": bool(opts.get("fill_bots", true)),
 		"v": effective_build_id(),
+		# v1.2: maça dönüşte hangi kareden itibaren eksik var (relay). Yeni sayfa 0'dan kurar; aynı sayfadaki kopma kendi karesinden.
+		"from_f": str(OnlineSession.engine.current_frame) if (OnlineSession.active and OnlineSession.engine != null) else "0",
 	}
 	var pw := str(opts.get("password", ""))
 	if not pw.is_empty():
@@ -234,6 +236,9 @@ func _open_ws_attempt() -> void:
 		return
 
 	_ws = WebSocketPeer.new()
+	# v1.2: maça dönüşte tüm maçın kareleri parça parça gelir (12 dk ≈ 1 MB); 64 KB varsayılan tampon taşıyordu
+	_ws.inbound_buffer_size = 4 * 1024 * 1024
+	_ws.max_queued_packets = 8192
 	_ws_was_open = false
 	var ws_url := "%s/api/lobbies/%s/ws%s" % [
 		NetProtocol.http_to_ws_url(base_url),
