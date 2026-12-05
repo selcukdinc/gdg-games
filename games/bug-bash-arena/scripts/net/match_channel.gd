@@ -116,6 +116,8 @@ class Host extends MatchChannel:
 	var stats := {"frames": 0, "late": 0, "accepted": 0, "rejoins": 0}
 	var _lost_at: Dictionary = {}    # misafir slot -> kopma anı (ms)
 	var _aborted := false
+	## Yetişme parçaları: her _pump'ta misafir başına 1 parça (hepsi birden giderse WebRTC alma tamponu taşar). v1.2
+	var _catchup_q: Dictionary = {}  # misafir slot -> Array[Dictionary]
 
 	func _init(start_msg: Dictionary, p_links: Dictionary) -> void:
 		host_slot = int(start_msg.get("host_slot", 0))
@@ -146,6 +148,7 @@ class Host extends MatchChannel:
 	func _unbind(slot: int) -> void:
 		var link: NetLink = links.get(slot)
 		links.erase(slot)
+		_catchup_q.erase(slot)
 		if link == null:
 			return
 		if link.message.is_connected(_on_link_msg):
@@ -186,6 +189,13 @@ class Host extends MatchChannel:
 	func _pump() -> void:
 		for link: NetLink in links.values():
 			link.poll()
+		for sl in _catchup_q.keys():
+			var q: Array = _catchup_q[sl]
+			var lk: NetLink = links.get(sl)
+			if lk == null or q.is_empty():
+				_catchup_q.erase(sl)
+				continue
+			lk.send(q.pop_front())
 		if _lost_at.is_empty():
 			return
 		var now := Time.get_ticks_msec()
@@ -220,15 +230,18 @@ class Host extends MatchChannel:
 		stats["rejoins"] = int(stats["rejoins"]) + 1
 		var frames: Array = cu["frames"]
 		var start := int(cu["from_f"])
+		var q: Array = []
 		var i := 0
 		while true:
 			var part := frames.slice(i, i + CATCHUP_CHUNK)
 			var last := i + CATCHUP_CHUNK >= frames.size()
-			link.send({"t": "catchup", "from_f": start + i, "frames": part, "events": cu["events"] if last else [],
+			q.append({"t": "catchup", "from_f": start + i, "frames": part, "events": cu["events"] if last else [],
 				"last": last})
 			i += CATCHUP_CHUNK
 			if last:
 				break
+		link.send(q.pop_front())   # ilk parça hemen, kalanlar _pump'ta birer birer (yeni hello eski kuyruğu değiştirir)
+		_catchup_q[slot] = q
 
 	func _on_link_closed(_reason: String, slot: int) -> void:
 		if links.has(slot):
@@ -277,16 +290,22 @@ class Guest extends MatchChannel:
 	var link: NetLink = null
 	var host_slot := 0
 	var _last_fr_ms := -1
-	var _next_need_f := 0           # sıradaki beklenen kare (yeniden bağlanınca buradan istenir)
+	var _next_need_f := 0           # kesintisiz alınan karelerden sonraki ilk eksik kare (hello buradan ister)
+	var _max_fr_f := -1             # canlı "fr" ile gelen en büyük kare
 	var _waiting_since_ms := -1     # bağlantı yok / yetişme bekleniyor
 	var _hello_at_ms := -1
 	var _catching_up := false
 	var _ended := false
+	## Testler için sanal saat ({"ms": int}); boşsa gerçek saat
+	var clock: Dictionary = {}
+
+	func _now() -> int:
+		return int(clock["ms"]) if clock.has("ms") else Time.get_ticks_msec()
 
 	## p_link null olabilir (sayfa yenilendi, bağlantı henüz kurulmadı): P2PMesh attach() ile verir.
 	func _init(p_link: NetLink, p_host_slot := 0) -> void:
 		host_slot = p_host_slot
-		_waiting_since_ms = Time.get_ticks_msec()
+		_waiting_since_ms = _now()
 		if p_link != null and p_link.is_open():
 			attach(p_link, false)
 
@@ -316,7 +335,7 @@ class Guest extends MatchChannel:
 		link = null
 
 	func _send_hello() -> void:
-		_hello_at_ms = Time.get_ticks_msec()
+		_hello_at_ms = _now()
 		if link != null:
 			link.send({"t": "hello", "from_f": _next_need_f})
 
@@ -336,7 +355,7 @@ class Guest extends MatchChannel:
 			link.poll()
 		if _ended:
 			return
-		var now := Time.get_ticks_msec()
+		var now := _now()
 		if link == null:
 			if _waiting_since_ms >= 0 and now - _waiting_since_ms > relink_timeout_ms:
 				_end("host_left")
@@ -349,8 +368,8 @@ class Guest extends MatchChannel:
 	## Son kareden beri geçen süre (ms); henüz kare gelmediyse 0. HUD "Ev sahibi bekleniyor" için.
 	func host_silent_ms() -> int:
 		if link == null and _waiting_since_ms >= 0:
-			return Time.get_ticks_msec() - _waiting_since_ms
-		return 0 if _last_fr_ms < 0 else Time.get_ticks_msec() - _last_fr_ms
+			return _now() - _waiting_since_ms
+		return 0 if _last_fr_ms < 0 else _now() - _last_fr_ms
 
 	## Lobi bilgisi (P2PMesh): ev sahibi lobiden ayrıldıysa beklemeden bitir.
 	func check_host(lobby: Dictionary) -> void:
@@ -365,15 +384,25 @@ class Guest extends MatchChannel:
 	func _on_msg(msg: Dictionary) -> void:
 		match str(msg.get("t", "")):
 			"fr":
-				_last_fr_ms = Time.get_ticks_msec()
-				_next_need_f = maxi(_next_need_f, int(msg.get("f", 0)) + 1)
+				_last_fr_ms = _now()
+				var f := int(msg.get("f", 0))
+				_max_fr_f = maxi(_max_fr_f, f)
+				if not _catching_up and f <= _next_need_f:
+					_next_need_f = maxi(_next_need_f, f + 1)
 				_queue(msg)
 			"catchup":
 				var frames: Array = msg.get("frames", [])
-				_next_need_f = maxi(_next_need_f, int(msg.get("from_f", 0)) + frames.size())
-				_last_fr_ms = Time.get_ticks_msec()
-				if bool(msg.get("last", true)):
+				var from_f := int(msg.get("from_f", 0))
+				_last_fr_ms = _now()
+				if from_f <= _next_need_f:
+					_next_need_f = maxi(_next_need_f, from_f + frames.size())
+					_hello_at_ms = _now()   # ilerleme var: 1 sn'lik yeniden isteme sayacı baştan
+				elif _catching_up and _now() - _hello_at_ms > 300:
+					_send_hello()   # parça kayboldu (boşluk): kesintisiz son kareden yeniden iste
+				if bool(msg.get("last", true)) and from_f <= _next_need_f:
+					# yetişme bitti; yetişme sırasında gelen canlı kareler de artık kesintisiz
 					_catching_up = false
+					_next_need_f = maxi(_next_need_f, _max_fr_f + 1)
 				_queue(msg)
 			"left":
 				_queue(msg)
@@ -383,7 +412,7 @@ class Guest extends MatchChannel:
 
 	func _on_closed(_reason: String) -> void:
 		_detach()
-		_waiting_since_ms = Time.get_ticks_msec()   # P2PMesh yeni bağlantı kurarsa attach() ile devam
+		_waiting_since_ms = _now()   # P2PMesh yeni bağlantı kurarsa attach() ile devam
 
 	func _end(reason: String) -> void:
 		if _ended:

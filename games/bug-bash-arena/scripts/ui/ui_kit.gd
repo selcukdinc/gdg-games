@@ -21,7 +21,7 @@ static var _theme: Theme
 
 
 static func version_text() -> String:
-	var v := str(ProjectSettings.get_setting("application/config/version", "1.1.0-dev"))
+	var v := str(ProjectSettings.get_setting("application/config/version", "1.2.2"))
 	return v if v.begins_with("v") else "v" + v
 
 
@@ -57,6 +57,7 @@ static func is_touch_layout(node: Node) -> bool:
 static var force_touch_layout := -1
 
 const MIN_TOUCH := 48.0   ## en küçük dokunma hedefi (dp = CSS px)
+const MIN_LOGICAL_H := 400.0   ## dokunmatik ölçekte menülerin sığacağı en küçük mantıksal yükseklik
 const AVATAR_SLOT_SIZE := 64.0   ## T-68 profil fotoğrafı için ayrılan kare (96×96 kaynak)
 
 
@@ -75,6 +76,9 @@ static func apply_dp_scale(node: Node, max_factor := 2.2) -> float:
 	var dpr := maxf(1.0, DisplayServer.screen_get_scale())
 	var cur_scale := phys.x / logical.x          # fiziksel px / mantıksal px (mevcut faktör dahil)
 	var f := clampf(base * dpr / cur_scale, 1.0, max_factor)
+	# v1.2.1: yatay telefonda tarayıcı çubukları yüksekliği ~280 CSS px'e indiriyor; menüler en az MIN_LOGICAL_H
+	# mantıksal yükseklik görsün diye büyütme sınırlanır (alttaki düğmeler ekran dışında kalıyordu).
+	f = minf(f, maxf(1.0, logical.y / MIN_LOGICAL_H))
 	if absf(f - 1.0) < 0.05:
 		return base
 	win.content_scale_factor = base * f

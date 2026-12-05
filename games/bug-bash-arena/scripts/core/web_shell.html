@@ -38,6 +38,21 @@ body { background: #121420; color: #e8eaf0; overflow: hidden; touch-action: none
 #warn { display: none; max-width: 28rem; padding: .7rem 1rem; border-radius: .5rem; background: #5b3943;
 	border: 1px solid #9b3943; }
 #notice { display: none; max-width: 32rem; white-space: pre-line; color: #ffb4a8; }
+/* Dokunmatik metin girişi (TextPrompt): Godot'un web sanal klavyesi yerine gerçek HTML <input>. Üstte durur, klavye örtmez. */
+#tin { position: fixed; inset: 0; z-index: 30; display: none; align-items: flex-start; justify-content: center;
+	background: rgba(6, 8, 14, .72); padding: max(10px, env(safe-area-inset-top)) 12px 12px; touch-action: auto; }
+#tin.on { display: flex; }
+@media (max-height: 420px) { #tin { padding-top: 6px !important; } #tin form { padding: 8px 12px !important; gap: 6px !important; } #tin button { min-height: 40px; } }
+#tin form { width: min(560px, 100%); background: #171b2b; border: 1px solid #3a4060; border-radius: 14px;
+	padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+#tin label { font-size: 1rem; color: #cfd6ea; }
+#tin #tin-clear { flex: 0 0 52px; }
+#tin input { flex: 1; -webkit-user-select: text; user-select: text; font: 600 1.25rem system-ui, sans-serif; color: #fff;
+	background: #0c0e17; border: 2px solid #4285F4; border-radius: 10px; padding: .55rem .7rem; outline: none; min-width: 0; }
+#tin .row { display: flex; gap: 10px; }
+#tin button { flex: 1; min-height: 46px; border-radius: 10px; border: 1px solid #3a4060; background: #262a3d;
+	color: #e8eaf0; font: 600 1.05rem system-ui, sans-serif; }
+#tin button[type=submit] { background: #4285F4; border-color: #74A8FF; color: #fff; }
 		</style>
 		$GODOT_HEAD_INCLUDE
 	</head>
@@ -56,6 +71,14 @@ body { background: #121420; color: #e8eaf0; overflow: hidden; touch-action: none
 		<canvas id="canvas" tabindex="0">Tarayıcınız canvas desteklemiyor.</canvas>
 		<noscript>Bu oyun JavaScript gerektirir.</noscript>
 
+		<div id="tin" role="dialog" aria-modal="true" aria-labelledby="tin-label">
+			<form id="tin-form" autocomplete="off">
+				<label id="tin-label" for="tin-input"></label>
+				<div class="row"><input id="tin-input" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done"><button type="button" id="tin-clear" aria-label="Temizle">✕</button></div>
+				<div class="row"><button type="button" id="tin-cancel">İptal</button><button type="submit">Tamam</button></div>
+			</form>
+		</div>
+
 		<div id="overlay">
 			<h1>Merge Conflict</h1>
 			<div id="warn">En iyi deneyim için telefonu yatay çevir. Sol yarıda sürükle: yürü · sağ altta: bomba.</div>
@@ -68,6 +91,34 @@ body { background: #121420; color: #e8eaf0; overflow: hidden; touch-action: none
 
 		<script src="$GODOT_URL"></script>
 		<script>
+// v1.2.1: P2P yolunu ölçmek için oluşturulan RTCPeerConnection'ları izle (Godot WebRTC bunları kendi içinde tutar).
+(function () {
+	const Orig = window.RTCPeerConnection;
+	if (!Orig) { return; }
+	const pcs = [];
+	let route = {};
+	function Wrapped(cfg, extra) { const pc = new Orig(cfg, extra); pcs.push(pc); return pc; }
+	Wrapped.prototype = Orig.prototype;
+	Object.setPrototypeOf(Wrapped, Orig);
+	window.RTCPeerConnection = Wrapped;
+	setInterval(function () {
+		for (let i = pcs.length - 1; i >= 0; i--) { if (pcs[i].connectionState === 'closed') { pcs.splice(i, 1); } }
+		const open = pcs.filter(function (pc) { return pc.connectionState === 'connected'; });
+		if (!open.length) { route = {}; return; }
+		open[open.length - 1].getStats().then(function (st) {
+			let pair = null; const cands = {};
+			st.forEach(function (r) {
+				if (r.type === 'candidate-pair' && r.nominated && r.state === 'succeeded') { pair = r; }
+				if (r.type === 'local-candidate' || r.type === 'remote-candidate') { cands[r.id] = r; }
+			});
+			if (!pair) { return; }
+			const l = cands[pair.localCandidateId] || {}, rm = cands[pair.remoteCandidateId] || {};
+			const t = (l.candidateType === 'relay' || rm.candidateType === 'relay') ? 'relay' : (l.candidateType || '?') + '/' + (rm.candidateType || '?');
+			route = { type: t, rtt: Math.round((pair.currentRoundTripTime || 0) * 1000) };
+		}, function () {});
+	}, 2000);
+	window.gdgRtcRoute = function () { return route; };
+}());
 const GODOT_CONFIG = $GODOT_CONFIG;
 const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 const engine = new Engine(GODOT_CONFIG);
@@ -106,17 +157,94 @@ const engine = new Engine(GODOT_CONFIG);
 		}
 		canvas.focus();
 	});
-	document.addEventListener('fullscreenchange', function () { canvas.focus(); });
+	document.addEventListener('fullscreenchange', function () { if (!tinCb) { canvas.focus(); } });
+
+	// Dokunmatik metin girişi: Godot çağırır, window.gdgTextInput(JSON, cb) → cb(değer, tamam_mı). Kutu açıkken tuşlar oyuna gitmez.
+	const tin = document.getElementById('tin');
+	const tinForm = document.getElementById('tin-form');
+	const tinInput = document.getElementById('tin-input');
+	const tinLabel = document.getElementById('tin-label');
+	let tinCb = null;
+	function tinClose(ok) {
+		const cb = tinCb; tinCb = null;
+		tin.classList.remove('on');
+		tinInput.blur();
+		canvas.focus();
+		if (cb) { try { cb(tinInput.value, ok); } catch (e) { console.warn(e); } }
+	}
+	window.gdgTextInput = function (json, cb) {
+		let o = {};
+		try { o = JSON.parse(json) || {}; } catch (e) { o = {}; }
+		if (tinCb) { tinClose(false); }
+		tinCb = cb;
+		tinLabel.textContent = o.label || '';
+		tinInput.type = o.secret ? 'password' : (o.kind === 'url' ? 'url' : 'text');
+		tinInput.placeholder = o.placeholder || '';
+		if (o.max > 0) { tinInput.maxLength = o.max; } else { tinInput.removeAttribute('maxlength'); }
+		tinInput.value = o.value || '';
+		tin.classList.add('on');
+		tinOpenedAt = Date.now();
+		tinPlace();
+		tinInput.focus();
+		tinSelect();
+		// Gerçek telefonda dokunuşun ardından gelen olaylar odağı tuvale geri alabiliyor: kısa süre tekrar odakla.
+		[0, 60, 200, 450].forEach(function (ms) {
+			setTimeout(function () { if (tinCb && document.activeElement !== tinInput) { tinInput.focus(); tinSelect(); } }, ms);
+		});
+	};
+	let tinOpenedAt = 0;
+	// Klavye açılınca kutu görünen alanın üstünde dursun (Chrome Android klavyesi yerleşimi küçültmeyebilir).
+	function tinPlace() {
+		const vv = window.visualViewport;
+		tin.style.top = vv ? vv.offsetTop + 'px' : '0px';
+		tin.style.height = vv ? vv.height + 'px' : '100%';
+	}
+	if (window.visualViewport) {
+		window.visualViewport.addEventListener('resize', function () { if (tinCb) { tinPlace(); } });
+		window.visualViewport.addEventListener('scroll', function () { if (tinCb) { tinPlace(); } });
+	}
+	// Kutu açıkken odak kutudan dışarı (tuvale) kaçarsa geri al; kutunun kendi düğmelerine geçişe dokunma.
+	tinInput.addEventListener('blur', function (e) {
+		if (!tinCb || (e.relatedTarget && tin.contains(e.relatedTarget))) { return; }
+		setTimeout(function () { if (tinCb && !tin.contains(document.activeElement)) { tinInput.focus(); } }, 0);
+	});
+	canvas.addEventListener('focus', function () { if (tinCb) { tinInput.focus(); } });
+	function tinSelect() {
+		try { tinInput.select(); } catch (e) { /* bazı türler desteklemeyebilir */ }
+	}
+	document.getElementById('tin-clear').addEventListener('click', function () { tinInput.value = ''; tinInput.focus(); });
+	// Davet linki: telefonda paylaş menüsü, yoksa panoya; ikisi de olmazsa 'failed' (Godot linki seçilebilir kutuda gösterir).
+	window.gdgShareLink = function (url, cb) {
+		const done = function (r) { try { cb(r); } catch (e) { console.warn(e); } };
+		const copy = function () {
+			if (navigator.clipboard && window.isSecureContext) {
+				navigator.clipboard.writeText(url).then(function () { done('copied'); }, function () { done('failed'); });
+			} else { done('failed'); }
+		};
+		if (navigator.share && window.matchMedia('(pointer: coarse)').matches) {
+			navigator.share({ title: 'Merge Conflict', text: 'Merge Conflict lobime katıl:', url: url })
+				.then(function () { done('shared'); }, function (e) { if (e && e.name === 'AbortError') { done('cancel'); } else { copy(); } });
+		} else { copy(); }
+	};
+	tinForm.addEventListener('submit', function (e) { e.preventDefault(); tinClose(true); });
+	document.getElementById('tin-cancel').addEventListener('click', function () { tinClose(false); });
+	// Boşluğa dokunmak kutuyu kapatır; açılıştan hemen sonraki (aynı dokunuştan kalan) olaylar sayılmaz.
+	tin.addEventListener('pointerdown', function (e) { if (e.target === tin && Date.now() - tinOpenedAt > 700) { tinClose(false); } });
+	['keydown', 'keyup', 'keypress'].forEach(function (n) {
+		tin.addEventListener(n, function (e) { if (n === 'keydown' && e.key === 'Escape') { tinClose(false); } e.stopPropagation(); });
+	});
 
 	// Ok/boşluk/Enter üst sayfayı kaydırmasın (iframe içinde de, bu belgenin olayları).
 	window.addEventListener('keydown', function (e) {
+		if (tin.classList.contains('on')) { return; }
 		if (BLOCKED.has(e.key) && document.activeElement !== play && document.activeElement !== backBtn && document.activeElement !== fsBtn) {
 			e.preventDefault();
 		}
 	}, { passive: false });
 
 	// Dokunmatik ve klavyesiz cihaz uyarısı.
-	if (window.matchMedia('(pointer: coarse)').matches && !window.matchMedia('(any-pointer: fine)').matches) {
+	const touchOnly = window.matchMedia('(pointer: coarse)').matches && !window.matchMedia('(any-pointer: fine)').matches;
+	if (touchOnly) {
 		warn.style.display = 'block';
 	}
 
@@ -152,11 +280,29 @@ const engine = new Engine(GODOT_CONFIG);
 		play.addEventListener('click', function () {
 			overlay.remove();
 			canvas.focus();
+			keepAwake();
+			// Telefonda tam ekran + yatay kilit: tarayıcı çubukları yer kaplamasın (yatayda ekranın üçte biri gidiyordu).
+			if (touchOnly && stage.requestFullscreen && !document.fullscreenElement) {
+				stage.requestFullscreen({ navigationUI: 'hide' }).then(function () {
+					if (screen.orientation && screen.orientation.lock) { screen.orientation.lock('landscape').catch(function () {}); }
+				}, function () {});
+			}
 		});
 	}, fail);
 
+	// Oyun açıkken telefon ekranı kararmasın (kararırsa sekme arka plana düşer, çevrimiçi maç donar). Desteklenmezse sessizce geçer.
+	let wakeLock = null;
+	function keepAwake() {
+		if (!('wakeLock' in navigator) || document.visibilityState !== 'visible' || wakeLock) { return; }
+		navigator.wakeLock.request('screen').then(function (l) {
+			wakeLock = l;
+			l.addEventListener('release', function () { wakeLock = null; });
+		}, function () { /* izin yok / pil tasarrufu */ });
+	}
+	document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') { keepAwake(); } });
+
 	// Canvas'a tıklayınca odak tekrar canvas'ta olsun (iframe içinde klavye için gerekli).
-	canvas.addEventListener('pointerdown', function () { canvas.focus(); });
+	canvas.addEventListener('pointerdown', function () { if (!tinCb) { canvas.focus(); } });
 }());
 		</script>
 	</body>

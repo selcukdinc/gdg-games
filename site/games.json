@@ -3,7 +3,7 @@
     "slug": "bug-bash-arena",
     "title": "Merge Conflict",
     "tagline": "Çakışmaları patlat, arenada son kalan ol.",
-    "desc": "Masa üstü bir arenada fitilli bombalarla bug kutularını ve rakiplerini patlat. 1 kişi botlara karşı ya da 2–4 kişi aynı bilgisayarda oynayabilir.",
+    "desc": "Masa üstü bir arenada fitilli bombalarla bug kutularını ve rakiplerini patlat. Botlara karşı, aynı bilgisayarda 2–4 kişi ya da bilgisayar ve telefondan çevrimiçi lobilerle oynayabilirsin.",
     "category": "Parti",
     "emoji": "💣",
     "accent": "#4285F4",
@@ -12,7 +12,8 @@
     "players": "1-4",
     "modes": [
       "bot",
-      "local"
+      "local",
+      "online"
     ],
     "engine": "Godot 4",
     "authors": [
@@ -47,6 +48,6 @@
     ],
     "lang": "tr",
     "license": "MIT",
-    "version": "1.1.0-dev"
+    "version": "1.2.2"
   }
 ]

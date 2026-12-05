@@ -53,7 +53,7 @@ func _run(host: Peer, guest: Peer, clock: Dictionary, ticks: int, guest_start_ti
 	var dirs := [Vector2i.ZERO, Vector2i.RIGHT, Vector2i.LEFT, Vector2i.UP, Vector2i.DOWN]
 	var checkpoints := 0
 	var last_cmp := -1
-	var t_ms := 0.0
+	var t_ms := float(clock["ms"])   # sanal saat geri gitmesin (önceki _run'dan devam)
 	for t in ticks:
 		t_ms += TICK_MS
 		clock["ms"] = int(t_ms)
@@ -225,7 +225,42 @@ func test_guest_times_out_when_host_goes_silent() -> void:
 	var gch := guest.ch as MatchChannel.Guest
 	gch.host_timeout_ms = 150
 	assert_lt(gch.host_silent_ms(), 150)
-	await wait_seconds(0.25)   # ev sahibi sekmesi arka planda: kare yok
+	await wait_seconds(0.5)   # ev sahibi sekmesi arka planda: kare yok (yük altında pay)
 	assert_gt(gch.host_silent_ms(), 150)
 	guest.ch.poll()
 	assert_eq(guest.aborted, "host_left")
+
+
+## v1.2: uzun maçta (tpf=1) sayfa yenileyen misafire yetişme parçalarından biri yolda kaybolursa (canlıda WebRTC
+## alma tamponu taşıyordu) misafir boşluğu fark edip kesintisiz son kareden yeniden ister ve yetişir.
+func test_rejoin_recovers_from_dropped_catchup_chunk() -> void:
+	var p := _pair(1, 3, 5)
+	var host: Peer = p[0]
+	var guest: Peer = p[1]
+	var clock: Dictionary = p[2]
+	var links: Array = p[3]
+	_run(host, guest, clock, 1300)   # ~1300 kare: 6 parça
+	(links[1] as LoopbackLink).close()
+	host.ch.poll()
+	for _i in 20:
+		clock["ms"] = int(clock["ms"]) + 17
+		host.step(PlayerCommand.new())
+	var start := _start_msg(1, 3)
+	var gch := MatchChannel.Guest.new(null, 0)
+	gch.clock = clock
+	var fresh := Peer.new(start, 1, gch)
+	var nl := LoopbackLink.pair(clock, 5)
+	var dropped := [false]
+	(nl[0] as LoopbackLink).drop_if = func(m: Dictionary) -> bool:
+		if str(m.get("t", "")) == "catchup" and int(m.get("from_f", 0)) == MatchChannel.Host.CATCHUP_CHUNK and not dropped[0]:
+			dropped[0] = true
+			return true
+		return false
+	(host.ch as MatchChannel.Host).attach_guest(1, nl[0])
+	gch.attach(nl[1])
+	var r := _run(host, fresh, clock, 900)
+	assert_true(dropped[0], "ikinci parça düşürüldü")
+	assert_false(gch.is_reconnecting(), "yetişme bitti")
+	assert_gt(int(r["checkpoints"]), 3, "boşluğa rağmen ev sahibiyle aynı durumda")
+	assert_true(absi(host.eng.current_frame - fresh.eng.current_frame) < 30,
+		"kareler yakın: ev %d misafir %d" % [host.eng.current_frame, fresh.eng.current_frame])

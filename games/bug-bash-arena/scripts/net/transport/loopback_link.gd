@@ -9,6 +9,8 @@ var latency_ms: int = 0
 var _inbox: Array = []         # [[teslim_ms, json]]
 var _open := false
 var _open_emitted := false
+## Testler: true dönerse giden mesaj düşer (ör. dolu WebRTC tamponu). func(msg: Dictionary) -> bool
+var drop_if: Callable
 
 
 static func pair(p_clock: Dictionary, p_latency_ms := 0) -> Array:
@@ -33,6 +35,8 @@ func is_open() -> bool:
 
 func send(msg: Dictionary) -> void:
 	if not _open or peer == null or not peer._open:
+		return
+	if drop_if.is_valid() and bool(drop_if.call(msg)):
 		return
 	peer._inbox.append([int(clock["ms"]) + latency_ms, JSON.stringify(msg)])
 

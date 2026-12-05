@@ -40,14 +40,15 @@
     "license": "Lisans",
     "mode_labels": {
       "bot": "Botlara karşı",
-      "local": "Yerel çok oyunculu"
+      "local": "Yerel çok oyunculu",
+      "online": "Çevrimiçi (bilgisayar + telefon)"
     },
-    "whats_new_heading": "v1.1 Yenilikleri",
+    "whats_new_heading": "v1.2 Yenilikleri",
     "whats_new": [
-      "Çevrimiçi lobi (herkese açık, parolalı, davet linki) ve canlı ping göstergesi",
-      "GDG temalı anlık emojiler (masaüstünde 1–8 kısayolları)",
-      "2 gamepad yerel desteği ve mobil dokunmatik kontroller",
-      "Yenilenen arayüz, sürüm rozeti ve daha dengeli güçlendirmeler"
+      "Bilgisayar ve telefon aynı çevrimiçi lobide: telefona uygun lobi ekranları, dokununca açılan ad/parola kutusu",
+      "P2P (doğrudan) bağlantı: odada bağlantı türü ve gecikme açıkça yazar; kurulamazsa sunucu üzerinden oynanır",
+      "Aldığın güçlendirmenin ne işe yaradığı maçta ekranın kenarında yazar (Ayarlar'dan kapatılabilir)",
+      "Ayarlar > Nasıl Oynanır: oyunun tüm kuralları ve güçlendirmeler görselleriyle"
     ]
   },
   "about": {

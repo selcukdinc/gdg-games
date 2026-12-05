@@ -8,8 +8,10 @@ const BUBBLE_DURATION := 1.5
 const EMOJI_COOLDOWN := 1.0
 const SLOT_COLORS := [Color("#4285F4"), Color("#EA4335"), Color("#FBBC04"), Color("#34A853")]
 ## TouchControls duraklat düğmesi: (vp.x - 76, 150), boyut 60×60. Emoji düğmesi hemen solunda durur.
-const EMOJI_BTN_SIZE := Vector2(84.0, 48.0)
-const EMOJI_BTN_SIZE_MOBILE := Vector2(116.0, 66.0)
+const EMOJI_BTN_SIZE := Vector2(48.0, 46.0)
+const EMOJI_BTN_SIZE_MOBILE := Vector2(56.0, 52.0)
+## v1.2.1: emoji düğmesi süre hapının sağında (sağ kenardaki perk açıklamalarıyla çakışmasın)
+const TIMER_HALF_W := 78.0
 
 var _client: NetClient
 var _view: ArenaView
@@ -84,6 +86,19 @@ func _build() -> void:
 	_ping_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bar_panel.add_child(_ping_bar)
 
+	# v1.2: maçın bağlantı türü (P2P doğrudan / sunucu üzerinden) şeridin başında
+	var ch := OnlineSession.match_channel
+	var p2p := ch != null and ch.kind() in ["host", "guest"]
+	var mode_l := Label.new()
+	mode_l.name = "NetMode"
+	mode_l.text = "P2P" if p2p else "Sunucu"
+	mode_l.tooltip_text = "Ev sahibine doğrudan bağlantı" if p2p else "Cloudflare sunucusu üzerinden"
+	mode_l.add_theme_font_size_override("font_size", 16)
+	mode_l.add_theme_color_override("font_color", Color("#63D47F") if p2p else Color(0.72, 0.80, 0.95))
+	mode_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ping_bar.add_child(mode_l)
+	_mode_lbl = mode_l
+
 	for p: PlayerState in _state.players():
 		var item := HBoxContainer.new()
 		item.add_theme_constant_override("separation", 5)
@@ -102,8 +117,18 @@ func _build() -> void:
 
 	# Sağ üstte emoji düğmesi (TouchControls duraklat düğmesinin hemen solunda, çakışmaz)
 	_emoji_btn = Button.new()
-	_emoji_btn.text = "Emoji"
-	_emoji_btn.add_theme_font_size_override("font_size", 16)
+	_emoji_btn.name = "EmojiButton"
+	_emoji_btn.tooltip_text = "Emoji gönder"
+	_emoji_btn.icon = _emoji_texture("dash_happy")
+	_emoji_btn.expand_icon = true
+	_emoji_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_emoji_btn.focus_mode = Control.FOCUS_NONE
+	var pill := UiKit.box_style(Color(0.07, 0.09, 0.15, 0.86), Color(1, 1, 1, 0.16), 2, 14, 6, 6, 6)
+	var pill_hover := UiKit.box_style(Color(0.13, 0.16, 0.26, 0.92), Color(1, 1, 1, 0.30), 2, 14, 6, 6, 6)
+	for st in ["normal", "focus"]:
+		_emoji_btn.add_theme_stylebox_override(st, pill)
+	for st in ["hover", "pressed"]:
+		_emoji_btn.add_theme_stylebox_override(st, pill_hover)
 	_emoji_btn.custom_minimum_size = EMOJI_BTN_SIZE
 	_emoji_btn.size = EMOJI_BTN_SIZE
 	_emoji_btn.pressed.connect(_toggle_emoji_grid)
@@ -171,10 +196,7 @@ func _layout() -> void:
 	var btn_sz := EMOJI_BTN_SIZE_MOBILE if mobile else EMOJI_BTN_SIZE
 	_emoji_btn.custom_minimum_size = btn_sz
 	_emoji_btn.size = btn_sz
-	_emoji_btn.add_theme_font_size_override("font_size", 22 if mobile else 16)
-	# TouchControls._pause: x = vp.x - 76 .. vp.x - 16, y = 150 .. 210
-	var pause_left := vp.x - TouchControls.BASE_PAUSE - 16.0
-	_emoji_btn.position = Vector2(pause_left - btn_sz.x - 12.0, 150.0 if mobile else 156.0)
+	_emoji_btn.position = Vector2(vp.x * 0.5 + TIMER_HALF_W, 8.0)
 	var cell_sz := Vector2(84, 68) if mobile else Vector2(64, 50)
 	for child in _emoji_grid.get_children():
 		if child is GridContainer:
@@ -182,7 +204,8 @@ func _layout() -> void:
 				if b is Button:
 					(b as Button).custom_minimum_size = cell_sz
 	var grid_w := 390.0 if mobile else 310.0
-	_emoji_grid.position = Vector2(clampf(vp.x - grid_w - 16.0, 8.0, vp.x - grid_w), 224.0 if mobile else 212.0)
+	var gx := _emoji_btn.position.x + btn_sz.x - grid_w
+	_emoji_grid.position = Vector2(clampf(gx, 8.0, maxf(8.0, vp.x - grid_w - 8.0)), _emoji_btn.position.y + btn_sz.y + 52.0)
 	for l in _ping_labels.values():
 		if is_instance_valid(l):
 			(l as Label).add_theme_font_size_override("font_size", 22 if mobile else 16)
@@ -221,8 +244,41 @@ func _unhandled_input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 
 
+var _ping_refresh_t := 0.0
+var _mode_lbl: Label
+
+
+## P2P bağlantının gerçek yolu (tarayıcı getStats): doğrudan (yerel/NAT) ya da Cloudflare TURN aktarması.
+static func rtc_route() -> Dictionary:
+	if not OS.has_feature("web"):
+		return {}
+	var raw = JavaScriptBridge.eval("window.gdgRtcRoute ? JSON.stringify(window.gdgRtcRoute()) : ''", true)
+	if raw == null or str(raw).is_empty():
+		return {}
+	var d = JSON.parse_string(str(raw))
+	return d if d is Dictionary else {}
+
+
+func _refresh_route() -> void:
+	if _mode_lbl == null or not _mode_lbl.text.begins_with("P2P"):
+		return
+	var r := rtc_route()
+	var typ := str(r.get("type", ""))
+	if typ == "relay":
+		_mode_lbl.text = "P2P (TURN)"
+		_mode_lbl.tooltip_text = "Doğrudan yol kurulamadı; trafik Cloudflare TURN aktarıcısından geçiyor"
+	elif typ != "":
+		_mode_lbl.text = "P2P"
+		_mode_lbl.tooltip_text = "Ev sahibine doğrudan bağlantı (%s)" % typ
+
+
 func _process(delta: float) -> void:
 	_update_host_wait()
+	_ping_refresh_t += delta
+	if _ping_refresh_t >= 1.0 and _client != null:
+		_ping_refresh_t = 0.0
+		_refresh_pings(_client.current_lobby)
+		_refresh_route()
 	var alive_bubbles: Array = []
 	for b: Dictionary in _bubbles:
 		b["age"] = float(b["age"]) + delta
@@ -303,6 +359,15 @@ func _refresh_pings(lobby: Dictionary) -> void:
 			var info: Dictionary = by_slot[slot]
 			var ms := int(info.get("ping_ms", 0))
 			var pname := str(info.get("name", _names_by_slot.get(slot, "P%d" % (int(slot) + 1))))
+			# v1.2.1: P2P maçta sunucu pingi değil, o oyuncuya doğrudan bağlantının gidiş-dönüş süresi gösterilir
+			var mesh := OnlineSession.mesh
+			var p2p_rtt := mesh.rtt_ms(int(slot)) if mesh != null and _client != null and int(slot) != _client.my_slot else 0.0
+			if p2p_rtt > 0.0:
+				ms = int(round(p2p_rtt))
+			if _client != null and int(slot) == _client.my_slot:
+				l.text = "%s (sen)" % pname
+				l.add_theme_color_override("font_color", SLOT_COLORS[int(slot) % SLOT_COLORS.size()])
+				continue
 			l.text = "%s · %d ms" % [pname, ms]
 			l.add_theme_color_override("font_color", NetProtocol.ping_color(ms))
 		else:

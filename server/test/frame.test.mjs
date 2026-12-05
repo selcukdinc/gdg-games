@@ -79,7 +79,7 @@ test("FrameBuffer detects desync hashes and handles slot disconnect", () => {
 });
 
 test("FrameBuffer keeps last 600 frames + left events for catchup and rejects >600 frames as too_late", () => {
-  const fb = new FrameBuffer([0, 1, 2], 0);
+  const fb = new FrameBuffer([0, 1, 2], 0, 30, 600);   // pencere davranışı (v1.2'de varsayılan tüm maç)
   const cmd = [
     [1, 0, 0, 0],
     [0, 0, 0, 0],
@@ -128,5 +128,16 @@ test("FrameBuffer keeps last 600 frames + left events for catchup and rejects >6
     assert.equal(okCatchup.frames[0].f, 650);
     assert.equal(okCatchup.frames[49].f, 699);
     assert.deepEqual(okCatchup.events, []);
+  }
+});
+
+test("v1.2: varsayılan geçmiş tüm maçı tutar — 3000 kare sonra yenileyen istemci 0. kareden alır", () => {
+  const fb = new FrameBuffer([0, 1], 0);
+  for (let i = 0; i < 3000; i++) fb.finalizeNextFrame();
+  const c = fb.getCatchup(2500, 0);
+  assert.equal(c.ok, true);
+  if (c.ok) {
+    assert.equal(c.from_f, 0);
+    assert.equal(c.frames.length, 3000);
   }
 });
