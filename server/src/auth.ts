@@ -22,6 +22,14 @@ export function isAllowedOrigin(origin: string | null | undefined): boolean {
   );
 }
 
+// Yalnız yerel geliştirmede (`wrangler dev --var ALLOW_LAN_ORIGIN:1`): aynı Wi-Fi'daki telefon http://<yerel IP>:port
+// kökeninden gelir. Canlıda değişken tanımlı değildir, kural kapalıdır.
+const LAN_ORIGIN_RE = /^http:\/\/(10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})(:\d+)?$/;
+
+export function isLanDevOrigin(origin: string | null | undefined, allowLan: string | undefined): boolean {
+  return allowLan === "1" && !!origin && LAN_ORIGIN_RE.test(origin);
+}
+
 export function isAllowedHost(hostname: string | null | undefined): boolean {
   if (!hostname) return false;
   return (

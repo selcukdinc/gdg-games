@@ -4,6 +4,7 @@
 import {
   buildInviteUrl,
   checkApiOrigin,
+  isLanDevOrigin,
   generateHostKey,
   generateInviteCode,
   generateLobbyId,
@@ -30,6 +31,8 @@ export interface Env {
   LOBBY_INDEX: DurableObjectNamespace;
   LOBBY_ROOM: DurableObjectNamespace;
   SERVER_VERSION?: string;
+  /** Yalnız `wrangler dev --var ALLOW_LAN_ORIGIN:1`: yerel ağdaki telefon (http://<yerel IP>) */
+  ALLOW_LAN_ORIGIN?: string;
   TURN_KEY_ID?: string;
   TURN_KEY_API_TOKEN?: string;
 }
@@ -187,7 +190,7 @@ export default {
     }
 
     // Enforce allowed Origin on all /api/* endpoints (workers_dev is enabled)
-    const originAllowed = checkApiOrigin({
+    const originAllowed = isLanDevOrigin(request.headers.get("Origin"), env.ALLOW_LAN_ORIGIN) || checkApiOrigin({
       origin: request.headers.get("Origin"),
       pathname: url.pathname,
       method: request.method,

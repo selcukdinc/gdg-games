@@ -166,3 +166,14 @@ test("isAllowedOrigin and checkApiOrigin enforce allowed origins and return 403 
     false
   );
 });
+
+test("v1.2: yerel ağ kökeni yalnız ALLOW_LAN_ORIGIN=1 iken kabul edilir", async () => {
+  const { isLanDevOrigin } = await import("../dist/auth.js");
+  assert.equal(isLanDevOrigin("http://192.168.1.20:8787", "1"), true);
+  assert.equal(isLanDevOrigin("http://10.19.126.186:8787", "1"), true);
+  assert.equal(isLanDevOrigin("http://172.20.0.5:8787", "1"), true);
+  assert.equal(isLanDevOrigin("http://192.168.1.20:8787", undefined), false, "canlıda kapalı");
+  assert.equal(isLanDevOrigin("https://192.168.1.20", "1"), false);
+  assert.equal(isLanDevOrigin("http://8.8.8.8", "1"), false);
+  assert.equal(isLanDevOrigin("http://evil.com", "1"), false);
+});
