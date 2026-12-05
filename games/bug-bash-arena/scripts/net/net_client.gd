@@ -139,8 +139,6 @@ func create_lobby(opts: Dictionary) -> void:
 		"arena": NetProtocol.local_arena_to_net(str(opts.get("arena", "hackathon"))),
 		"fill_bots": bool(opts.get("fill_bots", true)),
 		"v": effective_build_id(),
-		# v1.2: maça dönüşte hangi kareden itibaren eksik var (relay). Yeni sayfa 0'dan kurar; aynı sayfadaki kopma kendi karesinden.
-		"from_f": str(OnlineSession.engine.current_frame) if (OnlineSession.active and OnlineSession.engine != null) else "0",
 	}
 	var pw := str(opts.get("password", ""))
 	if not pw.is_empty():
@@ -215,6 +213,8 @@ func _open_ws_attempt() -> void:
 		"invite": str(_last_connect_opts.get("invite", "")),
 		"host_key": str(_last_connect_opts.get("host_key", "")),
 		"v": effective_build_id(),
+		# v1.2: maça dönüşte hangi kareden itibaren eksik var (relay). Yeni sayfa 0'dan kurar; aynı sayfadaki kopma kendi karesinden.
+		"from_f": str(OnlineSession.engine.current_frame) if (OnlineSession.active and OnlineSession.engine != null) else "0",
 	}
 
 	if fake_server != null:
@@ -370,6 +370,10 @@ func _process(delta: float) -> void:
 	if st == WebSocketPeer.STATE_OPEN:
 		if not _ws_was_open:
 			_ws_was_open = true
+			# Listeden (parolasız, davetsiz) katılımda sunucu kimlik mesajı bekler; yollanmazsa 3 sn sonra
+			# "Parola veya davet kodu hatalı" ile kapatıyordu. Kimlik sorguda geldiyse sunucu bunu yok sayar.
+			_ws.send_text(NetProtocol.msg_auth(str(_last_connect_opts.get("password", "")),
+				str(_last_connect_opts.get("invite", "")), str(_last_connect_opts.get("host_key", ""))))
 			_reconnect_attempt = 0
 			ws_connected.emit()
 		while _ws.get_available_packet_count() > 0:

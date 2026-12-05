@@ -161,6 +161,18 @@ static func encode_msg(data: Dictionary) -> String:
 	return JSON.stringify(data)
 
 
+## Bağlanınca ilk mesaj: sunucu `v` ile gelen ve sorguda kimlik taşımayan soketten 3 sn içinde bunu bekler.
+static func msg_auth(password: String, invite: String, p_host_key: String) -> String:
+	var d := {"t": "auth"}
+	if not password.is_empty():
+		d["password"] = password
+	if not invite.is_empty():
+		d["invite"] = invite
+	if not p_host_key.is_empty():
+		d["host_key"] = p_host_key
+	return encode_msg(d)
+
+
 static func msg_pong(n: int) -> String:
 	return encode_msg({"t": "pong", "n": n})
 

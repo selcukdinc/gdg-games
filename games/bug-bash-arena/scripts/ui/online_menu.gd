@@ -349,7 +349,8 @@ func _create_screen() -> void:
 	var compact := _vp_size().x < 600.0
 	var col := UiKit.column(_content, w)
 	col.add_theme_constant_override("separation", 12 if touch else 8)
-	col.add_child(UiKit.title("Lobi Kur" if touch else "Lobi Oluştur", 30 if compact else 38))
+	var title := UiKit.title("Lobi Kur" if touch else "Lobi Oluştur", 30 if compact else 38)
+	col.add_child(title)
 
 	var form := GridContainer.new()
 	form.columns = 2
@@ -434,6 +435,18 @@ func _create_screen() -> void:
 	back_btn.custom_minimum_size = Vector2(0, _h(44))
 	back_btn.add_theme_font_size_override("font_size", _fs(19))
 	col.add_child(back_btn)
+	if touch:
+		# v1.2.1: yatay telefonda form kaydırılır; "Lobi Kur ve Gir" / "Geri" başlığın hemen altında hep görünür.
+		var actions := HBoxContainer.new()
+		actions.name = "CreateActions"
+		actions.add_theme_constant_override("separation", 10)
+		col.add_child(actions)
+		col.move_child(actions, title.get_index() + 1)
+		for b: Button in [back_btn, create_btn]:
+			col.remove_child(b)
+			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			actions.add_child(b)
+		col.move_child(_status_lbl, actions.get_index() + 1)
 	UiKit.focus_first(_content)
 
 

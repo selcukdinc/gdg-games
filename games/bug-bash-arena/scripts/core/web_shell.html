@@ -42,6 +42,7 @@ body { background: #121420; color: #e8eaf0; overflow: hidden; touch-action: none
 #tin { position: fixed; inset: 0; z-index: 30; display: none; align-items: flex-start; justify-content: center;
 	background: rgba(6, 8, 14, .72); padding: max(10px, env(safe-area-inset-top)) 12px 12px; touch-action: auto; }
 #tin.on { display: flex; }
+@media (max-height: 420px) { #tin { padding-top: 6px !important; } #tin form { padding: 8px 12px !important; gap: 6px !important; } #tin button { min-height: 40px; } }
 #tin form { width: min(560px, 100%); background: #171b2b; border: 1px solid #3a4060; border-radius: 14px;
 	padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
 #tin label { font-size: 1rem; color: #cfd6ea; }
@@ -70,6 +71,14 @@ body { background: #121420; color: #e8eaf0; overflow: hidden; touch-action: none
 		<canvas id="canvas" tabindex="0">Tarayıcınız canvas desteklemiyor.</canvas>
 		<noscript>Bu oyun JavaScript gerektirir.</noscript>
 
+		<div id="tin" role="dialog" aria-modal="true" aria-labelledby="tin-label">
+			<form id="tin-form" autocomplete="off">
+				<label id="tin-label" for="tin-input"></label>
+				<div class="row"><input id="tin-input" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done"><button type="button" id="tin-clear" aria-label="Temizle">✕</button></div>
+				<div class="row"><button type="button" id="tin-cancel">İptal</button><button type="submit">Tamam</button></div>
+			</form>
+		</div>
+
 		<div id="overlay">
 			<h1>Merge Conflict</h1>
 			<div id="warn">En iyi deneyim için telefonu yatay çevir. Sol yarıda sürükle: yürü · sağ altta: bomba.</div>
@@ -78,13 +87,6 @@ body { background: #121420; color: #e8eaf0; overflow: hidden; touch-action: none
 			<button id="play" type="button">Oynamak için tıkla</button>
 			<div id="notice"></div>
 		</div>
-		</div>
-		<div id="tin" role="dialog" aria-modal="true" aria-labelledby="tin-label">
-			<form id="tin-form" autocomplete="off">
-				<label id="tin-label" for="tin-input"></label>
-				<div class="row"><input id="tin-input" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done"><button type="button" id="tin-clear" aria-label="Temizle">✕</button></div>
-				<div class="row"><button type="button" id="tin-cancel">İptal</button><button type="submit">Tamam</button></div>
-			</form>
 		</div>
 
 		<script src="$GODOT_URL"></script>
@@ -127,7 +129,7 @@ const engine = new Engine(GODOT_CONFIG);
 		}
 		canvas.focus();
 	});
-	document.addEventListener('fullscreenchange', function () { canvas.focus(); });
+	document.addEventListener('fullscreenchange', function () { if (!tinCb) { canvas.focus(); } });
 
 	// Dokunmatik metin girişi: Godot çağırır, window.gdgTextInput(JSON, cb) → cb(değer, tamam_mı). Kutu açıkken tuşlar oyuna gitmez.
 	const tin = document.getElementById('tin');
@@ -153,10 +155,32 @@ const engine = new Engine(GODOT_CONFIG);
 		if (o.max > 0) { tinInput.maxLength = o.max; } else { tinInput.removeAttribute('maxlength'); }
 		tinInput.value = o.value || '';
 		tin.classList.add('on');
+		tinOpenedAt = Date.now();
+		tinPlace();
 		tinInput.focus();
 		tinSelect();
-		setTimeout(function () { if (tinCb && document.activeElement !== tinInput) { tinInput.focus(); } tinSelect(); }, 0);
+		// Gerçek telefonda dokunuşun ardından gelen olaylar odağı tuvale geri alabiliyor: kısa süre tekrar odakla.
+		[0, 60, 200, 450].forEach(function (ms) {
+			setTimeout(function () { if (tinCb && document.activeElement !== tinInput) { tinInput.focus(); tinSelect(); } }, ms);
+		});
 	};
+	let tinOpenedAt = 0;
+	// Klavye açılınca kutu görünen alanın üstünde dursun (Chrome Android klavyesi yerleşimi küçültmeyebilir).
+	function tinPlace() {
+		const vv = window.visualViewport;
+		tin.style.top = vv ? vv.offsetTop + 'px' : '0px';
+		tin.style.height = vv ? vv.height + 'px' : '100%';
+	}
+	if (window.visualViewport) {
+		window.visualViewport.addEventListener('resize', function () { if (tinCb) { tinPlace(); } });
+		window.visualViewport.addEventListener('scroll', function () { if (tinCb) { tinPlace(); } });
+	}
+	// Kutu açıkken odak kutudan dışarı (tuvale) kaçarsa geri al; kutunun kendi düğmelerine geçişe dokunma.
+	tinInput.addEventListener('blur', function (e) {
+		if (!tinCb || (e.relatedTarget && tin.contains(e.relatedTarget))) { return; }
+		setTimeout(function () { if (tinCb && !tin.contains(document.activeElement)) { tinInput.focus(); } }, 0);
+	});
+	canvas.addEventListener('focus', function () { if (tinCb) { tinInput.focus(); } });
 	function tinSelect() {
 		try { tinInput.select(); } catch (e) { /* bazı türler desteklemeyebilir */ }
 	}
@@ -176,7 +200,8 @@ const engine = new Engine(GODOT_CONFIG);
 	};
 	tinForm.addEventListener('submit', function (e) { e.preventDefault(); tinClose(true); });
 	document.getElementById('tin-cancel').addEventListener('click', function () { tinClose(false); });
-	tin.addEventListener('pointerdown', function (e) { if (e.target === tin) { tinClose(false); } });
+	// Boşluğa dokunmak kutuyu kapatır; açılıştan hemen sonraki (aynı dokunuştan kalan) olaylar sayılmaz.
+	tin.addEventListener('pointerdown', function (e) { if (e.target === tin && Date.now() - tinOpenedAt > 700) { tinClose(false); } });
 	['keydown', 'keyup', 'keypress'].forEach(function (n) {
 		tin.addEventListener(n, function (e) { if (n === 'keydown' && e.key === 'Escape') { tinClose(false); } e.stopPropagation(); });
 	});
@@ -190,7 +215,8 @@ const engine = new Engine(GODOT_CONFIG);
 	}, { passive: false });
 
 	// Dokunmatik ve klavyesiz cihaz uyarısı.
-	if (window.matchMedia('(pointer: coarse)').matches && !window.matchMedia('(any-pointer: fine)').matches) {
+	const touchOnly = window.matchMedia('(pointer: coarse)').matches && !window.matchMedia('(any-pointer: fine)').matches;
+	if (touchOnly) {
 		warn.style.display = 'block';
 	}
 
@@ -227,6 +253,12 @@ const engine = new Engine(GODOT_CONFIG);
 			overlay.remove();
 			canvas.focus();
 			keepAwake();
+			// Telefonda tam ekran + yatay kilit: tarayıcı çubukları yer kaplamasın (yatayda ekranın üçte biri gidiyordu).
+			if (touchOnly && stage.requestFullscreen && !document.fullscreenElement) {
+				stage.requestFullscreen({ navigationUI: 'hide' }).then(function () {
+					if (screen.orientation && screen.orientation.lock) { screen.orientation.lock('landscape').catch(function () {}); }
+				}, function () {});
+			}
 		});
 	}, fail);
 
@@ -242,7 +274,7 @@ const engine = new Engine(GODOT_CONFIG);
 	document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') { keepAwake(); } });
 
 	// Canvas'a tıklayınca odak tekrar canvas'ta olsun (iframe içinde klavye için gerekli).
-	canvas.addEventListener('pointerdown', function () { canvas.focus(); });
+	canvas.addEventListener('pointerdown', function () { if (!tinCb) { canvas.focus(); } });
 }());
 		</script>
 	</body>
