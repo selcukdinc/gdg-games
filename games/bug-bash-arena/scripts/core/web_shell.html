@@ -91,6 +91,34 @@ body { background: #121420; color: #e8eaf0; overflow: hidden; touch-action: none
 
 		<script src="$GODOT_URL"></script>
 		<script>
+// v1.2.1: P2P yolunu ölçmek için oluşturulan RTCPeerConnection'ları izle (Godot WebRTC bunları kendi içinde tutar).
+(function () {
+	const Orig = window.RTCPeerConnection;
+	if (!Orig) { return; }
+	const pcs = [];
+	let route = {};
+	function Wrapped(cfg, extra) { const pc = new Orig(cfg, extra); pcs.push(pc); return pc; }
+	Wrapped.prototype = Orig.prototype;
+	Object.setPrototypeOf(Wrapped, Orig);
+	window.RTCPeerConnection = Wrapped;
+	setInterval(function () {
+		for (let i = pcs.length - 1; i >= 0; i--) { if (pcs[i].connectionState === 'closed') { pcs.splice(i, 1); } }
+		const open = pcs.filter(function (pc) { return pc.connectionState === 'connected'; });
+		if (!open.length) { route = {}; return; }
+		open[open.length - 1].getStats().then(function (st) {
+			let pair = null; const cands = {};
+			st.forEach(function (r) {
+				if (r.type === 'candidate-pair' && r.nominated && r.state === 'succeeded') { pair = r; }
+				if (r.type === 'local-candidate' || r.type === 'remote-candidate') { cands[r.id] = r; }
+			});
+			if (!pair) { return; }
+			const l = cands[pair.localCandidateId] || {}, rm = cands[pair.remoteCandidateId] || {};
+			const t = (l.candidateType === 'relay' || rm.candidateType === 'relay') ? 'relay' : (l.candidateType || '?') + '/' + (rm.candidateType || '?');
+			route = { type: t, rtt: Math.round((pair.currentRoundTripTime || 0) * 1000) };
+		}, function () {});
+	}, 2000);
+	window.gdgRtcRoute = function () { return route; };
+}());
 const GODOT_CONFIG = $GODOT_CONFIG;
 const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 const engine = new Engine(GODOT_CONFIG);

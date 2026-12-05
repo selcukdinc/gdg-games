@@ -404,6 +404,11 @@ func _update_conn(force := false) -> void:
 
 
 ## {text, kind}: kind = "p2p" (doğrudan hazır), "pending" (kuruluyor), "relay" (sunucu üzerinden), "solo" (misafir yok)
+## "doğrudan" ya da TURN aktarması (tarayıcı getStats; web dışında "doğrudan").
+static func _route_word() -> String:
+	return "TURN aktarmalı" if str(OnlineHud.rtc_route().get("type", "")) == "relay" else "doğrudan"
+
+
 static func conn_status(mesh: P2PMesh, client: NetClient, lobby: Dictionary) -> Dictionary:
 	if not is_instance_valid(mesh) or not mesh.enabled or not mesh.is_supported():
 		return {"text": "Bağlantı: sunucu üzerinden (P2P bu tarayıcıda kapalı)", "kind": "relay"}
@@ -423,12 +428,12 @@ static func conn_status(mesh: P2PMesh, client: NetClient, lobby: Dictionary) -> 
 				ready += 1
 				worst = maxf(worst, mesh.rtt_ms(sl))
 		if ready == guests.size():
-			return {"text": "Bağlantı: P2P doğrudan · %d ms  (ev sahibisin: maçta bu sekme açık ve önde kalmalı)" % roundi(worst), "kind": "p2p"}
+			return {"text": "Bağlantı: P2P %s · %d ms  (ev sahibisin: maçta bu sekme açık ve önde kalmalı)" % [_route_word(), roundi(worst)], "kind": "p2p"}
 		return {"text": "Bağlantı: P2P kuruluyor (%d/%d)… olmazsa maç sunucu üzerinden oynanır" % [ready, guests.size()], "kind": "pending"}
 	if host_slot < 0:
 		return {"text": "Bağlantı: sunucu üzerinden", "kind": "relay"}
 	if mesh.link_ready(host_slot):
-		return {"text": "Bağlantı: ev sahibine P2P doğrudan · %d ms" % roundi(mesh.rtt_ms(host_slot)), "kind": "p2p"}
+		return {"text": "Bağlantı: ev sahibine P2P %s · %d ms" % [_route_word(), roundi(mesh.rtt_ms(host_slot))], "kind": "p2p"}
 	return {"text": "Bağlantı: ev sahibine P2P kuruluyor… olmazsa sunucu üzerinden oynanır", "kind": "pending"}
 
 

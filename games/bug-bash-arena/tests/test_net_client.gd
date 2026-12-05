@@ -403,7 +403,8 @@ func test_online_hud_emoji_button_does_not_overlap_touch_pause() -> void:
 	var pause_rect := Rect2(vp.x - TouchControls.BASE_PAUSE - 16.0, 150.0, TouchControls.BASE_PAUSE, TouchControls.BASE_PAUSE)
 	var emoji_rect := hud.emoji_button_rect()
 	assert_false(emoji_rect.intersects(pause_rect), "emoji düğmesi TouchControls duraklat düğmesiyle çakışmamalı")
-	assert_lt(emoji_rect.end.x, pause_rect.position.x, "emoji düğmesi duraklat düğmesinin solunda olmalı")
+	assert_lt(emoji_rect.position.y, 60.0, "v1.2.1: emoji düğmesi üstte, süre hapının yanında")
+	assert_gt(emoji_rect.position.x, vp.x * 0.5, "süre hapının sağında")
 
 
 # ---- 7. T-54b: FakeServer ile 3 kez yeniden bağlanma

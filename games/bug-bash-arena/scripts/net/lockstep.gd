@@ -5,7 +5,8 @@ extends RefCounted
 
 const FNV_OFFSET := 2166136261
 const FNV_PRIME := 16777619
-const MAX_BUFFER_BEFORE_CATCHUP := 6
+## v1.2.1: 6 kare (tpf 3'te 300 ms) sürekli bir gecikme olarak kalıyordu; 2'nin üstü eritilir, çok birikince daha hızlı.
+const MAX_BUFFER_BEFORE_CATCHUP := 2
 
 var state: GameState
 var match_seed: int = 0
@@ -167,11 +168,15 @@ func take_hash_packet() -> Dictionary:
 
 ## 60 Hz'de bir çağrılır: bir sonraki kesinleşmiş kare hazırsa 1 sim tick'i (GameState.step(TICK, cmds)) koşar.
 ## Tampon çok birikirse (MAX_BUFFER_BEFORE_CATCHUP üstü) 1 ekstra yakalama tick'i koşabilir.
-## Gerçekleşen tick sayısını (0, 1 veya 2) döndürür.
+## Gerçekleşen tick sayısını (0..3) döndürür.
 func step_tick() -> int:
 	var ran := _run_one_tick()
-	if ran > 0 and _frame_buffer.size() > MAX_BUFFER_BEFORE_CATCHUP:
+	# Eşik ~100 ms'lik kare: tpf 3 → 2 kare, tpf 1 → 6 kare (tpf 1'de 2 kare 33 ms ederdi, titremede tampon kururdu)
+	var limit := maxi(MAX_BUFFER_BEFORE_CATCHUP, ceili(6.0 / maxf(1.0, float(ticks_per_frame))))
+	if ran > 0 and _frame_buffer.size() > limit:
 		ran += _run_one_tick()
+		if _frame_buffer.size() > limit * 4:
+			ran += _run_one_tick()
 	return ran
 
 

@@ -120,6 +120,12 @@ func _build() -> void:
 	_tips_box.offset_right = -14
 	_tips_box.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_tips_box.add_theme_constant_override("separation", 8)
+	if UiKit.is_touch_layout(self):
+		# Dokunmatikte sağ üstte duraklat düğmesi (y 150–210) var: kartlar onun altından başlar
+		_tips_box.anchor_top = 0.0
+		_tips_box.anchor_bottom = 0.0
+		_tips_box.offset_top = 226.0
+		_tips_box.offset_bottom = 226.0
 	_root.add_child(_tips_box)
 
 	# 4 köşe oyuncu kartları: P1 sol üst, P2 sağ alt, P3 sağ üst, P4 sol alt
