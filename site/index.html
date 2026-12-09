@@ -37,6 +37,7 @@
     </a>
     <nav aria-label="Ana navigasyon" id="main-nav">
       <a href="#oyunlar">Oyunlar</a>
+      <a href="#rehber">Modlar &amp; Kontroller</a>
       <a href="#hakkimizda">Hakkımızda</a>
       <a href="#iletisim">İletişim</a>
     </nav>
@@ -69,6 +70,94 @@
       <div class="no-results">Oyunlar yükleniyor…</div>
     </div>
     <noscript><p class="section-sub">Oyun listesi için JavaScript gerekir.</p></noscript>
+  </div>
+</section>
+
+<!-- ════ OYUN MODLARI & KONTROLLER REHBERİ (v2.0) ════ -->
+<section id="rehber" aria-labelledby="rehber-title">
+  <div class="section-inner">
+    <h2 class="section-title" id="rehber-title">Oyun Modları &amp; Kontroller</h2>
+    <p class="section-sub">Her haritada lobi sahibinin özgürce kombinleyebildiği 6 mod, temel savaş kuralları ve kontroller — animasyonlu önizlemelerle.</p>
+
+    <div class="modes-grid">
+      <article class="mode-card" style="--m-accent:#42A5F5">
+        <img class="mode-gif" src="assets/img/modes/mode_blackout.gif" alt="Elektrik Kesintisi modu animasyonu" loading="lazy" width="520" height="320">
+        <div class="mode-body">
+          <span class="mode-badge">Kısıtlı Görüş + Akustik Ses</span>
+          <h3>Elektrik Kesintisi</h3>
+          <p>Arena karanlığa gömülür; çoklu ekranda (LAN/Online) yalnızca kendi fenerinin aydınlattığı alanı görürsün. Uzak patlamalar kutular varken boğuk ve kısık gelir, kutular kırıldıkça ses koridorları açılır!</p>
+        </div>
+      </article>
+
+      <article class="mode-card" style="--m-accent:#EA4335">
+        <img class="mode-gif" src="assets/img/modes/mode_memory_leak.gif" alt="Bellek Sızıntısı modu animasyonu" loading="lazy" width="520" height="320">
+        <div class="mode-body">
+          <span class="mode-badge">Çöken Zemin</span>
+          <h3>Bellek Sızıntısı</h3>
+          <p>Rastgele kareler önce kırmızı yanıp sönerek uyarır, ardından kısa süreliğine boşluğa/lava/buza açılır. Üzerinde kalan veya basan oyuncu kalkanı olsa bile düşerek elenir!</p>
+        </div>
+      </article>
+
+      <article class="mode-card" style="--m-accent:#F9AB00">
+        <img class="mode-gif" src="assets/img/modes/mode_ddos_storm.gif" alt="DDoS Fırtınası modu animasyonu" loading="lazy" width="520" height="320">
+        <div class="mode-body">
+          <span class="mode-badge">Bomba Yağmuru</span>
+          <h3>DDoS Fırtınası</h3>
+          <p>Kutuların yarısından fazlası patladığında duvar daralmasından önce gökten uyarı halkalarıyla rastgele aktif bombalar yağar — kaosu ve zincir patlamaları zirveye taşır.</p>
+        </div>
+      </article>
+
+      <article class="mode-card" style="--m-accent:#FF7043">
+        <img class="mode-gif" src="assets/img/modes/mode_sudden_death.gif" alt="Duvar Daralması modu animasyonu" loading="lazy" width="520" height="320">
+        <div class="mode-body">
+          <span class="mode-badge">Sudden Death</span>
+          <h3>Duvar Daralması</h3>
+          <p>Turun son 30 saniyesinde ağır sunucu kasaları dıştan içe doğru sarmal olarak iner ve arenayı daraltır. Lobi ayarından istenirse kapatılabilir.</p>
+        </div>
+      </article>
+
+      <article class="mode-card" style="--m-accent:#00BCD4">
+        <img class="mode-gif" src="assets/img/modes/mode_overclock.gif" alt="Overclock modu animasyonu" loading="lazy" width="520" height="320">
+        <div class="mode-body">
+          <span class="mode-badge">Hızlı Başlangıç</span>
+          <h3>Overclock</h3>
+          <p>Tüm oyuncular maça ekstra hız, 2 bomba kapasitesi ve 2 menzil ile başlar — ilk saniyeden itibaren yüksek tempolu mücadele!</p>
+        </div>
+      </article>
+
+      <article class="mode-card" style="--m-accent:#AB47BC">
+        <img class="mode-gif" src="assets/img/modes/mode_loot_fiesta.gif" alt="Kaos Kutuları modu animasyonu" loading="lazy" width="520" height="320">
+        <div class="mode-body">
+          <span class="mode-badge">%80 Güçlendirme</span>
+          <h3>Kaos Kutuları</h3>
+          <p>Kırılan neredeyse her kutudan güçlendirme düşer (Menzil, Çoklu Bomba, Hız, Tekme/Push, Firewall Kalkanı, Uzaktan Patlatma/Deploy, Ters Kontrol/Hotfix).</p>
+        </div>
+      </article>
+    </div>
+
+    <div class="guide-bottom">
+      <article class="mode-card mode-card-wide" style="--m-accent:#34A853">
+        <img class="mode-gif" src="assets/img/modes/feature_combat.gif" alt="Temel savaş, kutu koruması ve kalkan animasyonu" loading="lazy" width="520" height="320">
+        <div class="mode-body">
+          <span class="mode-badge">Temel Mekanik</span>
+          <h3>Kutu Koruması, Zincir Patlama &amp; Firewall</h3>
+          <p>Kırılan kutu patlamayı emer ve arkasındaki oyuncuyu korur. <strong>Firewall</strong> kalkanı tek bir patlamayı durdurur, <strong>Push</strong> bombayı koridor boyunca tekmeler, <strong>Deploy</strong> ise bombalarını istediğin anda uzaktan patlatmanı sağlar.</p>
+        </div>
+      </article>
+
+      <div class="controls-card">
+        <h3>🎮 Kontroller (Klavye · Gamepad · Mobil)</h3>
+        <table class="controls-table">
+          <thead><tr><th>Oyuncu / Cihaz</th><th>Hareket &amp; Bomba</th><th>Özel Eylem (Deploy)</th></tr></thead>
+          <tbody>
+            <tr><th>Oyuncu 1 (Klavye)</th><td>WASD + Boşluk</td><td>E</td></tr>
+            <tr><th>Oyuncu 2 (Klavye)</th><td>Ok Tuşları + Enter</td><td>Sağ Shift</td></tr>
+            <tr><th>Gamepad (P1–P4)</th><td>Sol Çubuk / D-Pad + A</td><td>B</td></tr>
+            <tr><th>Telefon / Tablet</th><td>Sol Joystick + Bomba Düğmesi</td><td>Aksiyon Düğmesi</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
   </div>
 </section>
 

@@ -35,6 +35,14 @@ var _last_hash_frame: int = -1
 var stall_ticks: int = 0
 var dropped_late_frames: int = 0
 var total_ticks_run: int = 0
+var last_step_ran: int = 0
+## Son render karesinden bu yana en az 1 tick çalıştı mı? (45-55 fps mobilde çift fizik tick'i sahte donma yapmasın)
+var ran_since_render: bool = false
+## Hedef jitter tamponu (kare): tpf=1 P2P misafirde 1 kare (16.7 ms) yastık, ani titremelerde stall'ı önler.
+var jitter_buffer_frames: int = 0
+var _jitter_priming: bool = false
+var _jitter_wait_ticks: int = 0
+var _catchup_tick_mod: int = 0
 var _round_over_ticks: int = 0
 const ROUND_OVER_WAIT_TICKS := 210   # 3.5 sn @ 60 Hz — tüm istemcilerde aynı tick'te yeni tur
 
@@ -58,6 +66,10 @@ func setup_from_start(start_msg: Dictionary, p_local_slot: int) -> void:
 	stall_ticks = 0
 	dropped_late_frames = 0
 	total_ticks_run = 0
+	last_step_ran = 0
+	_jitter_priming = jitter_buffer_frames > 0
+	_jitter_wait_ticks = 0
+	_catchup_tick_mod = 0
 	_next_send_frame = current_frame + input_delay
 
 	slots_info = start_msg.get("slots", [])
@@ -68,6 +80,10 @@ func setup_from_start(start_msg: Dictionary, p_local_slot: int) -> void:
 	cfg.player_count = clampi(slots_info.size(), 2, 4)
 	cfg.seed = match_seed
 	cfg.arena = NetProtocol.net_arena_to_local(str(start_msg.get("arena", "hackathon")))
+	var raw_mods: Variant = start_msg.get("modifiers", {})
+	if raw_mods is Dictionary:
+		for k: String in (raw_mods as Dictionary).keys():
+			cfg.modifiers[k] = bool((raw_mods as Dictionary)[k])
 	state = GameState.new(cfg)
 
 	for entry: Dictionary in slots_info:
@@ -78,6 +94,12 @@ func setup_from_start(start_msg: Dictionary, p_local_slot: int) -> void:
 			bots[sl] = BotBrain.new(sl, lvl, match_seed + sl * 7919)
 		else:
 			human_slots[sl] = true
+
+
+func set_jitter_buffer(frames: int) -> void:
+	jitter_buffer_frames = maxi(0, frames)
+	_jitter_priming = jitter_buffer_frames > 0 and total_ticks_run == 0
+	_jitter_wait_ticks = 0
 
 
 func start_round() -> void:
@@ -134,12 +156,16 @@ func record_local_tick(cmd: PlayerCommand) -> Dictionary:
 		return {}
 	var encoded := NetProtocol.encode_frame_commands(_local_tick_buf, ticks_per_frame)
 	_local_tick_buf.clear()
-	# Sunucu kesinleşmiş kareye gelen girdiyi geç sayıp atar. Sim takıldıysa (sahne yükleme, ağ boşluğu) yerel sayaç
-	# sunucunun gerisinde kalır ve sonraki tüm girdiler atılır; 1 kareden fazla gerideyse son alınan kare + input_delay'e
-	# yetiştir. 1 karelik payı tolere et: normal akışta hedef titremesin (girdi gecikmesi sabit kalsın).
+	# Sunucu kesinleşmiş kareye gelen girdiyi geç sayıp atar. Hedef kareyi son alınan kare + input_delay'e
+	# kilitle: geride kalırsa geç girdi düşüşünü, ileri kaçarsa (saat kayması) artan girdi gecikmesini önler.
 	var target := _next_send_frame
-	if target < _latest_server_frame + input_delay - 1:
-		target = _latest_server_frame + input_delay
+	if _latest_server_frame >= 0:
+		var desired := _latest_server_frame + input_delay
+		var lag_tol := 0 if ticks_per_frame == 1 else 1
+		if target < desired - lag_tol:
+			target = desired
+		elif target > desired + 1:
+			target = desired + 1
 	var packet := {
 		"f": target,
 		"c": encoded,
@@ -170,13 +196,43 @@ func take_hash_packet() -> Dictionary:
 ## Tampon çok birikirse (MAX_BUFFER_BEFORE_CATCHUP üstü) 1 ekstra yakalama tick'i koşabilir.
 ## Gerçekleşen tick sayısını (0..3) döndürür.
 func step_tick() -> int:
+	if _jitter_priming and jitter_buffer_frames > 0 and _active_frame == null:
+		if _frame_buffer.size() >= jitter_buffer_frames + 1:
+			_jitter_priming = false
+			_jitter_wait_ticks = 0
+		elif _frame_buffer.has(current_frame):
+			_jitter_wait_ticks += 1
+			if _jitter_wait_ticks <= jitter_buffer_frames + 1:
+				last_step_ran = 0
+				return 0
+			_jitter_priming = false
+			_jitter_wait_ticks = 0
+		else:
+			stall_ticks += 1
+			last_step_ran = 0
+			return 0
 	var ran := _run_one_tick()
-	# Eşik ~100 ms'lik kare: tpf 3 → 2 kare, tpf 1 → 6 kare (tpf 1'de 2 kare 33 ms ederdi, titremede tampon kururdu)
-	var limit := maxi(MAX_BUFFER_BEFORE_CATCHUP, ceili(6.0 / maxf(1.0, float(ticks_per_frame))))
+	# Mid-match tekil gecikmelerde yeniden sert priming (yapay 3-tick donma) yapılmaz;
+	# yalnızca başlangıçta veya catchup sonrası prime edilir.
+	var extra_slack := 3 if ticks_per_frame <= 1 else ceili(2.0 / maxf(1.0, float(ticks_per_frame)))
+	var limit := maxi(MAX_BUFFER_BEFORE_CATCHUP, jitter_buffer_frames + extra_slack)
 	if ran > 0 and _frame_buffer.size() > limit:
-		ran += _run_one_tick()
-		if _frame_buffer.size() > limit * 4:
+		if _frame_buffer.size() > limit * 3:
 			ran += _run_one_tick()
+			ran += _run_one_tick()
+		elif _frame_buffer.size() > limit * 2:
+			ran += _run_one_tick()
+		else:
+			_catchup_tick_mod += 1
+			var pace := 4 if ticks_per_frame <= 1 else 2
+			if _catchup_tick_mod >= pace:
+				_catchup_tick_mod = 0
+				ran += _run_one_tick()
+	else:
+		_catchup_tick_mod = 0
+	last_step_ran = ran
+	if ran > 0:
+		ran_since_render = true
 	return ran
 
 
@@ -258,7 +314,9 @@ func _run_one_tick() -> int:
 		current_frame += 1
 		_active_frame = null
 		tick_in_frame = 0
-		if current_frame > 0 and current_frame % NetProtocol.HASH_INTERVAL_FRAMES == 0:
+		# tpf=1'de 180 kare (3 sn), tpf=3'te 60 kare (3 sn): mobilde gereksiz 1 Hz tam grid hash'ini önler
+		var hash_interval := maxi(1, int(NetProtocol.HASH_INTERVAL_FRAMES * 3 / maxi(1, ticks_per_frame)))
+		if current_frame > 0 and current_frame % hash_interval == 0:
 			_last_hash = compute_state_hash(state)
 			_last_hash_frame = current_frame
 			_pending_hash = _last_hash

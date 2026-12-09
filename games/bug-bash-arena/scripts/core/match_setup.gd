@@ -5,12 +5,58 @@ extends RefCounted
 
 enum Kind { OFF, KEYBOARD1, KEYBOARD2, PAD, BOT, TOUCH2 }
 
-const ARENAS := {"arn_hackathon": "Hackathon Masası", "arn_lab": "Kampüs Lab"}
+const ARENAS := {
+	"arn_hackathon": "Hackathon Masası",
+	"arn_lab": "Kampüs Lab",
+	"arn_winter": "Yılbaşı Diyarı",
+	"arn_core": "Magma Çekirdeği",
+}
 const LEVEL_NAMES := ["Kolay", "Orta", "Zor"]
+const MODIFIER_ORDER := ["blackout", "memory_leak", "ddos_storm", "sudden_death", "overclock", "loot_fiesta"]
+const MODIFIER_META := {
+	"blackout": {"name": "Elektrik Kesintisi", "short": "Fener görüşü + akustik ses"},
+	"memory_leak": {"name": "Bellek Sızıntısı", "short": "Kırmızı yanıp kaybolan kareler"},
+	"ddos_storm": {"name": "DDoS Fırtınası", "short": "Gökten düşen rastgele bombalar"},
+	"sudden_death": {"name": "Duvar Daralması", "short": "Son 30 sn sunucu sarmalı"},
+	"overclock": {"name": "Overclock", "short": "Hızlı başlangıç (+hız/menzil/bomba)"},
+	"loot_fiesta": {"name": "Kaos Kutuları", "short": "%80 güçlendirme düşme oranı"},
+}
 
 ## Her eleman: {"kind": Kind, "level": 0..2 (bot), "device": gamepad cihaz no (-1: katılım bekliyor)}
 static var slots: Array = []
 static var arena: String = "arn_hackathon"
+static var modifiers: Dictionary = {
+	"blackout": false,
+	"memory_leak": false,
+	"ddos_storm": false,
+	"sudden_death": true,
+	"overclock": false,
+	"loot_fiesta": false,
+}
+
+
+static func default_modifiers() -> Dictionary:
+	return {
+		"blackout": false,
+		"memory_leak": false,
+		"ddos_storm": false,
+		"sudden_death": true,
+		"overclock": false,
+		"loot_fiesta": false,
+	}
+
+
+static func format_active_modifiers(mods: Dictionary) -> String:
+	var labels: Array = []
+	for k: String in MODIFIER_ORDER:
+		var def_val := (k == "sudden_death")
+		var on := bool(mods.get(k, def_val))
+		if k == "sudden_death":
+			if not on:
+				labels.append("Daralma Yok")
+		elif on:
+			labels.append(str(MODIFIER_META[k]["name"]))
+	return "Klasik" if labels.is_empty() else " · ".join(labels)
 
 
 static func slot(kind: int, level := 1, device := -1) -> Dictionary:

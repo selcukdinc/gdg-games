@@ -271,3 +271,26 @@ test("parseP2PStart accepts only valid p2p mode/tpf/d (T-74)", async () => {
   assert.equal(parseP2PStart({ t: "start", mode: "p2p", tpf: 1, d: 13 }), null);
   assert.equal(parseP2PStart({ t: "start", mode: "p2p", tpf: 1, d: 2.5 }), null);
 });
+
+test("validateTransportOrder accepts unique non-empty lan/p2p/relay lists and rejects invalid input", async () => {
+  const { validateTransportOrder } = await import("../dist/limits.js");
+  assert.deepEqual(validateTransportOrder(["lan", "p2p", "relay"]), ["lan", "p2p", "relay"]);
+  assert.deepEqual(validateTransportOrder(["p2p"]), ["p2p"]);
+  assert.deepEqual(validateTransportOrder(["relay", "lan"]), ["relay", "lan"]);
+  assert.equal(validateTransportOrder([]), null);
+  assert.equal(validateTransportOrder(["lan", "lan"]), null);
+  assert.equal(validateTransportOrder(["lan", "p2p", "relay", "lan"]), null);
+  assert.equal(validateTransportOrder(["ws"]), null);
+  assert.equal(validateTransportOrder("p2p"), null);
+});
+
+test("parseDirectStart accepts both lan and p2p modes with valid tpf/d", async () => {
+  const { parseDirectStart } = await import("../dist/limits.js");
+  assert.deepEqual(parseDirectStart({ t: "start", mode: "lan", tpf: 1, d: 1 }), { mode: "lan", tpf: 1, d: 1 });
+  assert.deepEqual(parseDirectStart({ t: "start", mode: "p2p", tpf: 1, d: 4 }), { mode: "p2p", tpf: 1, d: 4 });
+  assert.deepEqual(parseDirectStart({ t: "start", mode: "p2p", tpf: 3, d: 2 }), { mode: "p2p", tpf: 3, d: 2 });
+  assert.equal(parseDirectStart({ t: "start" }), null);
+  assert.equal(parseDirectStart({ t: "start", mode: "relay", tpf: 1, d: 1 }), null);
+  assert.equal(parseDirectStart({ t: "start", mode: "lan", tpf: 2, d: 1 }), null);
+  assert.equal(parseDirectStart({ t: "start", mode: "lan", tpf: 1, d: 0 }), null);
+});

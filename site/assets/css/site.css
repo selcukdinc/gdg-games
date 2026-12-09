@@ -490,3 +490,57 @@ dialog.modal::backdrop {
 .footer-tools a { opacity: 0.7; transition: opacity 0.2s; line-height: 0; }
 .footer-tools a:hover, .footer-tools a:focus-visible { opacity: 1; }
 .footer-tools img { width: 18px; height: 18px; }
+
+/* ── v2.0 OYUN MODLARI & KONTROLLER REHBERİ ── */
+#rehber { padding: 80px 24px; background: var(--surface); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.modes-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 22px;
+  margin-top: 28px;
+}
+.mode-card {
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-top: 4px solid var(--m-accent, var(--blue));
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  box-shadow: var(--sh);
+  display: flex;
+  flex-direction: column;
+  transition: transform .18s ease, box-shadow .18s ease;
+}
+.mode-card:hover { transform: translateY(-3px); box-shadow: var(--shh); }
+.mode-gif { width: 100%; height: auto; aspect-ratio: 520 / 320; object-fit: cover; display: block; background: #141822; }
+.mode-body { padding: 16px 18px 20px; display: flex; flex-direction: column; gap: 6px; }
+.mode-badge {
+  display: inline-block; align-self: flex-start;
+  font-size: 11px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase;
+  padding: 3px 10px; border-radius: 999px;
+  background: color-mix(in srgb, var(--m-accent, var(--blue)) 14%, transparent);
+  color: var(--m-accent, var(--blue));
+}
+.mode-body h3 { font-size: 18px; color: var(--text); margin: 2px 0 0; }
+.mode-body p { font-size: 14px; line-height: 1.5; color: var(--muted); margin: 0; }
+.guide-bottom {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  gap: 22px;
+  margin-top: 24px;
+  align-items: stretch;
+}
+.controls-card {
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 20px 22px;
+  box-shadow: var(--sh);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.controls-card h3 { font-size: 18px; color: var(--text); margin: 0 0 12px; }
+@media (max-width: 820px) {
+  .guide-bottom { grid-template-columns: 1fr; }
+  #rehber { padding: 56px 18px; }
+}

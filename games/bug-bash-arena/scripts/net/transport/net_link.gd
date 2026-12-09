@@ -25,6 +25,11 @@ func send(_msg: Dictionary) -> void:
 	pass
 
 
+## Sırasız/güvenilirsiz hızlı kanal (WebRTC maxRetransmits=0). Desteklemeyen bağlantılar send()'e düşer.
+func send_unreliable(msg: Dictionary) -> void:
+	send(msg)
+
+
 func close() -> void:
 	pass
 

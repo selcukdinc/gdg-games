@@ -18,10 +18,12 @@ func health() -> Dictionary:
 	return {"ok": true, "version": VERSION}
 
 
-func list_lobbies() -> Dictionary:
+func list_lobbies(requester_ip_hash := "local") -> Dictionary:
 	var out: Array = []
 	for lob: Dictionary in lobbies.values():
 		if not bool(lob["listed"]):
+			continue
+		if bool(lob.get("lan_only", false)) and str(lob.get("creator_ip_hash", "")) != requester_ip_hash:
 			continue
 		out.append(_public_summary(lob))
 	return {"lobbies": out}
@@ -33,7 +35,7 @@ func get_lobby(lobby_id: String) -> Dictionary:
 	return _public_summary(lobbies[lobby_id])
 
 
-func create_lobby(req: Dictionary) -> Dictionary:
+func create_lobby(req: Dictionary, creator_ip_hash := "local") -> Dictionary:
 	var id := "lob_%04d" % _next_id
 	_next_id += 1
 	var invite_code := ("inv_%d_%d" % [id.hash(), randi()]).sha256_text().substr(0, 10)
@@ -64,6 +66,9 @@ func create_lobby(req: Dictionary) -> Dictionary:
 		"max_players": max_p,
 		"arena": arena,
 		"fill_bots": bool(req.get("fill_bots", true)),
+		"lan_only": bool(req.get("lan_only", false)),
+		"creator_ip_hash": creator_ip_hash,
+		"transport_order": NetProtocol.normalize_transport_order(req.get("transport_order", NetProtocol.DEFAULT_TRANSPORT_ORDER)),
 		"v": str(req.get("v", "")),
 		"state": "waiting",
 		"clients": {},        # client_id -> {slot, name, ready, host, ping_ms, connected, send: Callable}
@@ -181,6 +186,10 @@ func receive_from_client(lobby_id: String, client_id: String, raw: String) -> vo
 			if msg.has("password"):
 				var pw := str(msg["password"])
 				lob["password_hash"] = pw.sha256_text() if not pw.is_empty() else ""
+			if msg.has("lan_only"):
+				lob["lan_only"] = bool(msg["lan_only"])
+			if msg.has("transport_order"):
+				lob["transport_order"] = NetProtocol.normalize_transport_order(msg["transport_order"])
 			_broadcast_lobby(lob)
 		"kick":
 			if not bool(cli["host"]):
@@ -197,6 +206,13 @@ func receive_from_client(lobby_id: String, client_id: String, raw: String) -> vo
 		"start":
 			if not bool(cli["host"]):
 				_send_one(cli, {"t": "err", "code": "not_host", "msg": "Yalnız ev sahibi başlatabilir."})
+				return
+			var req_mode := str(msg.get("mode", "relay"))
+			if req_mode != "lan" and req_mode != "p2p":
+				req_mode = "relay"
+			var allowed_order: Array = lob.get("transport_order", NetProtocol.DEFAULT_TRANSPORT_ORDER)
+			if not allowed_order.has(req_mode):
+				_send_one(cli, {"t": "err", "code": "bad_msg", "msg": "Seçilen bağlantı modu (%s) bu lobide etkin değil." % req_mode})
 				return
 			var human_count := clients.size()
 			if human_count < 2 and not bool(lob["fill_bots"]):
@@ -373,11 +389,12 @@ func _start_match(lob: Dictionary, req: Dictionary = {}, host_slot := 0) -> void
 		"input_delay": 3,
 		"start_frame": 0,
 	}
-	# Gerçek sunucu gibi (limits.ts parseP2PStart): geçerli P2P isteğinde kare zamanlayıcısı yok, ev sahibi kesinleştirir.
+	# Gerçek sunucu gibi (limits.ts parseDirectStart): geçerli LAN/P2P isteğinde kare zamanlayıcısı yok, ev sahibi kesinleştirir.
 	var tpf_req := int(req.get("tpf", 0))
 	var d_req := int(req.get("d", 0))
-	if str(req.get("mode", "")) == "p2p" and tpf_req in [1, 3] and d_req >= 1 and d_req <= 12:
-		start_msg["mode"] = "p2p"
+	var mode_req := str(req.get("mode", ""))
+	if (mode_req == "p2p" or mode_req == "lan") and tpf_req in [1, 3] and d_req >= 1 and d_req <= 12:
+		start_msg["mode"] = mode_req
 		start_msg["host_slot"] = host_slot
 		start_msg["ticks_per_frame"] = tpf_req
 		start_msg["input_delay"] = d_req
@@ -426,6 +443,8 @@ func _public_summary(lob: Dictionary) -> Dictionary:
 		"max_players": lob["max_players"],
 		"state": lob["state"],
 		"arena": lob["arena"],
+		"lan_only": bool(lob.get("lan_only", false)),
+		"transport_order": (lob.get("transport_order", NetProtocol.DEFAULT_TRANSPORT_ORDER) as Array).duplicate(),
 	}
 
 
@@ -450,6 +469,8 @@ func _lobby_state_for(lob: Dictionary, include_invite: bool) -> Dictionary:
 		"max_players": lob["max_players"],
 		"arena": lob["arena"],
 		"fill_bots": lob["fill_bots"],
+		"lan_only": bool(lob.get("lan_only", false)),
+		"transport_order": (lob.get("transport_order", NetProtocol.DEFAULT_TRANSPORT_ORDER) as Array).duplicate(),
 		"state": lob["state"],
 		"players": players,
 	}

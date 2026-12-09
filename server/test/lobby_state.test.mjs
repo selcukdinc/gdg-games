@@ -162,3 +162,37 @@ test("in-memory avatar stored in waiting room, deleted on leave, rejected during
   assert.equal(inMatch.ok, false);
   if (!inMatch.ok) assert.equal(inMatch.code, "bad_msg");
 });
+
+test("lan_only, transport_order settings, and creator_ip_hash privacy", () => {
+  const lobby = makeLobby({
+    lan_only: true,
+    creator_ip_hash: "secret-ip-hash-123",
+    transport_order: ["lan", "p2p"],
+  });
+  lobby.addPlayer("c0", "Host", true);
+  lobby.addPlayer("c1", "Guest", false);
+
+  const state = lobby.toLobbyState(true);
+  assert.equal(state.lan_only, true);
+  assert.deepEqual(state.transport_order, ["lan", "p2p"]);
+  assert.equal("creator_ip_hash" in state, false);
+
+  const summary = lobby.toSummary();
+  assert.equal(summary.lan_only, true);
+  assert.deepEqual(summary.transport_order, ["lan", "p2p"]);
+  assert.equal(summary.creator_ip_hash, "secret-ip-hash-123");
+
+  // Host can update transport_order and lan_only
+  const upd = lobby.updateSettings("c0", {
+    lan_only: false,
+    transport_order: ["p2p", "relay"],
+  });
+  assert.equal(upd.ok, true);
+  assert.equal(lobby.toLobbyState(false).lan_only, false);
+  assert.deepEqual(lobby.toLobbyState(false).transport_order, ["p2p", "relay"]);
+
+  // Non-host cannot update transport_order
+  const denied = lobby.updateSettings("c1", { transport_order: ["relay"] });
+  assert.equal(denied.ok, false);
+  if (!denied.ok) assert.equal(denied.code, "not_host");
+});

@@ -1,0 +1,50 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="PackedScene" path="res://assets/arenas/winter/decor_winter.glb" id="1_decor"]
+[ext_resource type="PackedScene" path="res://assets/arenas/winter/floor_winter.glb" id="2_floor"]
+[ext_resource type="Script" path="res://assets/arenas/winter/winter_fx.gd" id="3_fx"]
+
+[sub_resource type="ProceduralSkyMaterial" id="SkyMat_winter"]
+sky_top_color = Color(0.145, 0.225, 0.385, 1)
+sky_horizon_color = Color(0.45, 0.58, 0.76, 1)
+ground_bottom_color = Color(0.22, 0.28, 0.40, 1)
+ground_horizon_color = Color(0.48, 0.58, 0.72, 1)
+sky_curve = 0.25
+
+[sub_resource type="Sky" id="Sky_winter"]
+sky_material = SubResource("SkyMat_winter")
+
+[sub_resource type="Environment" id="Environment_winter"]
+background_mode = 2
+sky = SubResource("Sky_winter")
+ambient_light_source = 2
+ambient_light_color = Color(0.78, 0.87, 0.98, 1)
+ambient_light_energy = 0.48
+tonemap_mode = 2
+tonemap_exposure = 0.78
+tonemap_white = 1.6
+
+[node name="arn_winter" type="Node3D"]
+
+[node name="Decor" type="Node3D" parent="."]
+script = ExtResource("3_fx")
+
+[node name="DecorMesh" parent="Decor" instance=ExtResource("1_decor")]
+
+[node name="Floor" type="Node3D" parent="."]
+
+[node name="FloorMesh" parent="Floor" instance=ExtResource("2_floor")]
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.84805, 0.41758, -0.32625, 0, 0.61566, 0.78801, 0.52992, -0.66827, 0.52211, 0, 12, 0)
+light_color = Color(1, 0.94, 0.84, 1)
+light_energy = 0.82
+shadow_enabled = true
+shadow_opacity = 0.36
+shadow_blur = 1.5
+
+[node name="Env" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_winter")
+
+[node name="CameraRig" type="Marker3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.60182, 0.79864, 0, -0.79864, 0.60182, 0, 14.2, 10.6)

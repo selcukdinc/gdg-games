@@ -48,6 +48,10 @@ func has_human(slot: int) -> bool:
 	return _human_slots.has(slot)
 
 
+func has_input(slot: int, frame: int) -> bool:
+	return _pending.has(frame) and (_pending[frame] as Dictionary).has(slot)
+
+
 func oldest_buffered_frame() -> int:
 	return int((_history[0] as Dictionary)["f"]) if not _history.is_empty() else -1
 

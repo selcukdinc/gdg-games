@@ -17,6 +17,8 @@ const SPAWN_CELLS := [Vector2i(1, 1), Vector2i(11, 9), Vector2i(11, 1), Vector2i
 
 # Sayısal değerler (CODE_CONTRACT §6)
 const PLAYER_HALF := 0.4          # oyuncu çarpışma kutusunun yarı genişliği (hücre)
+const FIRE_HIT_HALF := 0.26       # ateş/patlama temas kutusu yarı genişliği (görsel-mantık tutarlılığı)
+const CRATE_SHIELD_WINDOW := 0.12 # kırılan kutunun zincirleme ikinci patlamayı engelleme süresi (> CHAIN_DELAY)
 const BASE_SPEED := 4.0
 const SPEED_PER_CACHE := 0.6
 const MAX_SPEED := 7.0
@@ -31,6 +33,13 @@ const KICK_SPEED := 8.0           # tekmelenen bombanın hızı (hücre/sn)
 const SUDDEN_INTERVAL := 0.5      # sudden death: her 0.5 sn bir kasa
 const COUNTDOWN_SECONDS := 3
 const SHIELD_GRACE := 0.6         # firewall bir patlamayı emdikten sonra aynı ateşe karşı koruma süresi
+const LEAK_INTERVAL := 6.5        # Bellek Sızıntısı: yeni dalga aralığı (sn)
+const LEAK_WARN_TIME := 1.8       # Bellek Sızıntısı: kırmızı yanıp sönme uyarısı (sn)
+const LEAK_OPEN_TIME := 2.8       # Bellek Sızıntısı: karenin boşlukta kalma süresi (sn)
+const DDOS_INTERVAL := 5.5        # DDoS Fırtınası: yeni bomba yağmuru dalgası (sn)
+const DDOS_WARN_TIME := 0.9       # DDoS Fırtınası: hedef halkası uyarısı (sn)
+const DDOS_BOMB_FUSE := 1.8       # DDoS Fırtınası: düşen bombanın fitil süresi (sn)
+const DDOS_CRATE_THRESHOLD := 0.45 # Başlangıç kutularının bu oranı veya altı kalınca başlar
 
 signal round_started(round_index: int)
 signal countdown_tick(seconds_left: int)
@@ -53,6 +62,11 @@ signal powerup_destroyed(cell: Vector2i, kind: String)
 signal sudden_death_started()
 signal server_dropped(cell: Vector2i)
 signal time_changed(seconds_left: int)
+signal tile_leak_warn(cells: Array)
+signal tile_leak_open(cells: Array)
+signal tile_leak_close(cells: Array)
+signal ddos_warn(cells: Array)
+signal ddos_bomb_dropped(bomb_id: int, cell: Vector2i)
 
 var config: MatchConfig
 var rng := RandomNumberGenerator.new()
@@ -61,6 +75,7 @@ var _tiles := PackedInt32Array()
 var _players: Array = []        # Array[PlayerState]
 var _bombs: Array = []          # Array[BombState]
 var _fire: Dictionary = {}      # Vector2i -> {"t": kalan sn, "owner": bomba sahibi}
+var _crate_shields: Dictionary = {} # Vector2i -> kalan sn (kırılan kutu aynı dalgadaki zincir patlamayı engeller)
 var _powerups: Dictionary = {}  # Vector2i -> kind
 var _round := 0
 var _tick_count := 0
@@ -76,6 +91,13 @@ var _sudden_timer := 0.0
 var _sudden_order: Array = []
 var _sudden_idx := 0
 var _match_winner := -1
+var _initial_crates := 0
+var _leak_timer := 0.0
+var _leak_warn: Dictionary = {}   # Vector2i -> kalan uyarı sn
+var _leak_open: Dictionary = {}   # Vector2i -> kalan boşluk sn
+var _ddos_active := false
+var _ddos_timer := 0.0
+var _ddos_warn: Dictionary = {}   # Vector2i -> kalan düşüş sn
 
 
 func _init(p_config: MatchConfig) -> void:
@@ -95,6 +117,7 @@ func start_round() -> void:
 	_round += 1
 	_bombs.clear()
 	_fire.clear()
+	_crate_shields.clear()
 	_powerups.clear()
 	_next_bomb_id = 0
 	_accum = 0.0
@@ -104,8 +127,15 @@ func start_round() -> void:
 	_sudden_timer = SUDDEN_INTERVAL
 	_sudden_idx = 0
 	_match_winner = -1
+	_leak_timer = 3.5
+	_leak_warn.clear()
+	_leak_open.clear()
+	_ddos_active = false
+	_ddos_timer = 1.5
+	_ddos_warn.clear()
 	_build_grid()
 	_build_spiral()
+	var overclock := config.has_mod("overclock")
 	for p: PlayerState in _players:
 		p.pos = Vector2(SPAWN_CELLS[p.id])
 		p.prev_pos = p.pos
@@ -113,7 +143,11 @@ func start_round() -> void:
 		p.alive = true
 		p.bombs_active = 0
 		p.grace = 0.0
-		p.stats = {"speed": BASE_SPEED, "range": 1, "max_bombs": 1}
+		p.stats = {
+			"speed": BASE_SPEED + (1.0 if overclock else 0.0),
+			"range": 2 if overclock else 1,
+			"max_bombs": 2 if overclock else 1,
+		}
 		p.effects = {}
 	_phase = Phase.COUNTDOWN
 	_countdown_left = float(COUNTDOWN_SECONDS)
@@ -165,6 +199,7 @@ func _build_grid() -> void:
 		var c: Vector2i = eligible[i]
 		for m: Vector2i in [c, Vector2i(W - 1 - c.x, c.y), Vector2i(c.x, H - 1 - c.y), Vector2i(W - 1 - c.x, H - 1 - c.y)]:
 			_tiles[m.y * W + m.x] = Tile.CRATE
+	_initial_crates = _count_crates()
 
 
 ## Tur numarasına göre sarmal yönelimi (0..3): 4 turluk bloklarda rastgele permütasyon, tohuma bağlı (deterministik)
@@ -307,8 +342,11 @@ func _tick_playing(commands: Array) -> void:
 	_collect_powerups()
 	_update_bombs()
 	_update_fire()
+	_update_memory_leak()
+	_update_ddos_storm()
 	_update_sudden_death()
 	_check_fire_deaths()
+	_check_leak_deaths()
 	_check_round_end()
 
 
@@ -568,6 +606,8 @@ func _blast_cells(b: BombState) -> Array:
 			var t := tile_at(c)
 			if t == Tile.WALL or t == Tile.BORDER or t == Tile.SERVER:
 				break
+			if _crate_shields.has(c):
+				break
 			cells.append(c)
 			if t == Tile.CRATE:
 				break
@@ -577,16 +617,20 @@ func _blast_cells(b: BombState) -> Array:
 func _detonate(b: BombState) -> void:
 	_bombs.erase(b)
 	b.cell = Vector2i(roundi(b.pos.x), roundi(b.pos.y))
-	var owner_p: PlayerState = _players[b.owner]
-	owner_p.bombs_active = maxi(0, owner_p.bombs_active - 1)
+	if b.owner >= 0 and b.owner < _players.size():
+		var owner_p: PlayerState = _players[b.owner]
+		owner_p.bombs_active = maxi(0, owner_p.bombs_active - 1)
 	var cells := _blast_cells(b)
 	explosion_started.emit(b.id, b.cell, cells)
 	var destroyed: Array = []
 	for c: Vector2i in cells:
-		_fire[c] = {"t": FIRE_TIME, "owner": b.owner}
 		if tile_at(c) == Tile.CRATE:
+			# Kutu patlamayı emer: ölümcül ateş yazılmaz ve kısa süre zincir patlamayı bloke eder
 			_tiles[c.y * W + c.x] = Tile.EMPTY
+			_crate_shields[c] = CRATE_SHIELD_WINDOW
 			destroyed.append(c)
+		else:
+			_fire[c] = {"t": FIRE_TIME, "owner": b.owner}
 		if _powerups.has(c):
 			var kind: String = _powerups[c]
 			_powerups.erase(c)
@@ -605,21 +649,38 @@ func _update_fire() -> void:
 		_fire[c]["t"] -= TICK
 		if _fire[c]["t"] <= 0.0:
 			_fire.erase(c)
+	for c in _crate_shields.keys():
+		_crate_shields[c] -= TICK
+		if _crate_shields[c] <= 0.0:
+			_crate_shields.erase(c)
+
+
+func _fire_hit_owner(pos: Vector2) -> int:
+	var x0 := floori(pos.x - FIRE_HIT_HALF + 0.5 + 1e-6)
+	var x1 := floori(pos.x + FIRE_HIT_HALF + 0.5 - 1e-6)
+	var y0 := floori(pos.y - FIRE_HIT_HALF + 0.5 + 1e-6)
+	var y1 := floori(pos.y + FIRE_HIT_HALF + 0.5 - 1e-6)
+	for y in range(y0, y1 + 1):
+		for x in range(x0, x1 + 1):
+			var c := Vector2i(x, y)
+			if _fire.has(c):
+				return int(_fire[c]["owner"])
+	return -2
 
 
 func _check_fire_deaths() -> void:
 	for p: PlayerState in _players:
-		if not p.alive:
+		if not p.alive or p.grace > 0.0:
 			continue
-		var c := p.cell()
-		if not _fire.has(c) or p.grace > 0.0:
+		var owner := _fire_hit_owner(p.pos)
+		if owner == -2:
 			continue
 		if p.effects.has("firewall"):
 			p.effects.erase("firewall")
 			p.grace = SHIELD_GRACE
 			shield_consumed.emit(p.id)
 			continue
-		_eliminate(p, _fire[c]["owner"])
+		_eliminate(p, owner)
 
 
 func _eliminate(p: PlayerState, by_id: int) -> void:
@@ -631,7 +692,8 @@ func _eliminate(p: PlayerState, by_id: int) -> void:
 # ---------------------------------------------------------------- güçlendirmeler
 
 func _maybe_drop_powerup(cell: Vector2i) -> void:
-	if rng.randf() >= config.powerup_drop_chance:
+	var drop_chance := 0.80 if config.has_mod("loot_fiesta") else config.powerup_drop_chance
+	if rng.randf() >= drop_chance:
 		return
 	var total := 0
 	for k in POWERUPS:
@@ -698,6 +760,8 @@ func _update_effects() -> void:
 # ---------------------------------------------------------------- sudden death, tur ve maç
 
 func _update_sudden_death() -> void:
+	if not config.has_mod("sudden_death"):
+		return
 	if not _sudden and _time_left <= config.sudden_death_at:
 		_sudden = true
 		sudden_death_started.emit()
@@ -845,12 +909,182 @@ func upcoming_servers(n: int) -> Array:
 	return out
 
 
+func _count_crates() -> int:
+	var n := 0
+	for t in _tiles:
+		if t == Tile.CRATE:
+			n += 1
+	return n
+
+
+# ---------------------------------------------------------------- v2.0 Bellek Sızıntısı & DDoS Fırtınası
+
+func _update_memory_leak() -> void:
+	if not config.has_mod("memory_leak"):
+		return
+	# 1) Uyarı fazındaki kareler -> boşluğa açılır
+	var newly_open: Array = []
+	for c: Vector2i in _leak_warn.keys():
+		_leak_warn[c] = float(_leak_warn[c]) - TICK
+		if float(_leak_warn[c]) <= 0.0:
+			_leak_warn.erase(c)
+			if tile_at(c) == Tile.EMPTY:
+				_leak_open[c] = LEAK_OPEN_TIME
+				newly_open.append(c)
+				# Altındaki bomba ve güçlendirme boşluğa düşer
+				var b := _bomb_at(c)
+				if b != null:
+					_bombs.erase(b)
+					if b.owner >= 0 and b.owner < _players.size():
+						var op: PlayerState = _players[b.owner]
+						op.bombs_active = maxi(0, op.bombs_active - 1)
+				if _powerups.has(c):
+					var kind: String = _powerups[c]
+					_powerups.erase(c)
+					powerup_destroyed.emit(c, kind)
+	if not newly_open.is_empty():
+		tile_leak_open.emit(newly_open)
+
+	# 2) Açık boşluk kareleri -> kapanır
+	var newly_closed: Array = []
+	for c: Vector2i in _leak_open.keys():
+		_leak_open[c] = float(_leak_open[c]) - TICK
+		if float(_leak_open[c]) <= 0.0:
+			_leak_open.erase(c)
+			newly_closed.append(c)
+	if not newly_closed.is_empty():
+		tile_leak_close.emit(newly_closed)
+
+	# 3) Yeni dalga seç (deterministik RNG)
+	_leak_timer -= TICK
+	if _leak_timer > 0.0:
+		return
+	_leak_timer = LEAK_INTERVAL
+	var candidates: Array = []
+	for y in range(1, H - 1):
+		for x in range(1, W - 1):
+			var c := Vector2i(x, y)
+			if tile_at(c) == Tile.EMPTY and not _leak_warn.has(c) and not _leak_open.has(c):
+				candidates.append(c)
+	if candidates.is_empty():
+		return
+	for i in range(candidates.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var tmp: Vector2i = candidates[i]
+		candidates[i] = candidates[j]
+		candidates[j] = tmp
+	var count := mini(candidates.size(), rng.randi_range(3, 5))
+	var warned: Array = []
+	for i in count:
+		var c: Vector2i = candidates[i]
+		_leak_warn[c] = LEAK_WARN_TIME
+		warned.append(c)
+	if not warned.is_empty():
+		tile_leak_warn.emit(warned)
+
+
+func _check_leak_deaths() -> void:
+	if _leak_open.is_empty():
+		return
+	for p: PlayerState in _players:
+		if not p.alive:
+			continue
+		if _leak_open.has(p.cell()):
+			_eliminate(p, -1)   # boşluğa düşme: firewall emmez
+
+
+func _update_ddos_storm() -> void:
+	if not config.has_mod("ddos_storm"):
+		return
+	if not _ddos_active:
+		var rem := _count_crates()
+		if _initial_crates == 0 or rem <= maxi(8, roundi(_initial_crates * DDOS_CRATE_THRESHOLD)):
+			_ddos_active = true
+			_ddos_timer = 1.0
+	if not _ddos_active:
+		return
+
+	# 1) Uyarı süresi dolan karelere aktif bomba indir
+	for c: Vector2i in _ddos_warn.keys():
+		_ddos_warn[c] = float(_ddos_warn[c]) - TICK
+		if float(_ddos_warn[c]) <= 0.0:
+			_ddos_warn.erase(c)
+			if tile_at(c) == Tile.EMPTY and _bomb_at(c) == null and not _leak_open.has(c):
+				var b := BombState.new()
+				b.id = _next_bomb_id
+				_next_bomb_id += 1
+				b.cell = c
+				b.pos = Vector2(c)
+				b.owner = -1
+				b.fuse_left = DDOS_BOMB_FUSE
+				b.range = 2
+				b.remote = false
+				for other: PlayerState in _players:
+					if other.alive and _overlaps_cell(other.pos, c):
+						b.pass_ids.append(other.id)
+				_bombs.append(b)
+				bomb_placed.emit(b.id, b.cell, b.owner, b.fuse_left)
+				ddos_bomb_dropped.emit(b.id, b.cell)
+
+	# 2) Yeni DDoS bomba dalgası
+	_ddos_timer -= TICK
+	if _ddos_timer > 0.0:
+		return
+	_ddos_timer = DDOS_INTERVAL
+	var candidates: Array = []
+	for y in range(1, H - 1):
+		for x in range(1, W - 1):
+			var c := Vector2i(x, y)
+			if tile_at(c) == Tile.EMPTY and _bomb_at(c) == null and not _fire.has(c) \
+					and not _leak_open.has(c) and not _ddos_warn.has(c):
+				candidates.append(c)
+	if candidates.is_empty():
+		return
+	for i in range(candidates.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var tmp: Vector2i = candidates[i]
+		candidates[i] = candidates[j]
+		candidates[j] = tmp
+	var count := mini(candidates.size(), rng.randi_range(2, 4))
+	var warned: Array = []
+	for i in count:
+		var c: Vector2i = candidates[i]
+		_ddos_warn[c] = DDOS_WARN_TIME
+		warned.append(c)
+	if not warned.is_empty():
+		ddos_warn.emit(warned)
+
+
+func leak_warn_cells() -> Array:
+	return _leak_warn.keys()
+
+
+func leak_open_cells() -> Array:
+	return _leak_open.keys()
+
+
+func ddos_warn_cells() -> Array:
+	return _ddos_warn.keys()
+
+
+func is_ddos_active() -> bool:
+	return _ddos_active
+
+
 func _danger(extra: BombState) -> PackedFloat32Array:
 	var out := PackedFloat32Array()
 	out.resize(W * H)
 	out.fill(INF)
 	for c: Vector2i in _fire.keys():
 		out[c.y * W + c.x] = 0.0
+	for c: Vector2i in _leak_open.keys():
+		out[c.y * W + c.x] = 0.0
+	for c: Vector2i in _leak_warn.keys():
+		var idx := c.y * W + c.x
+		out[idx] = minf(out[idx], float(_leak_warn[c]))
+	for c: Vector2i in _ddos_warn.keys():
+		var idx := c.y * W + c.x
+		out[idx] = minf(out[idx], float(_ddos_warn[c]) + DDOS_BOMB_FUSE)
 	var all: Array = _bombs.duplicate()
 	if extra != null:
 		all.append(extra)

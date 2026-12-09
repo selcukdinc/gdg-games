@@ -310,6 +310,28 @@ func _slots_screen() -> void:
 	arena_bar.add_child(arena_row)
 	arena_bar.add_child(UiKit.small_button(">", func() -> void: arena_row.step(1), 48, 50))
 
+	# v2.0 Kombinlenebilir oyun modları (haritadan bağımsız toggle grid)
+	var mod_lbl := UiKit.text("Oyun Modları (kombinlenebilir)", 15, Color(0.78, 0.84, 0.92))
+	mod_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(mod_lbl)
+	var mod_grid := GridContainer.new()
+	mod_grid.columns = 2
+	mod_grid.add_theme_constant_override("h_separation", 8)
+	mod_grid.add_theme_constant_override("v_separation", 6)
+	col.add_child(mod_grid)
+	for mod_key: String in MatchSetup.MODIFIER_ORDER:
+		var meta: Dictionary = MatchSetup.MODIFIER_META[mod_key]
+		var chk := CheckButton.new()
+		chk.text = str(meta["name"])
+		chk.tooltip_text = str(meta["short"])
+		chk.button_pressed = bool(MatchSetup.modifiers.get(mod_key, mod_key == "sudden_death"))
+		chk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		chk.add_theme_font_size_override("font_size", 14)
+		chk.toggled.connect(func(on: bool) -> void:
+			Audio.ui_select()
+			MatchSetup.modifiers[mod_key] = on)
+		mod_grid.add_child(chk)
+
 	_slot_hint = UiKit.text("", 18, Color(1.0, 0.62, 0.42))
 	_slot_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(_slot_hint)
@@ -584,6 +606,11 @@ func _how_to_play_box() -> VBoxContainer:
 	sec.call("Sudden death", Color("#FF5252"),
 		"Turun son %d saniyesinde arena dışarıdan içeriye sunucu kutularıyla dolar. Altında kalan elenir; ortaya doğru kaç." \
 		% roundi(MatchConfig.new().sudden_death_at))
+	sec.call("Oyun Modları (v2.0 Kombinlenebilir)", UiKit.GDG_COLORS[0],
+		"• Elektrik Kesintisi: Arena karanlığa gömülür; çoklu ekranda yalnız kendi fenerini görürsün. Uzak patlamalar kutular varken boğuk gelir, kutular kırıldıkça ses açılır.\n" +
+		"• Bellek Sızıntısı: Kırmızı yanıp sönen kareler kısa süreliğine boşluğa/lava/buza açılır; düşen elenir.\n" +
+		"• DDoS Fırtınası: Kutular azalınca duvar daralmasından önce gökten rastgele aktif bombalar yağar.\n" +
+		"• Overclock / Kaos Kutuları: Hızlı başlangıç (+hız/menzil/bomba) ve %80 güçlendirme düşme oranı.")
 	v.add_child(UiKit.text("Güçlendirmeler", 21, UiKit.GDG_COLORS[3].lightened(0.2)))
 	for kind: String in PerkInfo.ORDER:
 		v.add_child(_perk_row(kind))

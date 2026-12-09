@@ -97,7 +97,7 @@ func test_tpf1_lan_in_sync_and_guest_inputs_accepted() -> void:
 	var host: Peer = p[0]
 	var guest: Peer = p[1]
 	var r := _run(host, guest, p[2], 1500)
-	assert_gt(int(r["checkpoints"]), 10, "en az 10 özet karşılaştırıldı")
+	assert_gte(int(r["checkpoints"]), 6, "en az 6 özet karşılaştırıldı (3 sn aralık)")
 	var hch := host.ch as MatchChannel.Host
 	assert_gt(int(hch.stats["accepted"]), 1300, "misafir girdileri kabul edildi")
 	assert_lt(hch.late_ratio(), 0.02, "LAN'da geç girdi ~%0")
@@ -112,7 +112,7 @@ func test_tpf3_wan_rtt_80_in_sync() -> void:
 	var host: Peer = p[0]
 	var guest: Peer = p[1]
 	var r := _run(host, guest, p[2], 2000)
-	assert_gt(int(r["checkpoints"]), 8)
+	assert_gte(int(r["checkpoints"]), 6)
 	assert_lt((host.ch as MatchChannel.Host).late_ratio(), 0.05)
 
 
@@ -122,7 +122,7 @@ func test_guest_loads_late_catches_up_without_losing_frames() -> void:
 	var host: Peer = p[0]
 	var guest: Peer = p[1]
 	var r := _run(host, guest, p[2], 1500, 90)
-	assert_gt(int(r["checkpoints"]), 8)
+	assert_gte(int(r["checkpoints"]), 6)
 	assert_eq(guest.aborted, "")
 
 
@@ -264,3 +264,65 @@ func test_rejoin_recovers_from_dropped_catchup_chunk() -> void:
 	assert_gt(int(r["checkpoints"]), 3, "boşluğa rağmen ev sahibiyle aynı durumda")
 	assert_true(absi(host.eng.current_frame - fresh.eng.current_frame) < 30,
 		"kareler yakın: ev %d misafir %d" % [host.eng.current_frame, fresh.eng.current_frame])
+
+
+func test_40ms_rtt_tpf1_d4_clean_low_latency_and_in_sync() -> void:
+	# 40 ms RTT (tek yön 20 ms), tpf=1, d=4 (67 ms), 1 kare jitter buffer: temiz hatta ~%0 geç girdi
+	var p := _pair(1, 4, 20)
+	var host: Peer = p[0]
+	var guest: Peer = p[1]
+	var clock: Dictionary = p[2]
+	(guest.ch as MatchChannel.Guest).clock = clock
+	guest.eng.set_jitter_buffer(1)
+	var r := _run(host, guest, clock, 1200)
+	assert_gte(int(r["checkpoints"]), 5, "40 ms RTT'de özetler birebir eşit")
+	assert_eq(host.aborted, "")
+	assert_eq(guest.aborted, "")
+	assert_lt((host.ch as MatchChannel.Host).late_ratio(), 0.02, "40 ms RTT'de d=4 ile geç girdi <%2")
+
+
+func test_40ms_rtt_tpf1_jitter_buffer_and_packet_loss_recovery() -> void:
+	# 40 ms RTT (tek yön 20 ms), tpf=1, d=5, 1 kare jitter buffer + %20 çift yönlü paket kaybı (fb & ib)
+	var p := _pair(1, 5, 20)
+	var host: Peer = p[0]
+	var guest: Peer = p[1]
+	var clock: Dictionary = p[2]
+	var links: Array = p[3]
+	(guest.ch as MatchChannel.Guest).clock = clock
+	guest.eng.set_jitter_buffer(1)
+	var drop_rng := RandomNumberGenerator.new()
+	drop_rng.seed = 2026
+	var dropped := {"fb": 0, "ib": 0}
+	(links[0] as LoopbackLink).drop_if = func(m: Dictionary) -> bool:
+		if str(m.get("t", "")) == "fb" and drop_rng.randf() < 0.20:
+			dropped["fb"] = int(dropped["fb"]) + 1
+			return true
+		return false
+	(links[1] as LoopbackLink).drop_if = func(m: Dictionary) -> bool:
+		if str(m.get("t", "")) == "ib" and drop_rng.randf() < 0.20:
+			dropped["ib"] = int(dropped["ib"]) + 1
+			return true
+		return false
+	var r := _run(host, guest, clock, 1200)
+	assert_gt(int(dropped["fb"]), 100, "kare paketleri gerçekten düşürüldü")
+	assert_gt(int(dropped["ib"]), 100, "girdi paketleri gerçekten düşürüldü")
+	assert_gte(int(r["checkpoints"]), 5, "paket kaybına rağmen özetler birebir eşit")
+	assert_eq(host.aborted, "")
+	assert_eq(guest.aborted, "")
+	assert_lt((host.ch as MatchChannel.Host).late_ratio(), 0.05, "yedekli ib ile geç/kayıp girdi <%5")
+
+
+func test_stall_sets_last_step_ran_zero_and_jitter_buffer_primes() -> void:
+	var eng := LockstepEngine.new()
+	eng.setup_from_start(_start_msg(1, 4), 1)
+	eng.set_jitter_buffer(1)
+	eng.start_round()
+	# Kare 0 tek başına geldiğinde 1 tick yastık için bekler, last_step_ran == 0 olur (geri sıçrama yok)
+	eng.push_frame(0, [null, null, null])
+	assert_eq(eng.step_tick(), 0, "1 karelik jitter buffer dolarken 1 tick bekler")
+	assert_eq(eng.last_step_ran, 0)
+	# Kare 1 gelince 2 kare hazırdır: kare 0 çalışır, kare 1 yastık olarak kalır
+	eng.push_frame(1, [null, null, null])
+	assert_eq(eng.step_tick(), 1)
+	assert_eq(eng.last_step_ran, 1)
+	assert_eq(eng.buffered_frame_count(), 1, "1 kare yastık tamponda korunur")

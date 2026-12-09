@@ -60,6 +60,30 @@ export const MSG_RATE_WINDOW_SEC = 3;
 export const VALID_P2P_TPF = [1, 3] as const;
 export const MAX_P2P_INPUT_DELAY = 12; // tpf=1'de tick cinsinden: 12 tick = 200 ms
 
+export const VALID_TRANSPORTS = ["lan", "p2p", "relay"] as const;
+export type TransportKind = (typeof VALID_TRANSPORTS)[number];
+export const DEFAULT_TRANSPORT_ORDER: readonly TransportKind[] = ["lan", "p2p", "relay"];
+
+/** Lobi bağlantı öncelik listesini doğrular: 1..3 benzersiz geçerli taşıma türü. */
+export function validateTransportOrder(raw: unknown): TransportKind[] | null {
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > VALID_TRANSPORTS.length) {
+    return null;
+  }
+  const seen = new Set<string>();
+  const out: TransportKind[] = [];
+  for (const item of raw) {
+    if (typeof item !== "string" || !(VALID_TRANSPORTS as readonly string[]).includes(item)) {
+      return null;
+    }
+    if (seen.has(item)) {
+      return null;
+    }
+    seen.add(item);
+    out.push(item as TransportKind);
+  }
+  return out;
+}
+
 /** `start` mesajındaki P2P isteğini doğrular. Geçersiz/eksikse relay (null). */
 export function parseP2PStart(parsed: Record<string, unknown>): { tpf: number; d: number } | null {
   if (parsed.mode !== "p2p") return null;
@@ -69,6 +93,18 @@ export function parseP2PStart(parsed: Record<string, unknown>): { tpf: number; d
   if (typeof d !== "number" || !Number.isInteger(d) || d < 1 || d > MAX_P2P_INPUT_DELAY) return null;
   return { tpf, d };
 }
+
+/** `start` mesajındaki doğrudan (LAN veya P2P) isteğini doğrular. Geçersiz/eksikse null (relay). */
+export function parseDirectStart(
+  parsed: Record<string, unknown>
+): { mode: "lan" | "p2p"; tpf: number; d: number } | null {
+  if (parsed.mode !== "lan" && parsed.mode !== "p2p") return null;
+  const tpf = parsed.tpf;
+  const d = parsed.d;
+  if (typeof tpf !== "number" || !(VALID_P2P_TPF as readonly number[]).includes(tpf)) return null;
+  if (typeof d !== "number" || !Number.isInteger(d) || d < 1 || d > MAX_P2P_INPUT_DELAY) return null;
+  return { mode: parsed.mode, tpf, d };
+}
 /** En yüksek insan pinginden (RTT, ms) maç başı input_delay: 50 ms kare + 40 ms pay (+1 kare >200 ms); 3..8 kare. */
 export function inputDelayForPing(maxRttMs: number): number {
   const rtt = Math.max(0, maxRttMs);
@@ -77,8 +113,42 @@ export function inputDelayForPing(maxRttMs: number): number {
   return Math.min(MAX_INPUT_DELAY, Math.max(INPUT_DELAY, need));
 }
 
-export const VALID_ARENAS = ["hackathon", "campus"] as const;
+export const VALID_ARENAS = ["hackathon", "campus", "winter", "core"] as const;
 export type Arena = (typeof VALID_ARENAS)[number];
+
+export const MODIFIER_KEYS = [
+  "blackout",
+  "memory_leak",
+  "ddos_storm",
+  "sudden_death",
+  "overclock",
+  "loot_fiesta",
+] as const;
+export type ModifierKey = (typeof MODIFIER_KEYS)[number];
+export type MatchModifiers = Record<ModifierKey, boolean>;
+export const DEFAULT_MODIFIERS: MatchModifiers = {
+  blackout: false,
+  memory_leak: false,
+  ddos_storm: false,
+  sudden_death: true,
+  overclock: false,
+  loot_fiesta: false,
+};
+
+export function validateModifiers(raw: unknown): MatchModifiers | null {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    return null;
+  }
+  const obj = raw as Record<string, unknown>;
+  const out: MatchModifiers = { ...DEFAULT_MODIFIERS };
+  for (const [k, v] of Object.entries(obj)) {
+    if (!(MODIFIER_KEYS as readonly string[]).includes(k) || typeof v !== "boolean") {
+      return null;
+    }
+    out[k as ModifierKey] = v;
+  }
+  return out;
+}
 
 export const VALID_VISIBILITIES = ["public", "private"] as const;
 export type Visibility = (typeof VALID_VISIBILITIES)[number];

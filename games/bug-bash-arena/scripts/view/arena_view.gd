@@ -16,6 +16,11 @@ const BLOCK_MODELS := {
 	GameState.Tile.WALL: "blk_wall", GameState.Tile.BORDER: "blk_border",
 	GameState.Tile.CRATE: "blk_bug", GameState.Tile.SERVER: "blk_server",
 }
+const ARENA_CRATE_MODELS := {
+	"arn_winter": "blk_gift",
+	"arn_core": "blk_magma_crate",
+}
+const SHADER_BLACKOUT := preload("res://assets/vfx/blackout_overlay.gdshader")
 
 var state: GameState
 var camera: Camera3D
@@ -40,9 +45,16 @@ var _anim_lock: Dictionary = {}      # oyuncu kimliği -> bu zamana (sn) kadar `
 var _elim_visible_until: Dictionary = {}   # oyuncu kimliği -> eleme klibi bitene kadar görünür kal
 var _winner_id := -1
 var _yaw: Dictionary = {}   # oyuncu kimliği -> mevcut yön açısı (rad)
+var _leak_nodes: Dictionary = {}     # Vector2i -> MeshInstance3D (Bellek Sızıntısı uyarı/boşluk)
+var _ddos_rings: Dictionary = {}     # Vector2i -> MeshInstance3D (DDoS hedef halkası)
+var _blackout_mat: ShaderMaterial = null
+var _blast_flashes: Array = []       # [{"pos": Vector3, "t": kalan sn}]
 
 
 func _ready() -> void:
+	if OS.has_feature("web_android") or OS.has_feature("web_ios"):
+		# Mobil WebGL'de 2x MSAA 45-55 fps düşüşüne ve lockstep çift-tick takılmasına yol açar
+		get_viewport().msaa_3d = Viewport.MSAA_DISABLED
 	get_viewport().scaling_3d_scale = 1.0 if Settings.render_scale <= 0.0 else Settings.render_scale
 	if Settings.render_scale <= 0.0:
 		var aq := AutoQuality.new()
@@ -66,6 +78,7 @@ func _ready() -> void:
 		players = MatchSetup.active()
 		cfg.player_count = players.size()
 		cfg.arena = MatchSetup.arena
+		cfg.modifiers = MatchSetup.modifiers.duplicate()
 		cfg.seed = randi()
 		state = GameState.new(cfg)
 		human_slots = MatchSetup.bind_inputs()
@@ -92,8 +105,15 @@ func _ready() -> void:
 	state.powerup_collected.connect(_on_powerup_removed)
 	state.powerup_destroyed.connect(_on_powerup_removed)
 	state.server_dropped.connect(_on_server_dropped)
+	state.tile_leak_warn.connect(_on_tile_leak_warn)
+	state.tile_leak_open.connect(_on_tile_leak_open)
+	state.tile_leak_close.connect(_on_tile_leak_close)
+	state.ddos_warn.connect(_on_ddos_warn)
+	state.ddos_bomb_dropped.connect(_on_ddos_bomb_dropped)
 	state.round_ended.connect(_on_round_ended)
 	state.match_ended.connect(func(_w: int) -> void: _match_over = true)
+	if state.config.has_mod("blackout"):
+		_setup_blackout_overlay()
 	hud = Hud.new()
 	hud.name = "Hud"
 	hud.local_ids = human_slots.keys()   # perk bildirimi yalnız bu cihazdaki insan oyuncular için
@@ -104,7 +124,7 @@ func _ready() -> void:
 	add_child(fx)
 	fx.setup(self, state, camera)
 	fx.warm_draw()   # çizerek ısındırma (T-32c): örtü altında, geri sayımla eşzamanlı
-	Audio.bind_state(state)
+	Audio.bind_state(state, human_slots.keys())
 	PerfProbe.attach(state)
 	overlay = MatchOverlay.new()
 	overlay.name = "Overlay"
@@ -158,7 +178,12 @@ func _physics_process(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	_time += delta
-	var f := Engine.get_physics_interpolation_fraction()
+	var stalled := false
+	if command_source is CommandSource.Online:
+		var eng: LockstepEngine = (command_source as CommandSource.Online).engine
+		stalled = not eng.ran_since_render and eng.last_step_ran == 0
+		eng.ran_since_render = false
+	var f := 1.0 if stalled else Engine.get_physics_interpolation_fraction()
 	var now := Time.get_ticks_msec() / 1000.0
 	for p: PlayerState in state.players():
 		var n: Node3D = _player_nodes[p.id]
@@ -198,6 +223,7 @@ func _process(delta: float) -> void:
 				# Az efekt: yanıp sönme yok, sabit artış (ışık hassasiyeti)
 				var flicker := 1.0 if Settings.reduced_fx else (0.5 + 0.5 * sin(_time * (20.0 + (20.0 if panic else 0.0))))
 				mat.emission_energy_multiplier = 0.2 + (3.5 if panic else 2.5) * urgency * flicker
+	_update_modifier_visuals(delta)
 
 
 # ---------------------------------------------------------------- kurulum
@@ -220,12 +246,22 @@ func _on_round_started(_round: int) -> void:
 	for n in _powerup_nodes.values():
 		n.queue_free()
 	_powerup_nodes.clear()
+	for n in _leak_nodes.values():
+		n.queue_free()
+	_leak_nodes.clear()
+	for n in _ddos_rings.values():
+		n.queue_free()
+	_ddos_rings.clear()
+	_blast_flashes.clear()
 	for y in GameState.H:
 		for x in GameState.W:
 			var c := Vector2i(x, y)
 			var t := state.tile_at(c)
 			if BLOCK_MODELS.has(t):
-				var n := Assets.model(BLOCK_MODELS[t])
+				var model_key: String = BLOCK_MODELS[t]
+				if t == GameState.Tile.CRATE and state != null and ARENA_CRATE_MODELS.has(state.config.arena):
+					model_key = ARENA_CRATE_MODELS[state.config.arena]
+				var n := Assets.model(model_key)
 				n.position = GameState.cell_to_world(Vector2(c))
 				add_child(n)
 				_blocks[c] = n
@@ -250,11 +286,13 @@ func _on_bomb_placed(bomb_id: int, cell: Vector2i, _owner_id: int, _fuse: float)
 	_bomb_nodes[bomb_id] = n
 
 
-func _on_explosion_started(bomb_id: int, _center: Vector2i, _cells: Array) -> void:
+func _on_explosion_started(bomb_id: int, center: Vector2i, _cells: Array) -> void:
 	var n: Node3D = _bomb_nodes.get(bomb_id)
 	if n:
 		n.queue_free()
 		_bomb_nodes.erase(bomb_id)
+	if _blackout_mat != null:
+		_blast_flashes.append({"pos": GameState.cell_to_world(Vector2(center)) + Vector3(0, 0.4, 0), "t": 0.45})
 
 
 func _on_crate_destroyed(cell: Vector2i) -> void:
@@ -336,3 +374,160 @@ func _update_anim(p: PlayerState, moving: bool, now: float) -> void:
 		return
 	if ap.current_animation != want:
 		ap.play(want, 0.1)
+
+
+# ---------------------------------------------------------------- v2.0 modüler mekanik görselleri
+
+func _setup_blackout_overlay() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "BlackoutLayer"
+	layer.layer = 1   # 3D üstünde, HUD/Touch/Overlay altında
+	var rect := ColorRect.new()
+	rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_blackout_mat = ShaderMaterial.new()
+	_blackout_mat.shader = SHADER_BLACKOUT
+	rect.material = _blackout_mat
+	layer.add_child(rect)
+	add_child(layer)
+
+
+func _make_tile_quad(cell: Vector2i, col: Color, y: float) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(0.94, 0.94)
+	mi.mesh = q
+	mi.rotation_degrees.x = -90.0
+	mi.position = GameState.cell_to_world(Vector2(cell)) + Vector3(0.0, y, 0.0)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = col
+	mi.material_override = mat
+	add_child(mi)
+	return mi
+
+
+func _on_tile_leak_warn(cells: Array) -> void:
+	for c: Vector2i in cells:
+		if _leak_nodes.has(c):
+			(_leak_nodes[c] as Node3D).queue_free()
+		var mi := _make_tile_quad(c, Color(1.0, 0.12, 0.22, 0.72), 0.025)
+		mi.set_meta("phase", "warn")
+		_leak_nodes[c] = mi
+
+
+func _on_tile_leak_open(cells: Array) -> void:
+	var pit_col := Color(0.03, 0.03, 0.05, 0.96)
+	if state != null and state.config.arena == "arn_core":
+		pit_col = Color(1.0, 0.34, 0.06, 0.95)   # Magma Çekirdeği: lav çukuru
+	elif state != null and state.config.arena == "arn_winter":
+		pit_col = Color(0.06, 0.18, 0.34, 0.95)  # Yılbaşı Diyarı: kırılan buz suyu
+	for c: Vector2i in cells:
+		if _leak_nodes.has(c):
+			(_leak_nodes[c] as Node3D).queue_free()
+		var mi := _make_tile_quad(c, pit_col, 0.022)
+		mi.set_meta("phase", "open")
+		_leak_nodes[c] = mi
+
+
+func _on_tile_leak_close(cells: Array) -> void:
+	for c: Vector2i in cells:
+		if _leak_nodes.has(c):
+			(_leak_nodes[c] as Node3D).queue_free()
+			_leak_nodes.erase(c)
+
+
+func _on_ddos_warn(cells: Array) -> void:
+	for c: Vector2i in cells:
+		if _ddos_rings.has(c):
+			(_ddos_rings[c] as Node3D).queue_free()
+		var ring := MeshInstance3D.new()
+		var torus := TorusMesh.new()
+		torus.inner_radius = 0.30
+		torus.outer_radius = 0.42
+		torus.rings = 16
+		torus.ring_segments = 6
+		ring.mesh = torus
+		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.albedo_color = Color(1.0, 0.65, 0.10, 0.90)
+		ring.material_override = mat
+		ring.position = GameState.cell_to_world(Vector2(c)) + Vector3(0.0, 0.05, 0.0)
+		add_child(ring)
+		_ddos_rings[c] = ring
+
+
+func _on_ddos_bomb_dropped(bomb_id: int, cell: Vector2i) -> void:
+	if _ddos_rings.has(cell):
+		(_ddos_rings[cell] as Node3D).queue_free()
+		_ddos_rings.erase(cell)
+	var bn: Node3D = _bomb_nodes.get(bomb_id)
+	if bn != null:
+		bn.position.y = 5.5
+		var tw := create_tween()
+		tw.tween_property(bn, "position:y", 0.0, 0.24).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+
+
+func _update_modifier_visuals(delta: float) -> void:
+	# Bellek Sızıntısı kırmızı yanıp sönme
+	for mi: MeshInstance3D in _leak_nodes.values():
+		if str(mi.get_meta("phase", "")) == "warn":
+			var mat := mi.material_override as StandardMaterial3D
+			if mat:
+				var pulse := 0.55 if Settings.reduced_fx else (0.28 + 0.58 * absf(sin(_time * 10.0)))
+				mat.albedo_color.a = pulse
+	# DDoS hedef halkaları daralır
+	for ring: MeshInstance3D in _ddos_rings.values():
+		var s := 0.72 + 0.28 * absf(sin(_time * 9.0))
+		ring.scale = Vector3(s, 1.0, s)
+	# Elektrik Kesintisi fener & patlama ışıkları
+	if _blackout_mat == null or camera == null:
+		return
+	var vp_size := get_viewport().get_visible_rect().size
+	if vp_size.x <= 1.0 or vp_size.y <= 1.0:
+		return
+	_blackout_mat.set_shader_parameter("aspect", vp_size.x / vp_size.y)
+	var pos_arr := PackedVector2Array()
+	var rad_arr := PackedFloat32Array()
+	var tint_arr := PackedVector3Array()
+	pos_arr.resize(8)
+	rad_arr.resize(8)
+	tint_arr.resize(8)
+	var count := 0
+	# Online/LAN (tek ekran, tek insan): yalnız kendi feneri; Yerel çoklu: tüm canlı insan oyuncular
+	var lantern_ids: Array = human_slots.keys()
+	if lantern_ids.is_empty():
+		lantern_ids = [0]
+	for pid in lantern_ids:
+		if count >= 8 or int(pid) >= state.players().size():
+			continue
+		var p: PlayerState = state.players()[int(pid)]
+		if not p.alive:
+			continue
+		var wp := GameState.cell_to_world(p.pos) + Vector3(0.0, 0.5, 0.0)
+		var sp := camera.unproject_position(wp)
+		pos_arr[count] = Vector2(sp.x / vp_size.x, sp.y / vp_size.y)
+		rad_arr[count] = 0.255
+		tint_arr[count] = Vector3(1.0, 0.92, 0.76)
+		count += 1
+	# Patlama anlık ışık parlamaları
+	for i in range(_blast_flashes.size() - 1, -1, -1):
+		var fl: Dictionary = _blast_flashes[i]
+		fl["t"] = float(fl["t"]) - delta
+		if float(fl["t"]) <= 0.0:
+			_blast_flashes.remove_at(i)
+			continue
+		if count < 8:
+			var sp := camera.unproject_position(fl["pos"] as Vector3)
+			pos_arr[count] = Vector2(sp.x / vp_size.x, sp.y / vp_size.y)
+			rad_arr[count] = 0.24 * clampf(float(fl["t"]) / 0.45, 0.2, 1.0)
+			tint_arr[count] = Vector3(1.0, 0.58, 0.20)
+			count += 1
+	_blackout_mat.set_shader_parameter("light_count", count)
+	_blackout_mat.set_shader_parameter("light_pos", pos_arr)
+	_blackout_mat.set_shader_parameter("light_rad", rad_arr)
+	_blackout_mat.set_shader_parameter("light_tint", tint_arr)

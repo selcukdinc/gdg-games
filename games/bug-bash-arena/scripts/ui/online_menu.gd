@@ -5,7 +5,7 @@ extends Control
 
 const VISIBILITY_OPTIONS := ["Herkese açık", "Parolalı", "Özel (yalnız davet)"]
 const MAX_PLAYER_OPTIONS := ["2 oyuncu", "3 oyuncu", "4 oyuncu"]
-const ARENA_NET_KEYS := ["hackathon", "campus"]
+const ARENA_NET_KEYS := ["hackathon", "campus", "winter", "core"]
 const ARENA_LABELS := ["Hackathon Masası", "Kampüs Lab"]
 
 var _client: NetClient
@@ -74,24 +74,30 @@ func _vp_size() -> Vector2:
 func _col_width(max_w := 660.0) -> float:
 	var vp := _vp_size()
 	if touch:
-		return clampf(vp.x - 56.0, 260.0, maxf(max_w, 820.0))
+		return clampf(vp.x - 40.0, 260.0, maxf(max_w, 820.0))
 	return clampf(vp.x - 64.0, 260.0, max_w)
 
 
-## Dokunmatikte ≥ 48 dp (varsayılan 56), masaüstünde verilen yükseklik.
+## Dokunmatikte ≥ 48 dp, masaüstünde verilen yükseklik.
 func _h(desktop_h: float) -> float:
-	return maxf(56.0, desktop_h + 10.0) if touch else desktop_h
+	return maxf(48.0, desktop_h + 4.0) if touch else desktop_h
 
 
 func _fs(desktop_size: int) -> int:
-	return desktop_size + 4 if touch else desktop_size
+	return desktop_size + 1 if touch else desktop_size
 
 
 func _big_button(label: String, on_press: Callable, desktop_h := 44.0, primary := false) -> Button:
 	var b := UiKit.button(label, on_press, primary)
 	b.custom_minimum_size = Vector2(0, _h(desktop_h))
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b.add_theme_font_size_override("font_size", _fs(19))
+	b.clip_text = true
+	b.add_theme_font_size_override("font_size", 17 if touch else 19)
+	if touch:
+		b.add_theme_stylebox_override("normal", UiKit.box_style(
+			UiKit.ACCENT if primary else Color(0.15, 0.18, 0.26, 0.96),
+			Color(0.55, 0.78, 1.0, 0.85) if primary else Color(0.32, 0.38, 0.52, 0.75),
+			2, 16, 10, 8))
 	return b
 
 
@@ -135,8 +141,10 @@ func _line_edit(placeholder: String, initial := "", max_len := 0, secret := fals
 
 func _style_check(c: CheckButton) -> void:
 	if touch:
-		c.custom_minimum_size = Vector2(0, 56)
-		c.add_theme_font_size_override("font_size", 22)
+		c.custom_minimum_size = Vector2(0, 48)
+		c.add_theme_font_size_override("font_size", 17)
+		c.clip_text = true
+		c.add_theme_stylebox_override("normal", UiKit.box_style(Color(0.15, 0.18, 0.26, 0.96), Color(0.32, 0.38, 0.52, 0.75), 2, 12, 12, 8))
 
 
 func _clear(screen: String, back: Callable) -> void:
@@ -203,20 +211,22 @@ func _browser_screen(notice := "") -> void:
 	_name_edit.text_changed.connect(func(t: String) -> void: _client.set_player_name(t))
 
 	if touch:
-		# Tek satır: [fotoğraf] [ad alanı] [Fotoğraf] [Kaldır]. "Diğerlerinin fotoğraflarını gizle" Ayarlar'da.
+		# Tek satır: [fotoğraf] [ad alanı] [Fotoğraf] [Kaldır]. Dar ekranda taşmasın diye sıkı dolgu.
 		var name_row := HBoxContainer.new()
 		name_row.name = "NameRow"
-		name_row.add_theme_constant_override("separation", 8)
+		name_row.add_theme_constant_override("separation", 6)
 		col.add_child(name_row)
-		av_holder.custom_minimum_size = Vector2(52, 52)
+		av_holder.custom_minimum_size = Vector2(44, 44)
 		name_row.add_child(av_holder)
-		_name_edit.custom_minimum_size = Vector2(0, 52)
+		_name_edit.custom_minimum_size = Vector2(80, 48)
 		name_row.add_child(_name_edit)
-		pick_av_btn.custom_minimum_size = Vector2(120, 52)
+		pick_av_btn.custom_minimum_size = Vector2(88, 48)
 		pick_av_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+		pick_av_btn.add_theme_stylebox_override("normal", UiKit.box_style(Color(0.15, 0.18, 0.26, 0.96), Color(0.32, 0.38, 0.52, 0.75), 2, 12, 10, 8))
 		name_row.add_child(pick_av_btn)
-		clear_av_btn.custom_minimum_size = Vector2(92, 52)
+		clear_av_btn.custom_minimum_size = Vector2(72, 48)
 		clear_av_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+		clear_av_btn.add_theme_stylebox_override("normal", UiKit.box_style(Color(0.15, 0.18, 0.26, 0.96), Color(0.32, 0.38, 0.52, 0.75), 2, 12, 10, 8))
 		name_row.add_child(clear_av_btn)
 	else:
 		var form := GridContainer.new()
@@ -249,13 +259,13 @@ func _browser_screen(notice := "") -> void:
 
 	var top_btns := GridContainer.new()
 	top_btns.columns = 1 if (compact and not touch) else 3
-	top_btns.add_theme_constant_override("h_separation", 8)
-	top_btns.add_theme_constant_override("v_separation", 8)
+	top_btns.add_theme_constant_override("h_separation", 6 if touch else 8)
+	top_btns.add_theme_constant_override("v_separation", 6 if touch else 8)
 	col.add_child(top_btns)
 	for pair in [["Yenile", _refresh_lobbies], ["Lobi Kur" if touch else "Lobi Oluştur", _create_screen], ["Kodla Katıl", func() -> void: _join_direct_screen("", "")]]:
 		var b := _big_button(pair[0], pair[1], 42.0, touch and pair[0] == "Lobi Kur")
 		if short:
-			b.custom_minimum_size.y = 52
+			b.custom_minimum_size.y = 48
 		top_btns.add_child(b)
 
 	_list_box = VBoxContainer.new()
@@ -312,10 +322,15 @@ func _on_lobbies_listed(lobbies: Array) -> void:
 	_set_status("")
 	for lob: Dictionary in lobbies:
 		var locked := bool(lob.get("has_password", false)) or str(lob.get("visibility", "public")) == "private"
-		var lock_txt := "[Kilitli] " if locked else ""
+		var is_lan := bool(lob.get("lan_only", false))
+		var tags := ""
+		if is_lan:
+			tags += "[LAN] "
+		if locked:
+			tags += "[Kilitli] "
 		var state_txt := "Oyunda" if str(lob.get("state", "waiting")) == "playing" else "Bekliyor"
 		var label := "%s%s  (%d/%d) · %s" % [
-			lock_txt,
+			tags,
 			str(lob.get("name", "Lobi")),
 			int(lob.get("players", 0)),
 			int(lob.get("max_players", 4)),
@@ -406,6 +421,39 @@ func _create_screen() -> void:
 	_style_check(bots_chk)
 	col.add_child(bots_chk)
 
+	var lan_only_chk := CheckButton.new()
+	lan_only_chk.name = "LanOnlyCheck"
+	lan_only_chk.text = "Yalnız aynı ağda (LAN) görünsün"
+	lan_only_chk.button_pressed = false
+	lan_only_chk.focus_entered.connect(Audio.ui_move)
+	_style_check(lan_only_chk)
+	col.add_child(lan_only_chk)
+
+	var transport_box := TransportPriorityBox.new()
+	transport_box.name = "TransportPriorityBox"
+	transport_box.setup(NetProtocol.DEFAULT_TRANSPORT_ORDER, touch, compact)
+	col.add_child(transport_box)
+
+	var mod_lbl := UiKit.text("Oyun Modları (kombinlenebilir)", _fs(15), Color(0.78, 0.84, 0.92))
+	col.add_child(mod_lbl)
+	var mod_grid := GridContainer.new()
+	mod_grid.columns = 2
+	mod_grid.add_theme_constant_override("h_separation", 8)
+	mod_grid.add_theme_constant_override("v_separation", 4)
+	col.add_child(mod_grid)
+	var online_mods := MatchSetup.default_modifiers()
+	for mod_key: String in MatchSetup.MODIFIER_ORDER:
+		var meta: Dictionary = MatchSetup.MODIFIER_META[mod_key]
+		var chk := CheckButton.new()
+		chk.text = str(meta["name"])
+		chk.tooltip_text = str(meta["short"])
+		chk.button_pressed = bool(online_mods[mod_key])
+		chk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		chk.add_theme_font_size_override("font_size", _fs(14))
+		_style_check(chk)
+		chk.toggled.connect(func(on: bool) -> void: online_mods[mod_key] = on)
+		mod_grid.add_child(chk)
+
 	_status_lbl = UiKit.text("", _fs(18), Color(1.0, 0.65, 0.45))
 	_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(_status_lbl)
@@ -426,6 +474,9 @@ func _create_screen() -> void:
 			"max_players": max_row.index + 2,
 			"arena": ARENA_NET_KEYS[arena_row.index],
 			"fill_bots": bots_chk.button_pressed,
+			"lan_only": lan_only_chk.button_pressed,
+			"transport_order": transport_box.get_order(),
+			"modifiers": online_mods,
 		}))
 	create_btn.custom_minimum_size = Vector2(0, _h(46))
 	create_btn.add_theme_font_size_override("font_size", _fs(21))

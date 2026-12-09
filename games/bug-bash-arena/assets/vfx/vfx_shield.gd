@@ -86,11 +86,32 @@ func stop() -> void:
 	if _shell == null:
 		queue_free()
 		return
+	# Kalkan kırılma anında belirgin enerji halkası + parlak genişleme
+	var ring := MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.42
+	torus.outer_radius = 0.56
+	torus.rings = 14
+	torus.ring_segments = 6
+	ring.mesh = torus
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var rmat := StandardMaterial3D.new()
+	rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	rmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	rmat.albedo_color = Color(0.55, 0.85, 1.0, 0.95)
+	ring.material_override = rmat
+	ring.position.y = 0.52
+	ring.scale = Vector3.ONE * 0.5
+	add_child(ring)
+
 	var tw := create_tween()
 	tw.set_parallel(true)
-	tw.tween_property(_shell, "scale", Vector3.ONE * 1.35, 0.20)
+	tw.tween_property(_shell, "scale", Vector3.ONE * 1.65, 0.24).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
 	tw.tween_method(func(v: float):
 		if is_instance_valid(_shell):
 			_shell.set_instance_shader_parameter("alpha_mult", v)
-	, 0.85, 0.0, 0.20)
+	, 1.2, 0.0, 0.24)
+	tw.tween_property(ring, "scale", Vector3(2.2, 0.4, 2.2), 0.28).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(rmat, "albedo_color:a", 0.0, 0.28)
 	tw.chain().tween_callback(queue_free)
