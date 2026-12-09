@@ -243,9 +243,9 @@ func test_relay_only_creates_no_webrtc_links() -> void:
 
 
 func test_lan_params_and_channel_creation() -> void:
-	assert_eq(P2PMesh.choose_lan_params(2.0), {"tpf": 1, "d": 2}, "2 ms LAN: 2 tick güvenli gecikme (PC+mobil faz farkı)")
-	assert_eq(P2PMesh.choose_lan_params(8.0), {"tpf": 1, "d": 2}, "8 ms LAN: 2 tick güvenli gecikme")
-	assert_eq(P2PMesh.choose_lan_params(15.0), {"tpf": 1, "d": 3}, "15 ms LAN: 3 tick güvenli gecikme")
+	assert_eq(P2PMesh.choose_lan_params(2.0), {"tpf": 2, "d": 2}, "2 ms LAN: tpf=2 (30 Hz), d=2")
+	assert_eq(P2PMesh.choose_lan_params(8.0), {"tpf": 2, "d": 2}, "8 ms LAN: tpf=2 (30 Hz), d=2")
+	assert_eq(P2PMesh.choose_lan_params(15.0), {"tpf": 2, "d": 2}, "15 ms LAN: tpf=2 (30 Hz), d=2")
 
 	var srv := FakeServer.new()
 	var host := _add(NetClient.new()) as NetClient

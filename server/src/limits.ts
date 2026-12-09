@@ -56,8 +56,9 @@ export const TICKS_PER_FRAME = 3;
 export const INPUT_DELAY = 3; // T-58 ölçümü: 2 karede ~100 ms RTT'de girdilerin %27–87'si geç kalıyordu
 export const MAX_INPUT_DELAY = 8;
 export const MSG_RATE_WINDOW_SEC = 3;
-// P2P ev sahibi modu (T-74): ev sahibi kareyi kendisi kesinleştirir; DO yalnız lobi + sinyal.
-export const VALID_P2P_TPF = [1, 3] as const;
+// P2P ev sahibi modu (T-74 / v2.0): ev sahibi kareyi kendisi kesinleştirir; DO yalnız lobi + sinyal.
+// tpf=2 (30 Hz ağ karesi, 60 Hz simülasyon): mobil Wi-Fi/hotspot'ta paket yükünü yarıya indirir.
+export const VALID_P2P_TPF = [1, 2, 3] as const;
 export const MAX_P2P_INPUT_DELAY = 12; // tpf=1'de tick cinsinden: 12 tick = 200 ms
 
 export const VALID_TRANSPORTS = ["lan", "p2p", "relay"] as const;

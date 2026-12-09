@@ -116,7 +116,7 @@ body { background: #121420; color: #e8eaf0; overflow: hidden; touch-action: none
 			const t = (l.candidateType === 'relay' || rm.candidateType === 'relay') ? 'relay' : (l.candidateType || '?') + '/' + (rm.candidateType || '?');
 			route = { type: t, rtt: Math.round((pair.currentRoundTripTime || 0) * 1000) };
 		}, function () {});
-	}, 2000);
+	}, 1000);
 	window.gdgRtcRoute = function () { return route; };
 }());
 const GODOT_CONFIG = $GODOT_CONFIG;

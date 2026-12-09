@@ -370,11 +370,20 @@ func _refresh_pings(lobby: Dictionary) -> void:
 			var info: Dictionary = by_slot[slot]
 			var ms := int(info.get("ping_ms", 0))
 			var pname := str(info.get("name", _names_by_slot.get(slot, "P%d" % (int(slot) + 1))))
-			# v1.2.1: P2P maçta sunucu pingi değil, o oyuncuya doğrudan bağlantının gidiş-dönüş süresi gösterilir
+			# v2.0: LAN/P2P'de önce tarayıcı WebRTC ICE gerçek hat RTT'sini (currentRoundTripTime) kullan;
+			# yoksa P2PMesh ping'ine düş (Godot kare döngüsü gecikmesi eklenmiş yedek).
 			var mesh := OnlineSession.mesh
-			var p2p_rtt := mesh.rtt_ms(int(slot)) if mesh != null and _client != null and int(slot) != _client.my_slot else 0.0
-			if p2p_rtt > 0.0:
-				ms = int(round(p2p_rtt))
+			var wire_rtt := 0
+			if _client != null and int(slot) != _client.my_slot and OnlineSession.match_channel != null \
+					and OnlineSession.match_channel.kind() in ["host", "guest"]:
+				var rt := rtc_route()
+				wire_rtt = int(rt.get("rtt", 0))
+			if wire_rtt > 0:
+				ms = wire_rtt
+			else:
+				var p2p_rtt := mesh.rtt_ms(int(slot)) if mesh != null and _client != null and int(slot) != _client.my_slot else 0.0
+				if p2p_rtt > 0.0:
+					ms = int(round(p2p_rtt))
 			if _client != null and int(slot) == _client.my_slot:
 				l.text = "%s (sen)" % pname
 				l.add_theme_color_override("font_color", SLOT_COLORS[int(slot) % SLOT_COLORS.size()])

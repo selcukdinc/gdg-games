@@ -45,6 +45,8 @@ var _anim_lock: Dictionary = {}      # oyuncu kimliği -> bu zamana (sn) kadar `
 var _elim_visible_until: Dictionary = {}   # oyuncu kimliği -> eleme klibi bitene kadar görünür kal
 var _winner_id := -1
 var _yaw: Dictionary = {}   # oyuncu kimliği -> mevcut yön açısı (rad)
+var _vis_pos: Dictionary = {}        # çevrimiçi yumuşak görsel konum (Wi-Fi jitter'ında atlama/donma önler)
+var _vis_bomb_pos: Dictionary = {}   # bomb_id -> yumuşak bomba konumu
 var _leak_nodes: Dictionary = {}     # Vector2i -> MeshInstance3D (Bellek Sızıntısı uyarı/boşluk)
 var _ddos_rings: Dictionary = {}     # Vector2i -> MeshInstance3D (DDoS hedef halkası)
 var _blackout_mat: ShaderMaterial = null
@@ -196,7 +198,17 @@ func _process(delta: float) -> void:
 		elif moving:
 			bob = absf(sin(_time * 14.0)) * 0.08   # klip yok: prosedürel zıplama
 		if p.alive:
-			n.position = GameState.cell_to_world(pos) + Vector3(0, bob, 0)
+			var target_world := GameState.cell_to_world(pos)
+			if command_source != null and command_source.is_online():
+				var cur_vis: Vector3 = _vis_pos.get(p.id, target_world)
+				if cur_vis.distance_to(target_world) > 1.6:
+					cur_vis = target_world
+				else:
+					cur_vis = cur_vis.lerp(target_world, 1.0 - exp(-delta * 26.0))
+				_vis_pos[p.id] = cur_vis
+				n.position = cur_vis + Vector3(0, bob, 0)
+			else:
+				n.position = target_world + Vector3(0, bob, 0)
 			var target_yaw := atan2(float(p.facing.x), float(p.facing.y))
 			_yaw[p.id] = lerp_angle(float(_yaw.get(p.id, 0.0)), target_yaw, minf(1.0, delta * 18.0))
 			n.quaternion = Quaternion(Vector3.RIGHT, -_camera_tilt(n.position)) * Quaternion(Vector3.UP, float(_yaw[p.id]))
@@ -207,7 +219,14 @@ func _process(delta: float) -> void:
 		var bn: Node3D = _bomb_nodes.get(b.id)
 		if bn == null:
 			continue
-		bn.position = GameState.cell_to_world(b.pos)
+		var b_target := GameState.cell_to_world(b.pos)
+		if command_source != null and command_source.is_online():
+			var b_cur: Vector3 = _vis_bomb_pos.get(b.id, b_target)
+			b_cur = b_target if b_cur.distance_to(b_target) > 1.8 else b_cur.lerp(b_target, 1.0 - exp(-delta * 28.0))
+			_vis_bomb_pos[b.id] = b_cur
+			bn.position = b_cur
+		else:
+			bn.position = b_target
 		# Fitil azaldıkça şişip parlar (ASSET_SPEC §5: Body ölçeklenir, emission artar)
 		var urgency := 1.0 - clampf(b.fuse_left / maxf(0.01, state.config.fuse_seconds), 0.0, 1.0)
 		var body := bn.get_node_or_null("Body") as MeshInstance3D
@@ -243,6 +262,8 @@ func _on_round_started(_round: int) -> void:
 	_elim_visible_until.clear()
 	_winner_id = -1
 	_yaw.clear()
+	_vis_pos.clear()
+	_vis_bomb_pos.clear()
 	for n in _powerup_nodes.values():
 		n.queue_free()
 	_powerup_nodes.clear()

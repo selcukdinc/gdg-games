@@ -417,22 +417,21 @@ func resolve_start_transport(lobby: Dictionary) -> Dictionary:
 	return {"ok": false, "reason": "Seçili bağlantı (%s) henüz hazır değil ve Cloudflare yedeği kapalı." % names}
 
 
-## LAN için minimum güvenli girdi gecikmesi: tpf=1'de PC+telefon faz farkı + Wi-Fi için en az d=2..3 (33..50 ms).
+## LAN için akıcı ve düşük yük parametreleri: tpf=2 (30 Hz ağ karesi, 60 Hz tam simülasyon)
+## mobil Wi-Fi/hotspot paket fırtınasını yarıya indirir; d=2 (66 ms) geç girdi düşmesini önler.
 static func choose_lan_delay(rtt_p95: float) -> int:
-	if rtt_p95 <= 8.0:
+	if rtt_p95 <= 45.0:
 		return 2
-	if rtt_p95 <= 20.0:
-		return 3
-	return choose_delay_for_tpf(rtt_p95, 1)
+	return choose_delay_for_tpf(rtt_p95, 2)
 
 
 static func choose_lan_params(max_rtt_p95: float) -> Dictionary:
-	return {"tpf": 1, "d": choose_lan_delay(max_rtt_p95)}
+	return {"tpf": 2, "d": choose_lan_delay(max_rtt_p95)}
 
 
-## {tpf, d}: en yüksek misafir RTT p95'ine göre. tpf=1'de d tick, tpf=3'te d kare cinsinden.
+## {tpf, d}: en yüksek misafir RTT p95'ine göre. tpf=2 (30 Hz ağ) <=65 ms RTT'de mobil/masaüstü en akıcı denge.
 static func choose_params(max_rtt_p95: float) -> Dictionary:
-	var tpf := 1 if max_rtt_p95 <= TPF1_MAX_RTT_MS else 3
+	var tpf := 2 if max_rtt_p95 <= 65.0 else 3
 	return {"tpf": tpf, "d": choose_delay_for_tpf(max_rtt_p95, tpf)}
 
 

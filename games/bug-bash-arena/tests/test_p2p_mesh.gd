@@ -107,8 +107,8 @@ func test_unsupported_platform_falls_back_to_relay() -> void:
 
 
 func test_choose_params() -> void:
-	assert_eq(P2PMesh.choose_params(8.0), {"tpf": 1, "d": 2}, "LAN: 2 tick = 33 ms")
-	assert_eq(P2PMesh.choose_params(40.0), {"tpf": 1, "d": 4}, "40 ms RTT: 4 tick = 67 ms")
-	assert_eq(P2PMesh.choose_params(90.0), {"tpf": 1, "d": 7}, "90 ms RTT: tpf=1 korunur")
+	assert_eq(P2PMesh.choose_params(8.0), {"tpf": 2, "d": 2}, "LAN: tpf=2 (30 Hz), d=2")
+	assert_eq(P2PMesh.choose_params(40.0), {"tpf": 2, "d": 3}, "40 ms RTT: tpf=2, d=3")
+	assert_eq(P2PMesh.choose_params(90.0), {"tpf": 3, "d": 3}, "90 ms RTT: tpf=3, d=3")
 	assert_eq(P2PMesh.choose_params(140.0), {"tpf": 3, "d": 4}, ">100 ms RTT: tpf=3")
 	assert_eq(P2PMesh.choose_params(400.0), {"tpf": 3, "d": 8})

@@ -189,7 +189,7 @@ class Host extends MatchChannel:
 		stats["frames"] = int(stats["frames"]) + 1
 		var f_num := int(fr["f"])
 		var f_cmds: Array = fr["c"]
-		var keep := REDUNDANT_FRAMES_TPF1 if authority.ticks_per_frame == 1 else REDUNDANT_FRAMES_TPF3
+		var keep := REDUNDANT_FRAMES_TPF1 if authority.ticks_per_frame == 1 else (3 if authority.ticks_per_frame == 2 else REDUNDANT_FRAMES_TPF3)
 		_recent_frames.append([f_num, f_cmds])
 		while _recent_frames.size() > keep:
 			_recent_frames.pop_front()

@@ -62,9 +62,12 @@ class Online extends CommandSource:
 		engine = LockstepEngine.new()
 		engine.setup_from_start(start_msg, local_player_slot)
 		channel = p_channel if p_channel != null else MatchChannel.Relay.new(client)
-		if channel.kind() == "guest" and engine.ticks_per_frame == 1:
-			# LAN'da da 2 karelik (33 ms) yumuşak yastık: mobil Wi-Fi burst jitter'ında don-zıpla döngüsünü önler
-			engine.set_jitter_buffer(2 if _lan_mode else 1)
+		if channel.kind() == "guest":
+			# tpf=2'de 1 kare (33 ms), tpf=1'de 2 kare (33 ms) yumuşak yastık: Wi-Fi burst jitter'ını emer
+			engine.set_jitter_buffer(2 if engine.ticks_per_frame <= 1 else 1)
+		elif channel.kind() == "relay":
+			# Cloudflare Relay'de 1 karelik (50 ms) tampon: internet dalgalanmasında takılmayı önler
+			engine.set_jitter_buffer(1)
 		channel.frame_received.connect(_on_frame)
 		channel.catchup_received.connect(_on_catchup)
 		channel.player_left.connect(_on_player_left)

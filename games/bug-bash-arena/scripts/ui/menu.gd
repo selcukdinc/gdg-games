@@ -182,12 +182,79 @@ func _header(col: Control, text: String, sub := "") -> void:
 		col.add_child(s)
 
 
+const GUIDE_MODES := [
+	{"key": "mode_blackout", "title": "Elektrik Kesintisi", "badge": "Kısıtlı Görüş + Akustik Ses", "color": Color("#42A5F5"),
+		"desc": "Arena karanlığa gömülür; çoklu ekranda (LAN/Online) yalnızca kendi fenerinin aydınlattığı alanı görürsün. Uzak patlamalar kutular varken boğuk gelir, kutular kırıldıkça ses koridorları açılır!"},
+	{"key": "mode_memory_leak", "title": "Bellek Sızıntısı", "badge": "Çöken Zemin", "color": Color("#EA4335"),
+		"desc": "Rastgele kareler önce kırmızı yanıp sönerek uyarır, ardından kısa süreliğine boşluğa/lava/buza açılır. Üzerinde kalan veya basan oyuncu kalkanı olsa bile düşerek elenir!"},
+	{"key": "mode_ddos_storm", "title": "DDoS Fırtınası", "badge": "Bomba Yağmuru", "color": Color("#F9AB00"),
+		"desc": "Kutuların yarısından fazlası patladığında duvar daralmasından önce gökten uyarı halkalarıyla rastgele aktif bombalar yağar — kaosu ve zincir patlamaları zirveye taşır."},
+	{"key": "mode_sudden_death", "title": "Duvar Daralması", "badge": "Sudden Death", "color": Color("#FF7043"),
+		"desc": "Turun son 30 saniyesinde ağır sunucu kasaları dıştan içe sarmal olarak iner ve arenayı daraltır. Lobi ayarından istenirse kapatılabilir."},
+	{"key": "mode_overclock", "title": "Overclock", "badge": "Hızlı Başlangıç", "color": Color("#00E5FF"),
+		"desc": "Tüm oyuncular maça ekstra hız, 2 bomba kapasitesi ve 2 menzil ile başlar — ilk saniyeden itibaren yüksek tempolu mücadele!"},
+	{"key": "mode_loot_fiesta", "title": "Kaos Kutuları", "badge": "%80 Güçlendirme", "color": Color("#AB47BC"),
+		"desc": "Kırılan neredeyse her kutudan güçlendirme düşer (Menzil, Çoklu Bomba, Hız, Tekme, Firewall Kalkanı, Uzaktan Patlatma, Ters Kontrol)."},
+	{"key": "feature_combat", "title": "Kutu Koruması & Kalkanlar", "badge": "Temel Mekanik", "color": Color("#34A853"),
+		"desc": "Kırılan kutu patlamayı emer ve arkasındaki oyuncuyu korur. Firewall tek patlamayı durdurur, Push bombayı tekmeler, Deploy uzaktan patlatır."},
+]
+
+
+## 12 karelik yatay WebP animasyon şeridini oyun içi menüde akıcı GIF gibi oynatır.
+class AnimatedStripRect extends TextureRect:
+	var _atlas: AtlasTexture
+	var _frames: int = 12
+	var _fw: float = 260.0
+	var _fh: float = 160.0
+	var _fps: float = 8.0
+	var _t: float = 0.0
+	var _idx: int = 0
+
+	func setup(path: String, frames := 12, fps := 8.0) -> void:
+		_frames = maxi(1, frames)
+		_fps = fps
+		var base := UiKit.tex(path)
+		if base == null:
+			return
+		var sz := base.get_size()
+		_fw = sz.x / float(_frames)
+		_fh = sz.y
+		_atlas = AtlasTexture.new()
+		_atlas.atlas = base
+		_atlas.region = Rect2(0.0, 0.0, _fw, _fh)
+		texture = _atlas
+		expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+
+	func _process(delta: float) -> void:
+		if _atlas == null or Settings.reduced_fx:
+			return
+		_t += delta
+		var nxt := int(_t * _fps) % _frames
+		if nxt != _idx:
+			_idx = nxt
+			_atlas.region = Rect2(float(_idx) * _fw, 0.0, _fw, _fh)
+
+
 # ---------------------------------------------------------------- ana menü
 
 func _main_screen() -> void:
 	_clear("main", Callable())
-	var col := UiKit.column(_content, 460)
-	var logo_h := 112 if UiKit.is_compact(self) else 132
+	var compact := UiKit.is_compact(self)
+	var col := UiKit.column(_content, 540)
+
+	# GDG 4 renkli üst vurgu şeridi
+	var bar := HBoxContainer.new()
+	bar.add_theme_constant_override("separation", 6)
+	bar.alignment = BoxContainer.ALIGNMENT_CENTER
+	col.add_child(bar)
+	for gcol: Color in UiKit.GDG_COLORS:
+		var seg := ColorRect.new()
+		seg.color = gcol
+		seg.custom_minimum_size = Vector2(54, 5)
+		bar.add_child(seg)
+
+	var logo_h := 104 if compact else 124
 	var logo_node := UiKit.logo("MERGE CONFLICT", logo_h)
 	col.add_child(logo_node)
 	if not Settings.reduced_fx and DisplayServer.get_name() != "headless":
@@ -196,16 +263,147 @@ func _main_screen() -> void:
 		var tw := logo_node.create_tween().set_parallel(true)
 		tw.tween_property(logo_node, "scale", Vector2.ONE, 0.34).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		tw.tween_property(logo_node, "modulate:a", 1.0, 0.28)
-	var sub := UiKit.text("GDG Games · 3D Bomba Arenası", 19, Color(0.78, 0.84, 0.95))
+	var sub := UiKit.text("v2.0 · 4 Yeni Maskot · Yılbaşı & Magma · Kombinlenebilir Modlar", 16 if compact else 18, Color(0.80, 0.86, 0.96))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(sub)
-	col.add_child(UiKit.button("Oyna", _mode_screen, true))
-	col.add_child(UiKit.button("Çevrimiçi", func() -> void: get_tree().change_scene_to_file("res://scenes/online.tscn")))
-	col.add_child(UiKit.button("Ayarlar", _settings_screen))
-	col.add_child(UiKit.button("Kontroller", _controls_screen))
-	col.add_child(UiKit.button("Hakkında", _about_screen))
+
+	# 1. Satır: Ana eylem düğmeleri (yan yana 2 büyük kart)
+	var play_row := HBoxContainer.new()
+	play_row.add_theme_constant_override("separation", 10)
+	col.add_child(play_row)
+	var play_btn := UiKit.button("▶  Oyna", _mode_screen, true)
+	play_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	play_btn.custom_minimum_size = Vector2(0, 56)
+	var online_btn := UiKit.button("🌐  Çevrimiçi / LAN", func() -> void: get_tree().change_scene_to_file("res://scenes/online.tscn"), true)
+	online_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	online_btn.custom_minimum_size = Vector2(0, 56)
+	play_row.add_child(play_btn)
+	play_row.add_child(online_btn)
+
+	# 2. Satır: Doğrudan Ana Menüden Animasyonlu Modlar & Nasıl Oynanır Rehberi
+	var guide_btn := UiKit.button("📖  Nasıl Oynanır · Modlar & Güçlendirmeler", func() -> void: _guide_screen(0))
+	guide_btn.custom_minimum_size = Vector2(0, 52)
+	col.add_child(guide_btn)
+
+	# 3. Satır: Kompakt 3'lü yardımcı düğmeler
+	var util_row := HBoxContainer.new()
+	util_row.add_theme_constant_override("separation", 8)
+	col.add_child(util_row)
+	for pair in [["⚙ Ayarlar", _settings_screen], ["🎮 Kontroller", _controls_screen], ["ℹ Hakkında", _about_screen]]:
+		var ub := UiKit.button(str(pair[0]), pair[1])
+		ub.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ub.custom_minimum_size = Vector2(0, 48)
+		ub.add_theme_font_size_override("font_size", 16 if compact else 18)
+		util_row.add_child(ub)
+
 	UiKit.fade_in(_content)
 	_focus()
+
+
+# ---------------------------------------------------------------- animasyonlu rehber (ana menüden)
+
+func _guide_screen(tab := 0) -> void:
+	_clear("guide", _main_screen)
+	var col := UiKit.column(_content, 680)
+	_header(col, "Nasıl Oynanır & Modlar", "Animasyonlu mod önizlemeleri, tüm güçlendirmeler ve kontroller")
+
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 8)
+	col.add_child(tabs)
+	var panels: Array[Control] = []
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.custom_minimum_size = Vector2(0, clampf(UiKit.viewport_size(self).y - 250.0, 220.0, 460.0))
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	col.add_child(scroll)
+
+	var host := VBoxContainer.new()
+	host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(host)
+
+	# Sekme 0: Animasyonlu Oyun Modları
+	var tab_modes := VBoxContainer.new()
+	tab_modes.add_theme_constant_override("separation", 10)
+	for m: Dictionary in GUIDE_MODES:
+		tab_modes.add_child(_guide_mode_card(m))
+	host.add_child(tab_modes)
+	panels.append(tab_modes)
+
+	# Sekme 1: Tüm Güçlendirmeler (Perks)
+	var tab_perks := VBoxContainer.new()
+	tab_perks.add_theme_constant_override("separation", 8)
+	for kind: String in PerkInfo.ORDER:
+		tab_perks.add_child(_perk_row(kind))
+	host.add_child(tab_perks)
+	panels.append(tab_perks)
+
+	# Sekme 2: Kontroller
+	var tab_ctrl := VBoxContainer.new()
+	tab_ctrl.add_theme_constant_override("separation", 8)
+	for row_pair in [
+		["Oyuncu 1 (Klavye)", "WASD (hareket) · Boşluk (bomba) · E (uzaktan patlat / Deploy)"],
+		["Oyuncu 2 (Klavye)", "Ok tuşları (hareket) · Enter (bomba) · Sağ Shift (Deploy)"],
+		["Gamepad (P1–P4)", "Sol çubuk / D-Pad (hareket) · A (bomba) · B (Deploy)"],
+		["Telefon / Tablet", "Sol joystick (hareket) · Sağda Bomba & Aksiyon düğmeleri"],
+	]:
+		var card := PanelContainer.new()
+		card.add_theme_stylebox_override("panel", UiKit.box_style(Color(0.09, 0.11, 0.18, 0.9), Color(1, 1, 1, 0.14), 1, 10, 12, 8))
+		var cv := VBoxContainer.new()
+		cv.add_theme_constant_override("separation", 2)
+		card.add_child(cv)
+		cv.add_child(UiKit.text(str(row_pair[0]), 18, Color("#8AB4F8")))
+		cv.add_child(UiKit.text(str(row_pair[1]), 16, Color(0.86, 0.90, 0.96)))
+		tab_ctrl.add_child(card)
+	host.add_child(tab_ctrl)
+	panels.append(tab_ctrl)
+
+	var tab_btns: Array[Button] = []
+	var select_tab := func(idx: int) -> void:
+		for i in panels.size():
+			panels[i].visible = (i == idx)
+			if i < tab_btns.size():
+				tab_btns[i].modulate = Color(1.0, 1.0, 1.0) if i == idx else Color(0.70, 0.76, 0.86)
+
+	for pair in [[0, "Modlar (Animasyonlu)"], [1, "Güçlendirmeler"], [2, "Kontroller"]]:
+		var idx: int = pair[0]
+		var tb := UiKit.button(str(pair[1]), func() -> void: select_tab.call(idx), idx == tab)
+		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tb.custom_minimum_size = Vector2(0, 44)
+		tb.add_theme_font_size_override("font_size", 16)
+		tabs.add_child(tb)
+		tab_btns.append(tb)
+
+	select_tab.call(clampi(tab, 0, panels.size() - 1))
+	col.add_child(UiKit.button("Geri", _main_screen))
+	UiKit.fade_in(_content)
+	_focus()
+
+
+func _guide_mode_card(m: Dictionary) -> PanelContainer:
+	var accent: Color = m["color"]
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", UiKit.box_style(Color(0.08, 0.10, 0.16, 0.94), accent, 2, 12, 12, 10))
+	var compact := UiKit.is_compact(self)
+	var box: BoxContainer = VBoxContainer.new() if compact else HBoxContainer.new()
+	box.add_theme_constant_override("separation", 12)
+	card.add_child(box)
+
+	var anim := AnimatedStripRect.new()
+	anim.setup("res://assets/ui/modes/%s.webp" % str(m["key"]), 12, 8.0)
+	anim.custom_minimum_size = Vector2(210, 130) if not compact else Vector2(0, 150)
+	anim.size_flags_horizontal = Control.SIZE_EXPAND_FILL if compact else Control.SIZE_SHRINK_CENTER
+	anim.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	box.add_child(anim)
+
+	var tv := VBoxContainer.new()
+	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tv.add_theme_constant_override("separation", 4)
+	box.add_child(tv)
+	tv.add_child(UiKit.text(str(m["badge"]).to_upper(), 13, accent.lightened(0.25)))
+	tv.add_child(UiKit.text(str(m["title"]), 20, Color.WHITE))
+	tv.add_child(UiKit.text(str(m["desc"]), 16, Color(0.84, 0.88, 0.96)))
+	return card
 
 
 # ---------------------------------------------------------------- mod

@@ -266,7 +266,8 @@ test("parseP2PStart accepts only valid p2p mode/tpf/d (T-74)", async () => {
   assert.deepEqual(parseP2PStart({ t: "start", mode: "p2p", tpf: 3, d: 2 }), { tpf: 3, d: 2 });
   assert.equal(parseP2PStart({ t: "start" }), null);
   assert.equal(parseP2PStart({ t: "start", mode: "relay", tpf: 1, d: 4 }), null);
-  assert.equal(parseP2PStart({ t: "start", mode: "p2p", tpf: 2, d: 4 }), null);
+  assert.deepEqual(parseP2PStart({ t: "start", mode: "p2p", tpf: 2, d: 3 }), { tpf: 2, d: 3 });
+  assert.equal(parseP2PStart({ t: "start", mode: "p2p", tpf: 4, d: 4 }), null);
   assert.equal(parseP2PStart({ t: "start", mode: "p2p", tpf: 1, d: 0 }), null);
   assert.equal(parseP2PStart({ t: "start", mode: "p2p", tpf: 1, d: 13 }), null);
   assert.equal(parseP2PStart({ t: "start", mode: "p2p", tpf: 1, d: 2.5 }), null);
@@ -291,6 +292,7 @@ test("parseDirectStart accepts both lan and p2p modes with valid tpf/d", async (
   assert.deepEqual(parseDirectStart({ t: "start", mode: "p2p", tpf: 3, d: 2 }), { mode: "p2p", tpf: 3, d: 2 });
   assert.equal(parseDirectStart({ t: "start" }), null);
   assert.equal(parseDirectStart({ t: "start", mode: "relay", tpf: 1, d: 1 }), null);
-  assert.equal(parseDirectStart({ t: "start", mode: "lan", tpf: 2, d: 1 }), null);
+  assert.deepEqual(parseDirectStart({ t: "start", mode: "lan", tpf: 2, d: 2 }), { mode: "lan", tpf: 2, d: 2 });
+  assert.equal(parseDirectStart({ t: "start", mode: "lan", tpf: 4, d: 1 }), null);
   assert.equal(parseDirectStart({ t: "start", mode: "lan", tpf: 1, d: 0 }), null);
 });
