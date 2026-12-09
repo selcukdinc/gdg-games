@@ -180,8 +180,14 @@ function openModal(g, trigger) {
     ${g.authors && g.authors.length ? `<h3>${esc(t('game_detail.authors', 'Yapımcı'))}</h3><p>${esc([].concat(g.authors).join(', '))}</p>` : ''}
     <div class="modal-actions">
       <a class="btn-primary" href="${esc(slugPath(g))}" data-autofocus>▶ ${esc(t('games.play', 'Oyna'))}</a>
+      <button type="button" class="btn-secondary" id="open-guide">📖 Modlar &amp; Kontroller</button>
       <button type="button" class="btn-secondary" id="open-embed">${esc(t('games.add_to_site', 'Bu oyunu sitene ekle'))}</button>
     </div>`;
+  document.getElementById('open-guide').addEventListener('click', () => {
+    modal.close();
+    const el = document.getElementById('rehber');
+    if (el) el.scrollIntoView({ behavior: 'smooth' });
+  });
   document.getElementById('open-embed').addEventListener('click', () => openEmbedPanel(g));
   openDialog(modal);
 }

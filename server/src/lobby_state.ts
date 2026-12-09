@@ -3,6 +3,8 @@
 
 import { buildInviteUrl } from "./auth.js";
 import {
+  DEFAULT_MODIFIERS,
+  DEFAULT_TRANSPORT_ORDER,
   DISCONNECT_GRACE_MS,
   INPUT_DELAY,
   inputDelayForPing,
@@ -11,6 +13,8 @@ import {
   recordPingSample,
   type Arena,
   type ErrCode,
+  type MatchModifiers,
+  type TransportKind,
   type Visibility,
 } from "./limits.js";
 
@@ -28,6 +32,10 @@ export interface LobbyConfig {
   max_players: number;
   arena: Arena;
   fill_bots: boolean;
+  lan_only?: boolean;
+  creator_ip_hash?: string | null;
+  transport_order?: TransportKind[];
+  modifiers?: MatchModifiers;
 }
 
 export interface PlayerRecord {
@@ -63,6 +71,9 @@ export interface LobbyStatePayload {
   max_players: number;
   arena: Arena;
   fill_bots: boolean;
+  lan_only: boolean;
+  transport_order: TransportKind[];
+  modifiers: MatchModifiers;
   state: LobbyStatus;
   players: PublicPlayerView[];
   invite_url?: string;
@@ -78,6 +89,10 @@ export interface LobbySummary {
   max_players: number;
   state: LobbyStatus;
   arena: Arena;
+  lan_only: boolean;
+  transport_order: TransportKind[];
+  /** Dahili alan: LobbyIndex yalnızca aynı ağdaki istemcilere LAN lobisini göstermek için kullanır; dış API'de dönülmez. */
+  creator_ip_hash?: string | null;
 }
 
 export interface MatchSlot {
@@ -92,13 +107,14 @@ export interface StartMatchPayload {
   t: "start";
   seed: number;
   arena: Arena;
+  modifiers: MatchModifiers;
   slots: MatchSlot[];
   tick_rate: number;
   ticks_per_frame: number;
   input_delay: number;
   start_frame: number;
-  /** T-74: "p2p" ise kareyi `host_slot` kesinleştirir (WebRTC); yoksa DO (relay). */
-  mode?: "p2p" | "relay";
+  /** T-74 / LAN: "lan" veya "p2p" ise kareyi `host_slot` kesinleştirir (WebRTC); yoksa DO (relay). */
+  mode?: "lan" | "p2p" | "relay";
   host_slot?: number;
 }
 
@@ -110,6 +126,9 @@ export interface SettingsPatch {
   listed?: boolean;
   password_hash?: string | null;
   password_salt?: string | null;
+  lan_only?: boolean;
+  transport_order?: TransportKind[];
+  modifiers?: MatchModifiers;
 }
 
 export class LobbyStateMachine {
@@ -119,7 +138,16 @@ export class LobbyStateMachine {
   private readonly playersByClientId = new Map<string, PlayerRecord>();
 
   constructor(config: LobbyConfig) {
-    this.config = { ...config };
+    this.config = {
+      ...config,
+      lan_only: Boolean(config.lan_only),
+      creator_ip_hash: config.creator_ip_hash ?? null,
+      transport_order:
+        config.transport_order && config.transport_order.length > 0
+          ? [...config.transport_order]
+          : [...DEFAULT_TRANSPORT_ORDER],
+      modifiers: { ...DEFAULT_MODIFIERS, ...(config.modifiers ?? {}) },
+    };
   }
 
   get players(): PlayerRecord[] {
@@ -398,6 +426,15 @@ export class LobbyStateMachine {
       this.config.password_hash = patch.password_hash;
       this.config.password_salt = patch.password_salt ?? null;
     }
+    if (patch.lan_only !== undefined) {
+      this.config.lan_only = patch.lan_only;
+    }
+    if (patch.transport_order !== undefined && patch.transport_order.length > 0) {
+      this.config.transport_order = [...patch.transport_order];
+    }
+    if (patch.modifiers !== undefined) {
+      this.config.modifiers = { ...DEFAULT_MODIFIERS, ...patch.modifiers };
+    }
 
     return { ok: true };
   }
@@ -493,6 +530,7 @@ export class LobbyStateMachine {
       t: "start",
       seed,
       arena: this.config.arena,
+      modifiers: { ...DEFAULT_MODIFIERS, ...(this.config.modifiers ?? {}) },
       slots,
       tick_rate: TICK_RATE,
       ticks_per_frame: TICKS_PER_FRAME,
@@ -529,6 +567,9 @@ export class LobbyStateMachine {
       max_players: this.config.max_players,
       arena: this.config.arena,
       fill_bots: this.config.fill_bots,
+      lan_only: Boolean(this.config.lan_only),
+      transport_order: [...(this.config.transport_order ?? DEFAULT_TRANSPORT_ORDER)],
+      modifiers: { ...DEFAULT_MODIFIERS, ...(this.config.modifiers ?? {}) },
       state: this.state,
       players: this.players.map((p) => ({
         slot: p.slot,
@@ -556,6 +597,9 @@ export class LobbyStateMachine {
       max_players: this.config.max_players,
       state: this.state,
       arena: this.config.arena,
+      lan_only: Boolean(this.config.lan_only),
+      transport_order: [...(this.config.transport_order ?? DEFAULT_TRANSPORT_ORDER)],
+      creator_ip_hash: this.config.creator_ip_hash ?? null,
     };
   }
 }

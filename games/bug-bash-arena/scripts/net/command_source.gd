@@ -50,15 +50,21 @@ class Online extends CommandSource:
 	## v1.2: tur başlamadan gelen yetişme (maça dönüş). Hemen uygulanırsa sim ilerler, ardından sahnenin
 	## start_round()'u durumu sıfırlar → senkron bozulur. Tur başlayınca (ilk step) uygulanır.
 	var _pending_catchups: Array = []
+	var _delay_adapt_ticks: int = 0
+	var _lan_mode: bool = false
 
 	func _init(p_client: NetClient, start_msg: Dictionary, p_input_slot := 0, p_channel: MatchChannel = null) -> void:
 		client = p_client
+		_lan_mode = str(start_msg.get("mode", "")) == "lan"
 		local_player_slot = client.my_slot
 		local_input_slot = clampi(p_input_slot, 0, 3)
 		InputRouter.setup_online_local(local_input_slot)
 		engine = LockstepEngine.new()
 		engine.setup_from_start(start_msg, local_player_slot)
 		channel = p_channel if p_channel != null else MatchChannel.Relay.new(client)
+		if channel.kind() == "guest" and engine.ticks_per_frame == 1:
+			# LAN'da da 2 karelik (33 ms) yumuşak yastık: mobil Wi-Fi burst jitter'ında don-zıpla döngüsünü önler
+			engine.set_jitter_buffer(2 if _lan_mode else 1)
 		channel.frame_received.connect(_on_frame)
 		channel.catchup_received.connect(_on_catchup)
 		channel.player_left.connect(_on_player_left)
@@ -79,6 +85,7 @@ class Online extends CommandSource:
 			return
 		_apply_pending_catchups()
 		channel.poll()
+		_adapt_guest_delay()
 		var cmd := InputRouter.poll(local_input_slot)
 		var pkt := engine.record_local_tick(cmd)
 		if not pkt.is_empty():
@@ -87,6 +94,23 @@ class Online extends CommandSource:
 		var hpkt := engine.take_hash_packet()
 		if not hpkt.is_empty():
 			channel.send_input(int(hpkt["f"]), hpkt["c"], str(hpkt["h"]))
+
+	## P2P misafir: canlı RTT p95'e göre input_delay'i maç içinde uyarlar (artış hemen, düşüş yumuşak).
+	func _adapt_guest_delay() -> void:
+		if not (channel is MatchChannel.Guest) or not is_instance_valid(OnlineSession.mesh):
+			return
+		_delay_adapt_ticks += 1
+		if _delay_adapt_ticks < 60:
+			return
+		_delay_adapt_ticks = 0
+		var p95 := OnlineSession.mesh.rtt_p95_ms((channel as MatchChannel.Guest).host_slot)
+		if p95 <= 0.0:
+			return
+		var want := P2PMesh.choose_lan_delay(p95) if _lan_mode else P2PMesh.choose_delay_for_tpf(p95, engine.ticks_per_frame)
+		if want > engine.input_delay:
+			engine.input_delay = want
+		elif want < engine.input_delay:
+			engine.input_delay -= 1
 
 	func _on_frame(frame: int, commands: Array) -> void:
 		engine.push_frame(frame, commands)

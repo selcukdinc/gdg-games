@@ -14,12 +14,16 @@ import {
   isAllowedOrigin,
 } from "./auth.js";
 import {
+  DEFAULT_MODIFIERS,
+  DEFAULT_TRANSPORT_ORDER,
   PROTOCOL_VERSION,
   isValidArena,
   isValidLobbyId,
   isValidMaxPlayers,
   isValidVisibility,
   sanitizeLobbyName,
+  validateModifiers,
+  validateTransportOrder,
 } from "./limits.js";
 import type { LobbyConfig } from "./lobby_state.js";
 
@@ -106,10 +110,33 @@ async function handleCreateLobby(request: Request, env: Env): Promise<Response> 
     return jsonResponse({ error: "bad_msg", msg: "max_players 2..4 arası olmalı" }, request, 400);
   }
   if (!isValidArena(body.arena)) {
-    return jsonResponse({ error: "bad_msg", msg: "arena hackathon veya campus olmalı" }, request, 400);
+    return jsonResponse({ error: "bad_msg", msg: "geçersiz arena anahtarı" }, request, 400);
   }
   if (typeof body.fill_bots !== "boolean") {
     return jsonResponse({ error: "bad_msg", msg: "fill_bots boolean olmalı" }, request, 400);
+  }
+  let lanOnly = false;
+  if (body.lan_only !== undefined) {
+    if (typeof body.lan_only !== "boolean") {
+      return jsonResponse({ error: "bad_msg", msg: "lan_only boolean olmalı" }, request, 400);
+    }
+    lanOnly = body.lan_only;
+  }
+  let transportOrder = [...DEFAULT_TRANSPORT_ORDER];
+  if (body.transport_order !== undefined) {
+    const parsedOrder = validateTransportOrder(body.transport_order);
+    if (!parsedOrder) {
+      return jsonResponse({ error: "bad_msg", msg: "Geçersiz bağlantı öncelik listesi" }, request, 400);
+    }
+    transportOrder = parsedOrder;
+  }
+  let modifiers = { ...DEFAULT_MODIFIERS };
+  if (body.modifiers !== undefined) {
+    const parsedMods = validateModifiers(body.modifiers);
+    if (!parsedMods) {
+      return jsonResponse({ error: "bad_msg", msg: "Geçersiz oyun modifikatörleri" }, request, 400);
+    }
+    modifiers = parsedMods;
   }
 
   let passwordHash: string | null = null;
@@ -152,6 +179,10 @@ async function handleCreateLobby(request: Request, env: Env): Promise<Response> 
     max_players: body.max_players,
     arena: body.arena,
     fill_bots: body.fill_bots,
+    lan_only: lanOnly,
+    creator_ip_hash: ipHash,
+    transport_order: transportOrder,
+    modifiers,
   };
 
   try {
@@ -213,8 +244,9 @@ export default {
 
     // GET /api/lobbies
     if (request.method === "GET" && url.pathname === "/api/lobbies") {
+      const ipHash = await getClientIpHash(request);
       const indexStub = env.LOBBY_INDEX.get(env.LOBBY_INDEX.idFromName("global"));
-      const resp = await indexStub.fetch("https://lobby-index/list");
+      const resp = await indexStub.fetch(`https://lobby-index/list?ip_hash=${encodeURIComponent(ipHash)}`);
       const data = await resp.json();
       return jsonResponse(data, request);
     }

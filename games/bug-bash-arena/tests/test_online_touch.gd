@@ -86,7 +86,12 @@ func test_touch_room_large_targets_and_avatar_slots() -> void:
 	await wait_process_frames(3)
 	assert_eq(menu.current_screen(), "room")
 	var room := menu.find_children("*", "OnlineRoom", true, false)[0] as OnlineRoom
+	assert_not_null(room.find_child("RoomScroll", true, false), "bekleme odası telefonda kaydırılabilir olmalı")
 	assert_eq(_small_targets(room), [], "bekleme odası")
+	# Ev sahibi bağlantı önceliği düzenleyiciyi açtığında da hedefler ≥ 48 dp kalmalı
+	room._toggle_transport_editor()
+	await wait_process_frames(2)
+	assert_eq(_small_targets(room), [], "bekleme odası (bağlantı önceliği açık)")
 	assert_true(room.find_children("AvatarSlot*", "Control", true, false).size() >= 4, "her slotta fotoğraf ya da rozet")
 	var conn := room.find_child("ConnLabel", true, false) as Label
 	assert_not_null(conn, "v1.2: bağlantı türü satırı")

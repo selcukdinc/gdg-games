@@ -23,7 +23,12 @@ var _cache: Dictionary = {}
 var _voices: Array[AudioStreamPlayer] = []
 var _next_voice := 0
 var _music: AudioStreamPlayer
+var _music_tension: AudioStreamPlayer
 var _music_key := ""
+var _tension_target := 0.0
+var _tension_level := 0.0
+var _bound_state: GameState = null
+var _listener_ids: Array = []
 var _fuse: AudioStreamPlayer
 var _live_bombs := 0
 var _explosion_frame := -1
@@ -41,6 +46,10 @@ func _ready() -> void:
 	_music = AudioStreamPlayer.new()
 	_music.bus = _safe_bus(&"Music")
 	add_child(_music)
+	_music_tension = AudioStreamPlayer.new()
+	_music_tension.bus = _safe_bus(&"Music")
+	_music_tension.volume_db = -80.0
+	add_child(_music_tension)
 	_fuse = AudioStreamPlayer.new()
 	_fuse.bus = _safe_bus(&"SFX")
 	_fuse.stream = _stream("sfx_fuse", true)
@@ -182,33 +191,63 @@ func sfx(key: String, volume_offset_db := 0.0, pitch_scale := 1.0, bus := "SFX")
 
 
 func music(key: String) -> void:
-	if key == _music_key and _music.playing:
+	var resolved := key
+	if not ResourceLoader.exists(DIR + resolved + ".ogg"):
+		resolved = "mus_match"
+	if resolved == _music_key and _music.playing:
 		return
-	_music_key = key
-	var s := _stream(key, true)
+	_music_key = resolved
+	var s := _stream(resolved, true)
 	if s == null:
 		_music.stop()
+		_music_tension.stop()
 		return
 	_music.stream = s
 	_music.bus = _safe_bus(&"Music")
 	_music.volume_db = 0.0 if AudioServer.get_bus_index(&"Music") >= 0 else _music_db()
+	# Dinamik gerilim katmanı (varsa senkron başlatılır, varsayılan sessiz)
+	var t_stream := _stream(resolved + "_tension", true)
+	_tension_level = 0.0
+	_tension_target = 0.0
+	if t_stream != null:
+		_music_tension.stream = t_stream
+		_music_tension.bus = _safe_bus(&"Music")
+		_music_tension.volume_db = -80.0
+	else:
+		_music_tension.stop()
+		_music_tension.stream = null
 	if unlocked:
 		_music.play()
+		if _music_tension.stream != null:
+			_music_tension.play()
 
 
 func stop_music() -> void:
 	_music_key = ""
+	_tension_target = 0.0
+	_tension_level = 0.0
 	_music.stop()
+	_music_tension.stop()
+
+
+func set_tension(active: bool) -> void:
+	_tension_target = 1.0 if active else 0.0
 
 
 func current_music() -> String:
 	return _music_key
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	# unlock'tan önce istenen müzik, ilk etkileşimde başlasın
 	if unlocked and _music_key != "" and not _music.playing and _music.stream != null:
 		_music.play()
+		if _music_tension.stream != null:
+			_music_tension.play()
+	if _music_tension != null and _music_tension.stream != null and _music_tension.playing:
+		_tension_level = move_toward(_tension_level, _tension_target, delta * 0.8)
+		var base := 0.0 if AudioServer.get_bus_index(&"Music") >= 0 else _music_db()
+		_music_tension.volume_db = -80.0 if _tension_level <= 0.01 else (base + linear_to_db(_tension_level) - 2.0)
 
 
 func ui_move() -> void:
@@ -237,7 +276,9 @@ func net_event(kind: String) -> void:
 
 # ---------------------------------------------------------------- maç sinyalleri
 
-func bind_state(state: GameState) -> void:
+func bind_state(state: GameState, local_listener_ids: Array = []) -> void:
+	_bound_state = state
+	_listener_ids = local_listener_ids.duplicate()
 	_live_bombs = 0
 	_explosion_frame = -1
 	_explosions_this_frame = 0
@@ -246,28 +287,116 @@ func bind_state(state: GameState) -> void:
 	state.countdown_tick.connect(_on_countdown)
 	state.round_ended.connect(_on_round_ended)
 	state.match_ended.connect(_on_match_ended)
-	state.player_eliminated.connect(func(_i: int, _c: Vector2i, _b: int) -> void: sfx("sfx_eliminate"))
+	state.player_eliminated.connect(_on_player_eliminated)
 	state.bomb_placed.connect(_on_bomb_placed)
 	state.bomb_kicked.connect(func(_i: int, _d: Vector2i) -> void: sfx("sfx_kick", 0.0, randf_range(0.95, 1.05)))
 	state.explosion_started.connect(_on_explosion)
-	state.crate_destroyed.connect(func(_c: Vector2i) -> void: sfx("sfx_crate_break", -2.0, randf_range(0.94, 1.06)))
+	state.crate_destroyed.connect(_on_crate_destroyed)
 	state.powerup_spawned.connect(func(_c: Vector2i, _k: String) -> void: sfx("sfx_powerup_spawn", -2.5))
 	state.powerup_collected.connect(_on_powerup_collected)
 	state.shield_consumed.connect(func(_i: int) -> void: sfx("sfx_shield"))
 	state.sudden_death_started.connect(_on_sudden_death_started)
 	state.server_dropped.connect(func(_c: Vector2i) -> void: sfx("sfx_server_drop", -1.5, randf_range(0.96, 1.04)))
+	state.tile_leak_warn.connect(func(_cells: Array) -> void: sfx("sfx_countdown", -5.0, 0.72))
+	state.tile_leak_open.connect(func(_cells: Array) -> void: sfx("sfx_powerup_bad", -3.5, 0.85))
+	state.ddos_warn.connect(_on_ddos_warn)
 
 
 ## Maç sahnesinden çıkarken: fitil sesi kalmasın
 func unbind_state() -> void:
+	_bound_state = null
+	_listener_ids.clear()
 	_live_bombs = 0
+	_tension_target = 0.0
 	_fuse.stop()
+
+
+## Elektrik Kesintisi: mesafe + aradaki kutu/duvar engeline göre ses zayıflaması (dB, pitch çarpanı).
+## Çoklu ekran (LAN/Online) tek dinleyici bakışında kutular kırıldıkça uzak patlamalar daha net duyulur.
+func _acoustic_mod(source_cell: Vector2i) -> Dictionary:
+	if _bound_state == null or not _bound_state.config.has_mod("blackout") or _listener_ids.size() != 1:
+		return {"db": 0.0, "pitch": 1.0, "audible": true}
+	var lid := int(_listener_ids[0])
+	if lid < 0 or lid >= _bound_state.players().size():
+		return {"db": 0.0, "pitch": 1.0, "audible": true}
+	var lp: PlayerState = _bound_state.players()[lid]
+	if not lp.alive:
+		return {"db": 0.0, "pitch": 1.0, "audible": true}
+	var from := lp.cell()
+	var dist := Vector2(from).distance_to(Vector2(source_cell))
+	var blockers := _count_los_blockers(from, source_cell)
+	var atten_db := -(maxf(0.0, dist - 2.0) * 2.6 + float(blockers) * 5.8)
+	var pitch_mul := clampf(1.0 - float(blockers) * 0.05, 0.74, 1.0)
+	return {"db": atten_db, "pitch": pitch_mul, "audible": atten_db > -28.0}
+
+
+## Bresenham grid ışını: dinleyici ile kaynak arasındaki kırılmamış kutu/duvar/sunucu sayısı.
+func _count_los_blockers(a: Vector2i, b: Vector2i) -> int:
+	if _bound_state == null or a == b:
+		return 0
+	var x0 := a.x
+	var y0 := a.y
+	var x1 := b.x
+	var y1 := b.y
+	var dx := absi(x1 - x0)
+	var dy := -absi(y1 - y0)
+	var sx := 1 if x0 < x1 else -1
+	var sy := 1 if y0 < y1 else -1
+	var err := dx + dy
+	var blockers := 0
+	while true:
+		if (x0 != a.x or y0 != a.y) and (x0 != b.x or y0 != b.y):
+			var t := _bound_state.tile_at(Vector2i(x0, y0))
+			if t == GameState.Tile.WALL or t == GameState.Tile.CRATE or t == GameState.Tile.SERVER:
+				blockers += 1
+		if x0 == x1 and y0 == y1:
+			break
+		var e2 := 2 * err
+		if e2 >= dy:
+			err += dy
+			x0 += sx
+		if e2 <= dx:
+			err += dx
+			y0 += sy
+	return blockers
 
 
 func _on_round_started(_round: int) -> void:
 	_live_bombs = 0
 	_fuse.stop()
+	set_tension(false)
+	if _bound_state != null:
+		if _bound_state.config.has_mod("blackout"):
+			music("mus_blackout")
+			return
+		if _bound_state.config.arena == "arn_winter":
+			music("mus_winter")
+			return
 	music("mus_match")
+
+
+func _on_ddos_warn(_cells: Array) -> void:
+	set_tension(true)
+	sfx("sfx_sudden_death_warn", -4.0, 1.25)
+
+
+func _on_player_eliminated(_id: int, cell: Vector2i, _by: int) -> void:
+	var ac := _acoustic_mod(cell)
+	if bool(ac["audible"]):
+		sfx("sfx_eliminate", float(ac["db"]) * 0.6, float(ac["pitch"]))
+	if _bound_state != null and _bound_state.players().size() >= 3:
+		var alive := 0
+		for p: PlayerState in _bound_state.players():
+			if p.alive:
+				alive += 1
+		if alive <= 2:
+			set_tension(true)
+
+
+func _on_crate_destroyed(cell: Vector2i) -> void:
+	var ac := _acoustic_mod(cell)
+	if bool(ac["audible"]):
+		sfx("sfx_crate_break", -2.0 + float(ac["db"]), randf_range(0.94, 1.06) * float(ac["pitch"]))
 
 
 func _on_sudden_death_started() -> void:
@@ -295,20 +424,26 @@ func _on_match_ended(_winner_id: int) -> void:
 	sfx("sfx_match_win")
 
 
-func _on_bomb_placed(_id: int, _cell: Vector2i, _owner: int, _fuse_time: float) -> void:
-	sfx("sfx_bomb_place", 0.0, randf_range(0.95, 1.05))
+func _on_bomb_placed(_id: int, cell: Vector2i, _owner: int, _fuse_time: float) -> void:
+	var ac := _acoustic_mod(cell)
+	if bool(ac["audible"]):
+		sfx("sfx_bomb_place", float(ac["db"]), randf_range(0.95, 1.05) * float(ac["pitch"]))
 	_live_bombs += 1
 	_update_fuse_volume()
 	if not _fuse.playing and unlocked and _fuse.stream != null:
 		_fuse.play()
 
 
-func _on_explosion(_id: int, _center: Vector2i, _cells: Array) -> void:
+func _on_explosion(_id: int, center: Vector2i, _cells: Array) -> void:
 	_live_bombs = maxi(0, _live_bombs - 1)
 	if _live_bombs == 0:
 		_fuse.stop()
 	else:
 		_update_fuse_volume()
+
+	var ac := _acoustic_mod(center)
+	if not bool(ac["audible"]):
+		return
 
 	# Aynı karede en fazla 3 patlama sesi + rastgele perde ±%8 (zincirde clipping önleme)
 	var frame := Engine.get_process_frames()
@@ -319,7 +454,7 @@ func _on_explosion(_id: int, _center: Vector2i, _cells: Array) -> void:
 		return
 	_explosions_this_frame += 1
 	var key := "sfx_explosion_a" if randf() < 0.5 else "sfx_explosion_b"
-	sfx(key, -1.5, randf_range(0.92, 1.08))
+	sfx(key, -1.5 + float(ac["db"]), randf_range(0.92, 1.08) * float(ac["pitch"]))
 
 
 func powerup_sfx_key(kind: String) -> String:

@@ -25,7 +25,12 @@ func test_all_sfx_and_music_keys_load() -> void:
 		assert_true(s is AudioStreamOggVorbis, "OggVorbis değil: " + key)
 		assert_gt(s.get_length(), 0.05, "Boş akış: " + key)
 
-	for mkey in ["mus_menu", "mus_match", "mus_sudden_death"]:
+	for mkey in [
+		"mus_menu", "mus_match", "mus_match_tension",
+		"mus_winter", "mus_winter_tension",
+		"mus_blackout", "mus_blackout_tension",
+		"mus_sudden_death",
+	]:
 		var ms: AudioStream = Audio._stream(mkey, true)
 		assert_not_null(ms, "Müzik yüklenemedi: " + mkey)
 		assert_true(ms is AudioStreamOggVorbis, "OggVorbis değil: " + mkey)

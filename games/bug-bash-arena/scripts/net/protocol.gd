@@ -12,13 +12,30 @@ const MIN_NAME_LEN := 2
 const MAX_NAME_LEN := 16
 const MAX_LOBBY_NAME_LEN := 24
 
+const VALID_TRANSPORTS := ["lan", "p2p", "relay"]
+const DEFAULT_TRANSPORT_ORDER := ["lan", "p2p", "relay"]
+const TRANSPORT_LABELS := {
+	"lan": "LAN",
+	"p2p": "P2P",
+	"relay": "Cloudflare",
+}
+const TRANSPORT_DESCRIPTIONS := {
+	"lan": "LAN (Yerel Ağ)",
+	"p2p": "P2P (Doğrudan)",
+	"relay": "Cloudflare (Sunucu)",
+}
+
 const ARENA_NET_TO_LOCAL := {
 	"hackathon": "arn_hackathon",
 	"campus": "arn_lab",
+	"winter": "arn_winter",
+	"core": "arn_core",
 }
 const ARENA_LOCAL_TO_NET := {
 	"arn_hackathon": "hackathon",
 	"arn_lab": "campus",
+	"arn_winter": "winter",
+	"arn_core": "core",
 }
 
 ## GDG'ye özgü 12 çıkartma (docs/NETWORK.md §6).
@@ -181,9 +198,29 @@ static func msg_ready(on: bool) -> String:
 	return encode_msg({"t": "ready", "on": on})
 
 
+static func normalize_transport_order(raw: Variant) -> Array:
+	var out: Array = []
+	if raw is Array:
+		for item: Variant in raw:
+			var s := str(item)
+			if VALID_TRANSPORTS.has(s) and not out.has(s):
+				out.append(s)
+	if out.is_empty():
+		return DEFAULT_TRANSPORT_ORDER.duplicate()
+	return out
+
+
+static func format_transport_order(order: Array) -> String:
+	var norm := normalize_transport_order(order)
+	var parts: PackedStringArray = []
+	for m in norm:
+		parts.append(str(TRANSPORT_LABELS.get(str(m), str(m))))
+	return " → ".join(parts)
+
+
 static func msg_settings(patch: Dictionary) -> String:
 	var d := {"t": "settings"}
-	for k in ["arena", "max_players", "fill_bots", "visibility", "listed", "password"]:
+	for k in ["arena", "max_players", "fill_bots", "visibility", "listed", "password", "lan_only", "transport_order"]:
 		if patch.has(k):
 			d[k] = patch[k]
 	return encode_msg(d)
@@ -197,9 +234,10 @@ static func msg_start() -> String:
 	return encode_msg({"t": "start"})
 
 
-## P2P ev sahibi modu (T-74): kareyi ev sahibi kesinleştirir. tpf ∈ {1, 3}; d = input_delay (tpf=1'de tick).
-static func msg_start_p2p(tpf: int, d: int) -> String:
-	return encode_msg({"t": "start", "mode": "p2p", "tpf": tpf, "d": d})
+## LAN veya P2P ev sahibi modu (T-74): kareyi ev sahibi kesinleştirir. tpf ∈ {1, 3}; d = input_delay (tpf=1'de tick).
+static func msg_start_p2p(tpf: int, d: int, mode := "p2p") -> String:
+	var m := "lan" if mode == "lan" else "p2p"
+	return encode_msg({"t": "start", "mode": m, "tpf": tpf, "d": d})
 
 
 static func msg_in(frame: int, cmds_encoded: Array, state_hash := "") -> String:

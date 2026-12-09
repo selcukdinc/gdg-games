@@ -19,3 +19,16 @@ var seed: int = 0
 var arena: String = "arn_hackathon"
 ## Sarmalın başlangıç köşesi: -1 = tur başına karışık (oyun), 0..3 = sabit (testler)
 var sudden_orient: int = -1
+## v2.0 Kombinlenebilir modüler oyun modları (haritadan bağımsız, lobi sahibi seçer)
+var modifiers: Dictionary = {
+	"blackout": false,       # Elektrik Kesintisi: kısıtlı fener görüşü + akustik yalıtım
+	"memory_leak": false,    # Bellek Sızıntısı: altı kırmızı yanıp sönen ve geçici kaybolan kareler
+	"ddos_storm": false,     # DDoS Fırtınası: kutular azalınca rastgele düşen bomba yağmuru
+	"sudden_death": true,    # Duvar Daralması: klasik sudden death
+	"overclock": false,      # Overclock: ekstra hız + 2 menzil + 2 bomba ile başla
+	"loot_fiesta": false,    # Kaos Kutuları: %80 güçlendirme düşme oranı
+}
+
+
+func has_mod(key: String) -> bool:
+	return bool(modifiers.get(key, key == "sudden_death"))

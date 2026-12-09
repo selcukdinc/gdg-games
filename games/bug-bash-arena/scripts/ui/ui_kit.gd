@@ -21,7 +21,7 @@ static var _theme: Theme
 
 
 static func version_text() -> String:
-	var v := str(ProjectSettings.get_setting("application/config/version", "1.2.2"))
+	var v := str(ProjectSettings.get_setting("application/config/version", "1.3.0"))
 	return v if v.begins_with("v") else "v" + v
 
 
@@ -392,18 +392,21 @@ static func column(parent: Control, width := 520) -> VBoxContainer:
 	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.add_child(center)
 
+	var touch := is_touch_layout(parent)
 	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 14)
-	margin.add_theme_constant_override("margin_right", 14)
-	margin.add_theme_constant_override("margin_top", 12)
-	margin.add_theme_constant_override("margin_bottom", 46)
+	margin.add_theme_constant_override("margin_left", 8 if touch else 14)
+	margin.add_theme_constant_override("margin_right", 8 if touch else 14)
+	margin.add_theme_constant_override("margin_top", 8 if touch else 12)
+	margin.add_theme_constant_override("margin_bottom", 20 if touch else 46)
 	center.add_child(margin)
 
 	var panel := PanelContainer.new()
+	if touch:
+		panel.add_theme_stylebox_override("panel", box_style(BG_PANEL, Color(1, 1, 1, 0.14), 1, 14, 14, 12, 10))
 	margin.add_child(panel)
 	var v := VBoxContainer.new()
 	var target_w: float = maxf(float(width), 960.0) if is_portrait(parent) else float(width)
-	var w := fit_width(parent, target_w, 64.0)
+	var w := fit_width(parent, target_w, 40.0 if touch else 64.0)
 	v.custom_minimum_size = Vector2(w, 0)
 	v.add_theme_constant_override("separation", 16 if is_portrait(parent) else 10)
 	panel.add_child(v)

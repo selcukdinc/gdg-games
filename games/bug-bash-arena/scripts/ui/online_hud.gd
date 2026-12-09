@@ -86,15 +86,26 @@ func _build() -> void:
 	_ping_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bar_panel.add_child(_ping_bar)
 
-	# v1.2: maçın bağlantı türü (P2P doğrudan / sunucu üzerinden) şeridin başında
+	# v1.2 / LAN: maçın bağlantı türü (LAN / P2P / Cloudflare Sunucu) şeridin başında
 	var ch := OnlineSession.match_channel
-	var p2p := ch != null and ch.kind() in ["host", "guest"]
+	var start_mode := str(OnlineSession.start_msg.get("mode", "relay"))
+	var is_lan := start_mode == "lan" and ch != null and ch.kind() in ["host", "guest"]
+	var p2p := (not is_lan) and ch != null and ch.kind() in ["host", "guest"]
 	var mode_l := Label.new()
 	mode_l.name = "NetMode"
-	mode_l.text = "P2P" if p2p else "Sunucu"
-	mode_l.tooltip_text = "Ev sahibine doğrudan bağlantı" if p2p else "Cloudflare sunucusu üzerinden"
+	if is_lan:
+		mode_l.text = "LAN"
+		mode_l.tooltip_text = "Yerel ağ (LAN) doğrudan bağlantı"
+		mode_l.add_theme_color_override("font_color", Color("#4DD0E1"))
+	elif p2p:
+		mode_l.text = "P2P"
+		mode_l.tooltip_text = "Ev sahibine doğrudan bağlantı"
+		mode_l.add_theme_color_override("font_color", Color("#63D47F"))
+	else:
+		mode_l.text = "Sunucu"
+		mode_l.tooltip_text = "Cloudflare sunucusu üzerinden"
+		mode_l.add_theme_color_override("font_color", Color(0.72, 0.80, 0.95))
 	mode_l.add_theme_font_size_override("font_size", 16)
-	mode_l.add_theme_color_override("font_color", Color("#63D47F") if p2p else Color(0.72, 0.80, 0.95))
 	mode_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ping_bar.add_child(mode_l)
 	_mode_lbl = mode_l

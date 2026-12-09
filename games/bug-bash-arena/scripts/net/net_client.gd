@@ -43,6 +43,8 @@ var client_version: String = ""
 
 ## Testlerde gerçek soket yerine bellekteki FakeServer kullanılır.
 var fake_server: FakeServer = null
+## Testlerde aynı/farklı yerel ağ (ip_hash) simülasyonu için FakeServer'a gönderilen ağ kimliği.
+var fake_ip_hash: String = "local"
 
 ## Beklenmedik kopmada yeniden bağlanma ayarları (3 deneme, artan aralık).
 const MAX_RECONNECT_ATTEMPTS := 3
@@ -103,7 +105,7 @@ func is_ws_open() -> bool:
 func fetch_lobbies() -> void:
 	ensure_identity()
 	if fake_server != null:
-		var res := fake_server.list_lobbies()
+		var res := fake_server.list_lobbies(fake_ip_hash)
 		lobbies_listed.emit(res.get("lobbies", []))
 		return
 	_http_json(HTTPClient.METHOD_GET, base_url + "/api/lobbies", {}, func(code: int, data: Dictionary) -> void:
@@ -138,6 +140,8 @@ func create_lobby(opts: Dictionary) -> void:
 		"max_players": clampi(int(opts.get("max_players", 4)), 2, 4),
 		"arena": NetProtocol.local_arena_to_net(str(opts.get("arena", "hackathon"))),
 		"fill_bots": bool(opts.get("fill_bots", true)),
+		"lan_only": bool(opts.get("lan_only", false)),
+		"transport_order": NetProtocol.normalize_transport_order(opts.get("transport_order", NetProtocol.DEFAULT_TRANSPORT_ORDER)),
 		"v": effective_build_id(),
 	}
 	var pw := str(opts.get("password", ""))
@@ -145,7 +149,7 @@ func create_lobby(opts: Dictionary) -> void:
 		body["password"] = pw
 
 	if fake_server != null:
-		var res := fake_server.create_lobby(body)
+		var res := fake_server.create_lobby(body, fake_ip_hash)
 		host_key = str(res.get("host_key", ""))
 		lobby_created.emit(res)
 		return
@@ -322,8 +326,8 @@ func send_start() -> void:
 	send_raw(NetProtocol.msg_start())
 
 
-func send_start_p2p(tpf: int, d: int) -> void:
-	send_raw(NetProtocol.msg_start_p2p(tpf, d))
+func send_start_p2p(tpf: int, d: int, mode := "p2p") -> void:
+	send_raw(NetProtocol.msg_start_p2p(tpf, d, mode))
 
 
 func send_input(frame: int, cmds_encoded: Array, state_hash := "") -> void:

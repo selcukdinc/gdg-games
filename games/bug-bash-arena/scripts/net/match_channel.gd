@@ -109,6 +109,10 @@ class Host extends MatchChannel:
 	const CATCHUP_CHUNK := 250
 	## Sayfa yenileyen misafir maçın başından yetişebilsin: 10 dk geçmiş (tpf=1'de 36000 kare, ~2 MB)
 	const HISTORY_SECONDS := 600.0
+	## Sırasız kanal yedekliliği: her `fb` paketi son bu kadar kareyi taşır (1-3 paket kaybında 0 bekleme)
+	const REDUNDANT_FRAMES_TPF1 := 4
+	const REDUNDANT_FRAMES_TPF3 := 2
+	const NEED_DIRECT_MAX := 16
 
 	var authority: HostAuthority
 	var host_slot: int = 0
@@ -118,6 +122,8 @@ class Host extends MatchChannel:
 	var _aborted := false
 	## Yetişme parçaları: her _pump'ta misafir başına 1 parça (hepsi birden giderse WebRTC alma tamponu taşar). v1.2
 	var _catchup_q: Dictionary = {}  # misafir slot -> Array[Dictionary]
+	var _recent_frames: Array = []   # [[f, c], ...]
+	var _seen_in: Dictionary = {}    # misafir slot -> {frame: true}
 
 	func _init(start_msg: Dictionary, p_links: Dictionary) -> void:
 		host_slot = int(start_msg.get("host_slot", 0))
@@ -181,9 +187,14 @@ class Host extends MatchChannel:
 		authority.submit_input(host_slot, authority.next_frame(), cmds)
 		var fr := authority.finalize_next_frame()
 		stats["frames"] = int(stats["frames"]) + 1
-		var msg := {"t": "fr", "f": int(fr["f"]), "c": fr["c"]}
-		_broadcast(msg)
-		_queue(msg)
+		var f_num := int(fr["f"])
+		var f_cmds: Array = fr["c"]
+		var keep := REDUNDANT_FRAMES_TPF1 if authority.ticks_per_frame == 1 else REDUNDANT_FRAMES_TPF3
+		_recent_frames.append([f_num, f_cmds])
+		while _recent_frames.size() > keep:
+			_recent_frames.pop_front()
+		_broadcast_unreliable({"t": "fb", "b": _recent_frames.duplicate()})
+		_queue({"t": "fr", "f": f_num, "c": f_cmds})
 		_flush()   # yerel motor aynı tick'te koşsun (0 ağ gecikmesi)
 
 	func _pump() -> void:
@@ -209,15 +220,56 @@ class Host extends MatchChannel:
 			return
 		match str(msg.get("t", "")):
 			"in":
-				var r := authority.submit_input(slot, int(msg.get("f", -1)), msg.get("c", null))
-				if bool(r["accepted"]):
-					stats["accepted"] = int(stats["accepted"]) + 1
-				elif bool(r["late"]):
-					stats["late"] = int(stats["late"]) + 1
+				_submit_guest_input(slot, int(msg.get("f", -1)), msg.get("c", null))
+			"ib":
+				for item: Variant in msg.get("b", []):
+					if item is Array and (item as Array).size() >= 2:
+						_submit_guest_input(slot, int((item as Array)[0]), (item as Array)[1])
 			"h":
 				_check_hash(authority.submit_hash(slot, int(msg.get("f", -1)), str(msg.get("h", ""))))
+			"need":
+				_send_needed(slot, int(msg.get("from_f", 0)))
 			"hello":
 				_send_catchup(slot, int(msg.get("from_f", 0)))
+
+	func _submit_guest_input(slot: int, frame: int, raw_cmds: Variant) -> void:
+		if frame < 0:
+			return
+		if not _seen_in.has(slot):
+			_seen_in[slot] = {}
+		var seen: Dictionary = _seen_in[slot]
+		if seen.has(frame):
+			return
+		seen[frame] = true
+		if seen.size() > 64:
+			var cutoff := authority.next_frame() - 32
+			for k in seen.keys():
+				if int(k) < cutoff:
+					seen.erase(k)
+		var r := authority.submit_input(slot, frame, raw_cmds)
+		if bool(r["accepted"]):
+			stats["accepted"] = int(stats["accepted"]) + 1
+		elif bool(r["late"]):
+			stats["late"] = int(stats["late"]) + 1
+
+	func _send_needed(slot: int, from_f: int) -> void:
+		var link: NetLink = links.get(slot)
+		if link == null:
+			return
+		var cu := authority.get_catchup(-1, maxi(0, from_f))
+		if not bool(cu.get("ok", false)):
+			link.send({"t": "abort", "reason": "too_late"})
+			return
+		var frames: Array = cu["frames"]
+		if frames.is_empty():
+			return
+		if frames.size() <= NEED_DIRECT_MAX:
+			var bundle: Array = []
+			for fr: Dictionary in frames:
+				bundle.append([int(fr["f"]), fr["c"]])
+			link.send({"t": "fb", "b": bundle})
+			return
+		_send_catchup(slot, from_f)
 
 	func _send_catchup(slot: int, from_f: int) -> void:
 		var link: NetLink = links.get(slot)
@@ -267,6 +319,10 @@ class Host extends MatchChannel:
 		for link: NetLink in links.values():
 			link.send(msg)
 
+	func _broadcast_unreliable(msg: Dictionary) -> void:
+		for link: NetLink in links.values():
+			link.send_unreliable(msg)
+
 	func late_ratio() -> float:
 		var total := int(stats["late"]) + int(stats["accepted"])
 		return 0.0 if total == 0 else float(stats["late"]) / float(total)
@@ -287,15 +343,22 @@ class Guest extends MatchChannel:
 	var host_timeout_ms := 30000
 	## Bağlantı koptuktan / yeni kurulmadan bu kadar süre içinde yeni bağlantı gelmezse maç biter. T-80
 	var relink_timeout_ms := 30000
+	const REDUNDANT_INPUTS := 3
+	const GAP_NEED_DELAY_MS := 35
+	const NEED_COOLDOWN_MS := 80
 	var link: NetLink = null
 	var host_slot := 0
 	var _last_fr_ms := -1
-	var _next_need_f := 0           # kesintisiz alınan karelerden sonraki ilk eksik kare (hello buradan ister)
-	var _max_fr_f := -1             # canlı "fr" ile gelen en büyük kare
+	var _next_need_f := 0           # kesintisiz alınan karelerden sonraki ilk eksik kare (hello/need buradan ister)
+	var _max_fr_f := -1             # canlı "fr"/"fb" ile gelen en büyük kare
 	var _waiting_since_ms := -1     # bağlantı yok / yetişme bekleniyor
 	var _hello_at_ms := -1
 	var _catching_up := false
 	var _ended := false
+	var _recent_inputs: Array = []  # [[f, c], ...]
+	var _got_frames: Dictionary = {}
+	var _gap_since_ms := -1
+	var _last_need_ms := -1
 	## Testler için sanal saat ({"ms": int}); boşsa gerçek saat
 	var clock: Dictionary = {}
 
@@ -323,6 +386,10 @@ class Guest extends MatchChannel:
 		_waiting_since_ms = -1
 		if rejoin:
 			_catching_up = true
+			_recent_inputs.clear()
+			_got_frames.clear()
+			_gap_since_ms = -1
+			_last_need_ms = -1
 			_send_hello()
 
 	func _detach() -> void:
@@ -347,8 +414,14 @@ class Guest extends MatchChannel:
 			return
 		if state_hash != "":
 			link.send({"t": "h", "f": frame, "h": state_hash})
+			return
+		if not _recent_inputs.is_empty() and int((_recent_inputs[_recent_inputs.size() - 1] as Array)[0]) == frame:
+			_recent_inputs[_recent_inputs.size() - 1] = [frame, cmds]
 		else:
-			link.send({"t": "in", "f": frame, "c": cmds})
+			_recent_inputs.append([frame, cmds])
+			while _recent_inputs.size() > REDUNDANT_INPUTS:
+				_recent_inputs.pop_front()
+		link.send_unreliable({"t": "ib", "b": _recent_inputs.duplicate()})
 
 	func _pump() -> void:
 		if link != null:
@@ -362,6 +435,10 @@ class Guest extends MatchChannel:
 			return
 		if _catching_up and now - _hello_at_ms > 1000:
 			_send_hello()   # hello ya da catchup kaybolduysa (bağlantı yeni açıldı) tekrar iste
+		if not _catching_up and _gap_since_ms >= 0 and now - _gap_since_ms >= GAP_NEED_DELAY_MS \
+				and (_last_need_ms < 0 or now - _last_need_ms >= NEED_COOLDOWN_MS):
+			_last_need_ms = now
+			link.send({"t": "need", "from_f": _next_need_f})
 		if not _catching_up and host_silent_ms() > host_timeout_ms:
 			_end("host_left")
 
@@ -381,15 +458,35 @@ class Guest extends MatchChannel:
 		if link == null:
 			_end("host_left")
 
+	func _handle_frame(f: int, c: Variant) -> void:
+		if not (c is Array):
+			return
+		_last_fr_ms = _now()
+		_max_fr_f = maxi(_max_fr_f, f)
+		if not _catching_up:
+			if f < _next_need_f or _got_frames.has(f):
+				return
+			if f == _next_need_f:
+				_next_need_f += 1
+				while _got_frames.has(_next_need_f):
+					_got_frames.erase(_next_need_f)
+					_next_need_f += 1
+				if _got_frames.is_empty():
+					_gap_since_ms = -1
+			else:
+				_got_frames[f] = true
+				if _gap_since_ms < 0:
+					_gap_since_ms = _now()
+		_queue({"t": "fr", "f": f, "c": c})
+
 	func _on_msg(msg: Dictionary) -> void:
 		match str(msg.get("t", "")):
+			"fb":
+				for item: Variant in msg.get("b", []):
+					if item is Array and (item as Array).size() >= 2:
+						_handle_frame(int((item as Array)[0]), (item as Array)[1])
 			"fr":
-				_last_fr_ms = _now()
-				var f := int(msg.get("f", 0))
-				_max_fr_f = maxi(_max_fr_f, f)
-				if not _catching_up and f <= _next_need_f:
-					_next_need_f = maxi(_next_need_f, f + 1)
-				_queue(msg)
+				_handle_frame(int(msg.get("f", 0)), msg.get("c", []))
 			"catchup":
 				var frames: Array = msg.get("frames", [])
 				var from_f := int(msg.get("from_f", 0))
@@ -403,6 +500,8 @@ class Guest extends MatchChannel:
 					# yetişme bitti; yetişme sırasında gelen canlı kareler de artık kesintisiz
 					_catching_up = false
 					_next_need_f = maxi(_next_need_f, _max_fr_f + 1)
+					_got_frames.clear()
+					_gap_since_ms = -1
 				_queue(msg)
 			"left":
 				_queue(msg)

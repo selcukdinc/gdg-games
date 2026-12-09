@@ -8,6 +8,7 @@ import { FrameBuffer, validateFrameCmds, type CatchupLeftEvent } from "./frame.j
 import {
   AUTH_TIMEOUT_MS,
   AVATAR_COOLDOWN_MS,
+  DEFAULT_TRANSPORT_ORDER,
   EmojiRateLimiter,
   FRAME_INTERVAL_MS,
   IDLE_TIMEOUT_MS,
@@ -22,9 +23,11 @@ import {
   isMessageWithinSigLimit,
   isSigPairAllowed,
   validateSigMessage,
+  validateModifiers,
+  validateTransportOrder,
   SIG_MAX_PER_WINDOW,
   SIG_WINDOW_MS,
-  parseP2PStart,
+  parseDirectStart,
   isMessageWithinSizeLimit,
   isValidArena,
   isValidClientId,
@@ -254,21 +257,26 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
         return;
       }
       this.pingSeq += 1;
-      const n = this.pingSeq;
-      const now = Date.now();
-      for (const [cid, ws] of this.socketsByClientId.entries()) {
-        this.pendingPings.set(cid, { n, sentAt: now });
-        this.sendJson(ws, { t: "ping", n });
+      const inP2pMatch = this.p2pMatch && this.machine.state === "playing";
+      if (!inP2pMatch || this.pingSeq % 8 === 0) {
+        const n = this.pingSeq;
+        const now = Date.now();
+        for (const [cid, ws] of this.socketsByClientId.entries()) {
+          this.pendingPings.set(cid, { n, sentAt: now });
+          this.sendJson(ws, { t: "ping", n });
+        }
       }
       // T-74: P2P maçta kare zamanlayıcısı yok; kopuş toleransı burada (1 sn) işlenir.
       // T-80: P2P maçta bot devrine ev sahibi karar verir (30 sn); DO slotu süresiz ayırır, yalnız herkes gidince maçı bitirir.
-      if (this.p2pMatch && this.machine.state === "playing" && this.machine.connectedCount === 0) {
+      if (inP2pMatch && this.machine.connectedCount === 0) {
         this.machine.endMatch();
         this.p2pMatch = false;
         void this.syncIndex();
       }
-      // NETWORK §4: lobby broadcast every 1s for ping updates
-      this.broadcastLobbyState();
+      // P2P/LAN maç sırasında WS lobi yayınını 8 sn'ye düşür (mobilde 1 Hz JSON yükü oluşturmasın)
+      if (!inP2pMatch || this.pingSeq % 8 === 0) {
+        this.broadcastLobbyState();
+      }
       // Heartbeat LobbyIndex every 60s so active lobbies and WS quota entries stay fresh
       if (this.pingSeq % 60 === 0) {
         void this.syncIndex();
@@ -507,6 +515,8 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
         max_players: s.max_players,
         state: s.state,
         arena: s.arena,
+        lan_only: s.lan_only,
+        transport_order: s.transport_order,
       });
     }
 
@@ -834,6 +844,29 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
             patch.password_hash = await hashPassword(parsed.password, salt);
           }
         }
+        if (parsed.lan_only !== undefined) {
+          if (typeof parsed.lan_only !== "boolean") {
+            this.sendErr(ws, "bad_msg", "lan_only boolean olmalı");
+            return;
+          }
+          patch.lan_only = parsed.lan_only;
+        }
+        if (parsed.transport_order !== undefined) {
+          const order = validateTransportOrder(parsed.transport_order);
+          if (!order) {
+            this.sendErr(ws, "bad_msg", "Geçersiz bağlantı öncelik listesi");
+            return;
+          }
+          patch.transport_order = order;
+        }
+        if (parsed.modifiers !== undefined) {
+          const mods = validateModifiers(parsed.modifiers);
+          if (!mods) {
+            this.sendErr(ws, "bad_msg", "Geçersiz oyun modifikatörleri");
+            return;
+          }
+          patch.modifiers = mods;
+        }
 
         const res = this.machine.updateSettings(clientId, patch);
         if (!res.ok) {
@@ -880,6 +913,14 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
       }
 
       case "start": {
+        const allowedOrder = this.machine.config.transport_order ?? DEFAULT_TRANSPORT_ORDER;
+        const direct = parseDirectStart(parsed);
+        const requestedMode = direct ? direct.mode : "relay";
+        if (!allowedOrder.includes(requestedMode)) {
+          this.sendErr(ws, "bad_msg", `Seçilen bağlantı modu (${requestedMode}) bu lobide etkin değil`);
+          return;
+        }
+
         const seedBuf = new Uint32Array(1);
         crypto.getRandomValues(seedBuf);
         const seed = seedBuf[0];
@@ -891,16 +932,15 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
         }
 
         this.stopFrameTimer();
-        const p2p = parseP2PStart(parsed);
-        if (p2p) {
-          // Ev sahibi otoritesi: seed ve slotları yine DO üretir (ev sahibi seed seçemez).
+        if (direct) {
+          // Ev sahibi otoritesi (LAN veya P2P): seed ve slotları yine DO üretir (ev sahibi seed seçemez).
           const host = this.machine.getPlayer(clientId);
           const payload = {
             ...res.payload,
-            mode: "p2p" as const,
+            mode: direct.mode,
             host_slot: host ? host.slot : 0,
-            ticks_per_frame: p2p.tpf,
-            input_delay: p2p.d,
+            ticks_per_frame: direct.tpf,
+            input_delay: direct.d,
           };
           this.machine.lastStartPayload = payload;
           this.p2pMatch = true;

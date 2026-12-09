@@ -467,3 +467,45 @@ func test_random_play_always_finishes_round_and_is_deterministic() -> void:
 		assert_true(ended[0], "tur bitmeli")
 		results.append([winner[0], g.time_left(), g.bombs().size()])
 	assert_eq(results[0], results[1], "aynı seed + aynı komutlar = aynı sonuç")
+
+
+# ---------------------------------------------------------------- v2.0 patlama & kutu arkası koruma
+
+func test_crate_absorbs_blast_player_behind_pressing_against_crate_survives() -> void:
+	# Bomba (2,1) menzil 4, kutu (4,1), P1 kutunun arkasında (5,1) kutuya yaslanıyor.
+	# Kutu patlamayı emer: (4,1) hücresine ölümcül ateş yazılmaz, P1 hayatta kalır.
+	gs._tiles[1 * W + 4] = GameState.Tile.CRATE
+	_p(0).pos = Vector2(2, 1)
+	_p(0).stats["range"] = 4
+	_p(1).pos = Vector2(5, 1)
+	gs.step(T, _cmd(Vector2i.ZERO, true, false, 0))
+	_p(0).pos = Vector2(1, 5)   # P0 uzaklaşır
+	_run(2.7, _cmd(Vector2i(-1, 0), false, false, 1))
+	assert_eq(gs.tile_at(Vector2i(4, 1)), GameState.Tile.EMPTY, "kutu kırılmalı")
+	assert_true(_p(1).alive, "kutunun arkasındaki oyuncu patlamadan ölmemeli")
+
+
+func test_chained_bombs_do_not_pierce_broken_crate_shield() -> void:
+	# İki zincirleme bomba: (2,1) ve (1,1), kutu (4,1), P1 (5,1)'de.
+	# Birinci bomba kutuyu kırar; 0.06 sn sonra patlayan ikinci bomba kırılan kutuyu delip geçemez.
+	gs._tiles[1 * W + 4] = GameState.Tile.CRATE
+	_p(0).stats["max_bombs"] = 3
+	_p(0).stats["range"] = 6
+	_p(0).pos = Vector2(2, 1)
+	gs.step(T, _cmd(Vector2i.ZERO, true, false, 0))
+	_p(0).pos = Vector2(1, 1)
+	gs.step(T, _cmd(Vector2i.ZERO, true, false, 0))
+	_p(0).pos = Vector2(1, 5)
+	_p(1).pos = Vector2(5, 1)
+	_run(2.9)
+	assert_eq(gs.tile_at(Vector2i(4, 1)), GameState.Tile.EMPTY)
+	assert_true(_p(1).alive, "zincirleme ikinci bomba kırılan kutunun arkasındaki oyuncuyu vurmamalı")
+
+
+func test_fire_inner_hitbox_hits_player_overlapping_explosion() -> void:
+	# P1'in merkezi (2.40, 1.0) → roundi = 2 olsa da gövdesi (3,1) ateş hücresinin içinde.
+	_p(0).pos = Vector2(1, 5)
+	_p(1).pos = Vector2(2.40, 1.0)
+	gs._fire[Vector2i(3, 1)] = {"t": 0.4, "owner": 0}
+	gs.step(T, [])
+	assert_false(_p(1).alive, "alevin içine taşan oyuncu hasar almalı")

@@ -1,6 +1,8 @@
 ## WebRTC DataChannel NetLink (T-75). Yalnız tarayıcıda (web şablonunda module_webrtc_enabled=yes).
 ## WebRTC sınıflarına ClassDB ile erişilir: modülsüz şablonda bu betik yine derlenir, is_supported() false döner.
-## Teklifi her zaman ev sahibi yapar (glare yok). Tek kanal "lk": negotiated id 1, sıralı + güvenilir (v1).
+## Teklifi her zaman ev sahibi yapar (glare yok).
+## İki kanal: "ctl" (id 1, sıralı + güvenilir: catchup/need/hash/left/abort) ve
+## "lk_u" (id 2, sırasız + maxRetransmits=0: kare/girdi paketleri ve ping — head-of-line blocking yok).
 class_name RtcLink
 extends NetLink
 
@@ -14,10 +16,14 @@ const CH_OPEN := 1
 const CH_CLOSED := 3
 ## TURN üzerinden (özellikle TCP/TLS 443) kurulum daha uzun sürebilir
 const CONNECT_TIMEOUT_MS := 15000
+## LAN (yalnız host/mDNS adayları): aynı yerel ağda <500 ms'de kurulur; 4 sn içinde olmazsa sonraki taşımaya geçilir
+const LAN_CONNECT_TIMEOUT_MS := 4000
 
 var offerer := false
+var lan_only := false
 var _pc: Object = null
 var _ch: Object = null
+var _ch_fast: Object = null
 var _open := false
 var _closed := false
 var _started_ms := 0
@@ -29,18 +35,28 @@ static func is_supported() -> bool:
 
 
 func kind() -> String:
-	return "rtc"
+	return "lan" if lan_only else "rtc"
+
+
+## Yalnız yerel ağ (host / mDNS) ICE adayı mı? (srflx / prflx / relay adayları LAN modunda elenir.)
+static func is_host_candidate(cand: String) -> bool:
+	var s := cand.strip_edges()
+	if s.is_empty():
+		return true   # end-of-candidates
+	return s.find(" typ host") >= 0
 
 
 ## relay_only: yalnız TURN adayları (iceTransportPolicy "relay"); ?net=turn tanı/test bayrağı.
-func start(p_offerer: bool, ice_servers: Array = DEFAULT_ICE, relay_only := false) -> bool:
+## p_lan_only: STUN/TURN kapalı (iceServers: []) ve yalnız host ICE adayları kabul edilir.
+func start(p_offerer: bool, ice_servers: Array = DEFAULT_ICE, relay_only := false, p_lan_only := false) -> bool:
 	offerer = p_offerer
+	lan_only = p_lan_only
 	_started_ms = Time.get_ticks_msec()
 	_pc = ClassDB.instantiate("WebRTCPeerConnection")
 	if _pc == null:
 		return false
-	var cfg := {"iceServers": ice_servers}
-	if relay_only:
+	var cfg := {"iceServers": [] if lan_only else ice_servers}
+	if relay_only and not lan_only:
 		cfg["iceTransportPolicy"] = "relay"
 	if int(_pc.call("initialize", cfg)) != OK:
 		return false
@@ -49,6 +65,7 @@ func start(p_offerer: bool, ice_servers: Array = DEFAULT_ICE, relay_only := fals
 	_ch = _pc.call("create_data_channel", "lk", {"negotiated": true, "id": 1})
 	if _ch == null:
 		return false
+	_ch_fast = _pc.call("create_data_channel", "lk_u", {"negotiated": true, "id": 2, "ordered": false, "maxRetransmits": 0})
 	if offerer:
 		_pc.call("create_offer")
 	return true
@@ -62,6 +79,8 @@ func _on_sdp(type: String, sdp: String) -> void:
 
 
 func _on_ice(media: String, index: int, cand: String) -> void:
+	if lan_only and not is_host_candidate(cand):
+		return
 	sig_out.emit("ice", JSON.stringify({"m": media, "i": index, "c": cand}))
 
 
@@ -76,7 +95,10 @@ func apply_sig(kind_: String, data: String) -> void:
 			var v: Variant = JSON.parse_string(data)
 			if v is Dictionary:
 				var d: Dictionary = v
-				_pc.call("add_ice_candidate", str(d.get("m", "")), int(d.get("i", 0)), str(d.get("c", "")))
+				var cand := str(d.get("c", ""))
+				if lan_only and not is_host_candidate(cand):
+					return
+				_pc.call("add_ice_candidate", str(d.get("m", "")), int(d.get("i", 0)), cand)
 		"bye":
 			close()
 
@@ -102,11 +124,18 @@ func poll() -> void:
 	elif ch_state == CH_CLOSED and _open:
 		_finish("channel_closed")
 		return
-	if not _open and Time.get_ticks_msec() - _started_ms > CONNECT_TIMEOUT_MS:
+	var timeout_ms := LAN_CONNECT_TIMEOUT_MS if lan_only else CONNECT_TIMEOUT_MS
+	if not _open and Time.get_ticks_msec() - _started_ms > timeout_ms:
 		_finish("timeout")
 		return
-	while _open and int(_ch.call("get_available_packet_count")) > 0:
-		var pkt: PackedByteArray = _ch.call("get_packet")
+	_drain_channel(_ch)
+	if _ch_fast != null and int(_ch_fast.call("get_ready_state")) == CH_OPEN:
+		_drain_channel(_ch_fast)
+
+
+func _drain_channel(ch: Object) -> void:
+	while _open and ch != null and int(ch.call("get_available_packet_count")) > 0:
+		var pkt: PackedByteArray = ch.call("get_packet")
 		var msg := NetLink._decode(pkt.get_string_from_utf8())
 		if not msg.is_empty():
 			message.emit(msg)
@@ -115,6 +144,13 @@ func poll() -> void:
 func send(msg: Dictionary) -> void:
 	if _open and _ch != null:
 		_ch.call("put_packet", JSON.stringify(msg).to_utf8_buffer())
+
+
+func send_unreliable(msg: Dictionary) -> void:
+	if _open and _ch_fast != null and int(_ch_fast.call("get_ready_state")) == CH_OPEN:
+		_ch_fast.call("put_packet", JSON.stringify(msg).to_utf8_buffer())
+		return
+	send(msg)
 
 
 func close() -> void:
@@ -129,10 +165,13 @@ func _finish(reason: String) -> void:
 		return
 	_closed = true
 	_open = false
+	if _ch_fast != null:
+		_ch_fast.call("close")
 	if _ch != null:
 		_ch.call("close")
 	if _pc != null:
 		_pc.call("close")
+	_ch_fast = null
 	_ch = null
 	_pc = null
 	closed.emit(reason)

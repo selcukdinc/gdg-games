@@ -44,6 +44,34 @@ Girdileri toplayıp kareyi "kesinleştiren" bir otorite vardır; iki mod:
 
 Yeni bir oyun eklemek için [CONTRIBUTING.md](CONTRIBUTING.md) dosyasına bakın.
 
+## v2.0 — Merge Conflict Kapak, Oyun Modları ve Özellikler (GIF'lerle)
+
+![Merge Conflict v2.0 Kapak](games/bug-bash-arena/thumb.webp)
+
+v2.0 ile birlikte **4 yenilenmiş 3D GDG maskotu** (Dash, Android, Firebase Alev Robotu, Google Meet Kamera Karakteri), **2 yeni temalı arena** (Yılbaşı Diyarı & Magma Çekirdeği), **stüdyo kalitesinde dinamik müzikler** ve her haritada lobi sahibinin özgürce kombinleyebildiği **6 oyun modu** eklendi:
+
+| Elektrik Kesintisi *(Fener Görüşü + Akustik Ses)* | Bellek Sızıntısı *(Kırmızı Yanıp Kaybolan Kareler)* |
+| --- | --- |
+| ![Elektrik Kesintisi](site/assets/img/modes/mode_blackout.gif) | ![Bellek Sızıntısı](site/assets/img/modes/mode_memory_leak.gif) |
+| Çoklu ekranda (LAN/Online) yalnızca kendi fenerinin aydınlattığı alanı görürsün. Uzak patlamalar kutular varken boğuk ve kısık gelir; kutular kırıldıkça ses koridorları açılır. | Rastgele kareler kırmızı yanıp sönerek uyarır, ardından geçici olarak boşluğa/lava/buza açılır. Üstünde kalan oyuncu kalkanı olsa bile düşerek elenir. |
+
+| DDoS Fırtınası *(Gökten Düşen Bombalar)* | Duvar Daralması *(Sudden Death)* |
+| --- | --- |
+| ![DDoS Fırtınası](site/assets/img/modes/mode_ddos_storm.gif) | ![Duvar Daralması](site/assets/img/modes/mode_sudden_death.gif) |
+| Kutuların yarısından fazlası patladığında duvar daralmasından önce uyarı halkalarıyla gökten rastgele aktif bombalar yağar. | Son 30 saniyede ağır sunucu kasaları dıştan içe doğru sarmal olarak iner. Lobi ayarından kapatılabilir. |
+
+| Overclock *(Hızlı Başlangıç)* | Kaos Kutuları *(Loot Fiesta)* |
+| --- | --- |
+| ![Overclock](site/assets/img/modes/mode_overclock.gif) | ![Kaos Kutuları](site/assets/img/modes/mode_loot_fiesta.gif) |
+| Tüm oyuncular ekstra hız, 2 bomba ve 2 menzil ile maça başlar. | Kırılan kutulardan %80 oranla güçlendirme düşer. |
+
+### Temel Savaş, Kutu Koruması ve Kalkanlar
+
+![Temel Savaş ve Kutu Koruması](site/assets/img/modes/feature_combat.gif)
+
+- **Kutu Koruması:** Kırılan kutu patlamayı emer ve arkasındaki oyuncuyu (zincirleme ikinci patlama dahil) korur.
+- **Güçlendirmeler:** Menzil (`range`), Çoklu Bomba (`batch`), Hız (`cache`), Bomba Tekmeleme (`push`), Tek Patlama Kalkanı (`firewall`), Uzaktan Patlatma (`deploy`) ve Ters Kontrol (`hotfix`).
+
 ## Ekran görüntüleri
 
 | Ana Menü | Oyuncu / Bot Seçimi |
