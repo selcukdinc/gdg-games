@@ -11,6 +11,26 @@ const ARENAS := {
 	"arn_winter": "Yılbaşı Diyarı",
 	"arn_core": "Magma Çekirdeği",
 }
+const NORMAL_LAYOUTS := {
+	"classic": "Klasik Izgara",
+	"plaza": "Merkez Meydan",
+	"labyrinth": "Koridor Labirent",
+	"islands": "Dört Ada / Köprü",
+	"random": "Rastgele Şekil",
+}
+const ADVENTURE_LAYOUTS := {
+	"dungeon_corridors": "Koridor Zindanı",
+	"dungeon_rooms": "Odalı Labirent",
+	"dungeon_caverns": "Mağara / Adalar",
+	"random": "Rastgele Zindan",
+}
+const ADV_EVENT_ORDER := ["adv_terminals", "adv_king_mech", "adv_rogue_bug", "adv_short_circuit"]
+const ADV_EVENT_META := {
+	"adv_terminals": {"name": "Gizli Terminaller", "short": "Duvardaki panele E ile etkileş (radar/ödül)"},
+	"adv_king_mech": {"name": "Arena Kralı Aracı", "short": "Zırh + karanlıkta radar + uzak bomba atışı"},
+	"adv_rogue_bug": {"name": "Gezgin Rogue Bug", "short": "Koridorlarda devriye gezen sürpriz tehlike"},
+	"adv_short_circuit": {"name": "Kısa Devre Kapısı", "short": "Geçici olarak kilitlenen koridor bariyeri"},
+}
 const LEVEL_NAMES := ["Kolay", "Orta", "Zor"]
 const MODIFIER_ORDER := ["blackout", "memory_leak", "ddos_storm", "sudden_death", "overclock", "loot_fiesta"]
 const MODIFIER_META := {
@@ -32,6 +52,13 @@ static var modifiers: Dictionary = {
 	"sudden_death": true,
 	"overclock": false,
 	"loot_fiesta": false,
+	"adventure": false,
+	"layout": "classic",
+	"adv_events": true,
+	"adv_terminals": true,
+	"adv_king_mech": true,
+	"adv_rogue_bug": true,
+	"adv_short_circuit": true,
 }
 
 
@@ -43,11 +70,31 @@ static func default_modifiers() -> Dictionary:
 		"sudden_death": true,
 		"overclock": false,
 		"loot_fiesta": false,
+		"adventure": false,
+		"layout": "classic",
+		"adv_events": true,
+		"adv_terminals": true,
+		"adv_king_mech": true,
+		"adv_rogue_bug": true,
+		"adv_short_circuit": true,
 	}
+
+
+static func layout_label(key: String) -> String:
+	if NORMAL_LAYOUTS.has(key):
+		return str(NORMAL_LAYOUTS[key])
+	if ADVENTURE_LAYOUTS.has(key):
+		return str(ADVENTURE_LAYOUTS[key])
+	return "Klasik Izgara"
 
 
 static func format_active_modifiers(mods: Dictionary) -> String:
 	var labels: Array = []
+	if bool(mods.get("adventure", false)):
+		labels.append("Macera")
+	var lay := str(mods.get("layout", "classic"))
+	if lay != "" and lay != "classic":
+		labels.append(layout_label(lay))
 	for k: String in MODIFIER_ORDER:
 		var def_val := (k == "sudden_death")
 		var on := bool(mods.get(k, def_val))

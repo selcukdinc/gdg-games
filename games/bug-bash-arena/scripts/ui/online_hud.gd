@@ -320,7 +320,7 @@ func _player_screen_pos(slot: int) -> Vector2:
 		var players := _state.players()
 		if slot >= 0 and slot < players.size():
 			var p: PlayerState = players[slot]
-			var world_pos := GameState.cell_to_world(p.pos) + Vector3(0, 1.8, 0)
+			var world_pos := _state.to_world(p.pos) + Vector3(0, 1.8, 0)
 			return _view.camera.unproject_position(world_pos)
 	return get_viewport().get_visible_rect().size * 0.5
 

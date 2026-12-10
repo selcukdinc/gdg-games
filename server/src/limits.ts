@@ -124,9 +124,26 @@ export const MODIFIER_KEYS = [
   "sudden_death",
   "overclock",
   "loot_fiesta",
+  "adventure",
+  "adv_events",
+  "adv_terminals",
+  "adv_king_mech",
+  "adv_rogue_bug",
+  "adv_short_circuit",
 ] as const;
 export type ModifierKey = (typeof MODIFIER_KEYS)[number];
-export type MatchModifiers = Record<ModifierKey, boolean>;
+export const VALID_LAYOUTS = [
+  "classic",
+  "plaza",
+  "labyrinth",
+  "islands",
+  "dungeon_corridors",
+  "dungeon_rooms",
+  "dungeon_caverns",
+  "random",
+] as const;
+export type MapLayout = (typeof VALID_LAYOUTS)[number];
+export type MatchModifiers = Record<ModifierKey, boolean> & { layout: MapLayout };
 export const DEFAULT_MODIFIERS: MatchModifiers = {
   blackout: false,
   memory_leak: false,
@@ -134,6 +151,13 @@ export const DEFAULT_MODIFIERS: MatchModifiers = {
   sudden_death: true,
   overclock: false,
   loot_fiesta: false,
+  adventure: false,
+  layout: "classic",
+  adv_events: true,
+  adv_terminals: true,
+  adv_king_mech: true,
+  adv_rogue_bug: true,
+  adv_short_circuit: true,
 };
 
 export function validateModifiers(raw: unknown): MatchModifiers | null {
@@ -143,6 +167,13 @@ export function validateModifiers(raw: unknown): MatchModifiers | null {
   const obj = raw as Record<string, unknown>;
   const out: MatchModifiers = { ...DEFAULT_MODIFIERS };
   for (const [k, v] of Object.entries(obj)) {
+    if (k === "layout") {
+      if (typeof v !== "string" || !(VALID_LAYOUTS as readonly string[]).includes(v)) {
+        return null;
+      }
+      out.layout = v as MapLayout;
+      continue;
+    }
     if (!(MODIFIER_KEYS as readonly string[]).includes(k) || typeof v !== "boolean") {
       return null;
     }

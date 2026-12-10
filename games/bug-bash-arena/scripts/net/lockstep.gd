@@ -83,7 +83,10 @@ func setup_from_start(start_msg: Dictionary, p_local_slot: int) -> void:
 	var raw_mods: Variant = start_msg.get("modifiers", {})
 	if raw_mods is Dictionary:
 		for k: String in (raw_mods as Dictionary).keys():
-			cfg.modifiers[k] = bool((raw_mods as Dictionary)[k])
+			if k == "layout":
+				cfg.modifiers[k] = str((raw_mods as Dictionary)[k])
+			else:
+				cfg.modifiers[k] = bool((raw_mods as Dictionary)[k])
 	state = GameState.new(cfg)
 
 	for entry: Dictionary in slots_info:
@@ -367,8 +370,8 @@ static func compute_state_hash(gs: GameState) -> String:
 	h = _fnv_int(h, roundi(gs.time_left() * 1000.0))
 	h = _fnv_int(h, 1 if gs.is_sudden_death() else 0)
 
-	for y in GameState.H:
-		for x in GameState.W:
+	for y in gs.grid_h:
+		for x in gs.grid_w:
 			var cell := Vector2i(x, y)
 			h = _fnv_int(h, gs.tile_at(cell))
 			var pwr := gs.powerup_at(cell)

@@ -223,7 +223,7 @@ func play(ctx: Dictionary) -> void:
 		for rm in ribbon_meshes:
 			if is_instance_valid(rm):
 				rm.set_instance_shader_parameter("dissolve", v)
-	, 0.0, 1.0, 0.34).set_delay(0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	, 0.0, 1.0, 0.24).set_delay(0.32).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	rtw.chain().tween_callback(func():
 		for piv in arm_pivots:
 			if is_instance_valid(piv):
@@ -250,9 +250,9 @@ func play(ctx: Dictionary) -> void:
 		var is_c := puff.material_override == _center_puff_mat
 		var peak := Vector3(1.18, 1.05, 1.18) if is_c else Vector3(1.02, 0.82, 1.02)
 		ptw.tween_property(puff, "scale", peak, 0.06).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		ptw.tween_property(puff, "position:y", puff.position.y + 0.14, 0.46)
-		ptw.tween_property(puff, "scale", Vector3.ONE * 0.04, 0.32).set_delay(0.18).set_trans(Tween.TRANS_QUAD)
-		ptw.tween_property(puff, "transparency", 1.0, 0.28).set_delay(0.22)
+		ptw.tween_property(puff, "position:y", puff.position.y + 0.14, 0.56)
+		ptw.tween_property(puff, "scale", Vector3.ONE * 0.06, 0.24).set_delay(0.34).set_trans(Tween.TRANS_QUAD)
+		ptw.tween_property(puff, "transparency", 1.0, 0.22).set_delay(0.36)
 	ptw.chain().tween_callback(func():
 		for puff in puffs:
 			if is_instance_valid(puff):

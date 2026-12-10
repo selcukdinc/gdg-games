@@ -68,6 +68,7 @@ var _escaping := false   # son plan bir kaçış planı mı
 var _kick_spent := 0.0     # bu tekmeleme denemesinde harcanan süre
 var _kick_last := -99.0
 var _opening_bombs := 0   # bu turda koyduğum bomba sayısı (açılış istisnası için)
+var _grid_w: int = GameState.W
 
 
 func _init(p_slot: int, p_level: int, p_seed: int = 0) -> void:
@@ -82,6 +83,7 @@ func _init(p_slot: int, p_level: int, p_seed: int = 0) -> void:
 
 
 func command(state: GameState) -> PlayerCommand:
+	_grid_w = state.grid_w
 	var cmd := PlayerCommand.new()
 	var p: PlayerState = state.players()[slot]
 	if not p.alive or state.phase() != GameState.Phase.PLAYING:
@@ -126,7 +128,7 @@ func _clear_plan() -> void:
 # ------------------------------------------------------------------ algı
 
 func _idx(c: Vector2i) -> int:
-	return c.y * GameState.W + c.x
+	return c.y * _grid_w + c.x
 
 
 ## Tehlike haritası + sudden death'te yakında inecek kasalar
@@ -436,7 +438,7 @@ func _bomb_sites(state: GameState, p: PlayerState, my: Vector2i, search: Diction
 func _dig_bias(state: GameState, from: Vector2i, c: Vector2i) -> float:
 	if HARD_SURVIVE != 1 or level != Level.HARD or not state.is_sudden_death():
 		return 1.0
-	var mid := Vector2i(GameState.W / 2, GameState.H / 2)
+	var mid := Vector2i(state.grid_w / 2, state.grid_h / 2)
 	var gain := (absi(from.x - mid.x) + absi(from.y - mid.y)) - (absi(c.x - mid.x) + absi(c.y - mid.y))
 	return maxf(0.2, 1.0 + HARD_DIG * float(gain))
 

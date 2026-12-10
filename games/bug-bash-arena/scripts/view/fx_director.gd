@@ -161,29 +161,44 @@ func _on_explosion_started(bomb_id: int, center: Vector2i, cells: Array) -> void
 	if fuse and is_instance_valid(fuse):
 		fuse.call("stop")
 	_fuse_fx.erase(bomb_id)
+	# Elektrik Kesintisi: uzaktaki patlamaların alev görseli çizilmez (yalnız yakın mesafe <= 5.0 blok)
+	if _state != null and _state.config.has_mod("blackout") and is_instance_valid(_view):
+		var near := false
+		var hslots: Dictionary = _view.get("human_slots") if _view.get("human_slots") is Dictionary else {}
+		var ids: Array = hslots.keys()
+		if ids.is_empty():
+			ids = [0]
+		for pid in ids:
+			if int(pid) < _state.players().size():
+				var lp: PlayerState = _state.players()[int(pid)]
+				if lp.pos.distance_to(Vector2(center)) <= 5.0:
+					near = true
+					break
+		if not near:
+			return
 	var world_cells: Array[Vector3] = []
 	for c: Vector2i in cells:
-		world_cells.append(GameState.cell_to_world(Vector2(c)))
-	_spawn("vfx_explosion", {"cells": world_cells, "center": GameState.cell_to_world(Vector2(center))})
+		world_cells.append(_state.to_world(Vector2(c)))
+	_spawn("vfx_explosion", {"cells": world_cells, "center": _state.to_world(Vector2(center))})
 	if not _reduced():
 		_shake = minf(1.0, _shake + SHAKE_EXPLOSION)
 
 
 func _on_crate_destroyed(cell: Vector2i) -> void:
-	_spawn("vfx_crate_break", {"center": GameState.cell_to_world(Vector2(cell))})
+	_spawn("vfx_crate_break", {"center": _state.to_world(Vector2(cell))})
 
 
 func _on_player_eliminated(id: int, cell: Vector2i, _by_id: int) -> void:
 	var color: Color = Assets.PLAYER_COLORS.get(ArenaView.PLAYER_MODELS[id], Color.WHITE)
-	_spawn("vfx_eliminate", {"center": GameState.cell_to_world(Vector2(cell)), "color": color})
+	_spawn("vfx_eliminate", {"center": _state.to_world(Vector2(cell)), "color": color})
 
 
 func _on_powerup_spawned(cell: Vector2i, kind: String) -> void:
-	_spawn("vfx_powerup_spawn", {"center": GameState.cell_to_world(Vector2(cell)), "kind": kind})
+	_spawn("vfx_powerup_spawn", {"center": _state.to_world(Vector2(cell)), "kind": kind})
 
 
 func _on_server_dropped(cell: Vector2i) -> void:
-	_spawn("vfx_server_drop", {"center": GameState.cell_to_world(Vector2(cell))})
+	_spawn("vfx_server_drop", {"center": _state.to_world(Vector2(cell))})
 	if not _reduced():
 		_shake = minf(1.0, _shake + 0.15)
 

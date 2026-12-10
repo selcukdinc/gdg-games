@@ -189,6 +189,49 @@ func _build() -> void:
 	mgrid.add_theme_constant_override("h_separation", 8)
 	mgrid.add_theme_constant_override("v_separation", 4)
 	_mods_panel.add_child(mgrid)
+	var send_all_mods := func() -> void:
+		if _syncing_mods_ui:
+			return
+		var cur_m: Dictionary = _lobby.get("modifiers", MatchSetup.default_modifiers())
+		var patch_mods := MatchSetup.default_modifiers()
+		for k in patch_mods.keys():
+			if cur_m.has(k):
+				patch_mods[k] = cur_m[k]
+		for mk: String in MatchSetup.MODIFIER_ORDER:
+			if _mod_checks.has(mk):
+				patch_mods[mk] = (_mod_checks[mk] as CheckButton).button_pressed
+		if _mod_checks.has("adventure"):
+			patch_mods["adventure"] = (_mod_checks["adventure"] as CheckButton).button_pressed
+		if _mod_checks.has("adv_events"):
+			patch_mods["adv_events"] = (_mod_checks["adv_events"] as CheckButton).button_pressed
+		for ek: String in MatchSetup.ADV_EVENT_ORDER:
+			if _mod_checks.has(ek):
+				patch_mods[ek] = (_mod_checks[ek] as CheckButton).button_pressed
+		_client.send_settings({"modifiers": patch_mods})
+
+	var adv_chk := CheckButton.new()
+	adv_chk.text = "Macera Modu (Zindan)"
+	adv_chk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	adv_chk.add_theme_font_size_override("font_size", 14)
+	adv_chk.toggled.connect(func(on: bool) -> void:
+		if _syncing_mods_ui:
+			return
+		if on and _mod_checks.has("blackout"):
+			_syncing_mods_ui = true
+			(_mod_checks["blackout"] as CheckButton).button_pressed = true
+			_syncing_mods_ui = false
+		send_all_mods.call())
+	mgrid.add_child(adv_chk)
+	_mod_checks["adventure"] = adv_chk
+
+	var adv_ev_chk := CheckButton.new()
+	adv_ev_chk.text = "Macera Olayları"
+	adv_ev_chk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	adv_ev_chk.add_theme_font_size_override("font_size", 14)
+	adv_ev_chk.toggled.connect(func(_on: bool) -> void: send_all_mods.call())
+	mgrid.add_child(adv_ev_chk)
+	_mod_checks["adv_events"] = adv_ev_chk
+
 	for mod_key: String in MatchSetup.MODIFIER_ORDER:
 		var meta: Dictionary = MatchSetup.MODIFIER_META[mod_key]
 		var chk := CheckButton.new()
@@ -196,15 +239,19 @@ func _build() -> void:
 		chk.tooltip_text = str(meta["short"])
 		chk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		chk.add_theme_font_size_override("font_size", 14)
-		chk.toggled.connect(func(_on: bool) -> void:
-			if _syncing_mods_ui:
-				return
-			var patch_mods := {}
-			for mk: String in MatchSetup.MODIFIER_ORDER:
-				patch_mods[mk] = (_mod_checks[mk] as CheckButton).button_pressed
-			_client.send_settings({"modifiers": patch_mods}))
+		chk.toggled.connect(func(_on: bool) -> void: send_all_mods.call())
 		mgrid.add_child(chk)
 		_mod_checks[mod_key] = chk
+	for ek: String in MatchSetup.ADV_EVENT_ORDER:
+		var emeta: Dictionary = MatchSetup.ADV_EVENT_META[ek]
+		var echk := CheckButton.new()
+		echk.text = str(emeta["name"])
+		echk.tooltip_text = str(emeta["short"])
+		echk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		echk.add_theme_font_size_override("font_size", 13)
+		echk.toggled.connect(func(_on: bool) -> void: send_all_mods.call())
+		mgrid.add_child(echk)
+		_mod_checks[ek] = echk
 
 	_players_box = VBoxContainer.new()
 	_players_box.add_theme_constant_override("separation", 6)
@@ -401,9 +448,21 @@ func _refresh() -> void:
 	if _mods_panel != null:
 		_mods_panel.visible = _client.is_host and _mods_open
 		_syncing_mods_ui = true
+		var adv_now := bool(mods_dict.get("adventure", false))
+		if _mod_checks.has("adventure"):
+			(_mod_checks["adventure"] as CheckButton).button_pressed = adv_now
+		if _mod_checks.has("adv_events"):
+			var ev_btn := _mod_checks["adv_events"] as CheckButton
+			ev_btn.button_pressed = bool(mods_dict.get("adv_events", true))
+			ev_btn.visible = adv_now
 		for mk: String in MatchSetup.MODIFIER_ORDER:
 			if _mod_checks.has(mk):
 				(_mod_checks[mk] as CheckButton).button_pressed = bool(mods_dict.get(mk, mk == "sudden_death"))
+		for ek: String in MatchSetup.ADV_EVENT_ORDER:
+			if _mod_checks.has(ek):
+				var eb := _mod_checks[ek] as CheckButton
+				eb.button_pressed = bool(mods_dict.get(ek, true))
+				eb.visible = adv_now and bool(mods_dict.get("adv_events", true))
 		_syncing_mods_ui = false
 
 	for c in _players_box.get_children():

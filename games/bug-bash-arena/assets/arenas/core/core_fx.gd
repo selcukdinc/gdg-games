@@ -3,6 +3,7 @@ extends Node3D
 
 
 func _ready() -> void:
+	_soften_glare(get_parent())
 	if Settings.reduced_fx:
 		return
 	var embers := CPUParticles3D.new()
@@ -31,3 +32,26 @@ func _ready() -> void:
 	embers.mesh = spark
 	embers.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(embers)
+
+
+func _soften_glare(root: Node) -> void:
+	if root == null:
+		return
+	for ch in root.get_children():
+		if ch is MeshInstance3D:
+			var mi := ch as MeshInstance3D
+			var mesh := mi.mesh
+			if mesh != null:
+				for s in mesh.get_surface_count():
+					var mat := mi.get_active_material(s)
+					if mat is StandardMaterial3D:
+						var sm := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+						if sm.emission_enabled:
+							sm.emission_energy_multiplier = minf(sm.emission_energy_multiplier * 0.36, 0.65)
+							sm.emission = sm.emission.darkened(0.28)
+						# Parlak turuncu/kırmızı zemin yansımalarını bazalt tonuna çek
+						if sm.albedo_color.r > 0.45 and sm.albedo_color.r > sm.albedo_color.b * 1.4:
+							sm.albedo_color = sm.albedo_color.darkened(0.32)
+						sm.roughness = maxf(sm.roughness, 0.65)
+						mi.set_surface_override_material(s, sm)
+		_soften_glare(ch)

@@ -6,6 +6,8 @@ extends RefCounted
 
 const W := 13
 const H := 11
+const ADV_W := 21
+const ADV_H := 17
 const TICK_RATE := 60
 const TICK := 1.0 / TICK_RATE
 
@@ -67,9 +69,20 @@ signal tile_leak_open(cells: Array)
 signal tile_leak_close(cells: Array)
 signal ddos_warn(cells: Array)
 signal ddos_bomb_dropped(bomb_id: int, cell: Vector2i)
+signal adv_terminal_spawned(cell: Vector2i)
+signal adv_terminal_used(cell: Vector2i, player_id: int, reward: String)
+signal adv_mech_spawned(cell: Vector2i)
+signal adv_mech_mounted(player_id: int)
+signal adv_mech_dismounted(player_id: int)
+signal adv_gate_changed(cells: Array, state_kind: String)
+signal adv_notice(text: String, player_id: int)
 
 var config: MatchConfig
 var rng := RandomNumberGenerator.new()
+var grid_w: int = W
+var grid_h: int = H
+var active_layout: String = "classic"
+var spawn_cells: Array[Vector2i] = [Vector2i(1, 1), Vector2i(11, 9), Vector2i(11, 1), Vector2i(1, 9)]
 
 var _tiles := PackedInt32Array()
 var _players: Array = []        # Array[PlayerState]
@@ -98,17 +111,53 @@ var _leak_open: Dictionary = {}   # Vector2i -> kalan boşluk sn
 var _ddos_active := false
 var _ddos_timer := 0.0
 var _ddos_warn: Dictionary = {}   # Vector2i -> kalan düşüş sn
+# v3.0 Macera Modu rastgele olayları (tamamı deterministik)
+var _adv_terminals: Dictionary = {}   # Vector2i -> true (aktif duvar terminali)
+var _adv_terminal_respawn := 0.0
+var _adv_mech_spawn_timer := 12.0
+var _adv_mech_cell := Vector2i(-1, -1) # Yerde bekleyen Arena Kralı aracı
+var _adv_mech_rider := -1              # Araca binmiş oyuncu ID (-1: yok)
+var _adv_mech_hp := 0
+var _adv_mech_time := 0.0
+var _adv_mech_throw_cd := 0.0
+var _adv_rogues: Array = []            # [{id, pos: Vector2, dir: Vector2i, alive: bool}]
+var _adv_rogue_timer := 8.0
+var _adv_next_rogue_id := 1
+var _adv_gate_timer := 11.0
+var _adv_gate_warn: Dictionary = {}    # Vector2i -> kalan uyarı sn
+var _adv_gate_locked: Dictionary = {}  # Vector2i -> kalan kilit sn
 
 
 func _init(p_config: MatchConfig) -> void:
 	config = p_config
 	rng.seed = p_config.seed
-	_tiles.resize(W * H)
+	_sync_grid_dims()
+	_tiles.resize(grid_w * grid_h)
 	_build_spiral()
 	for i in clampi(config.player_count, 2, 4):
 		var p := PlayerState.new()
 		p.id = i
 		_players.append(p)
+
+
+func is_adventure() -> bool:
+	return config.has_mod("adventure")
+
+
+func _sync_grid_dims() -> void:
+	if is_adventure():
+		grid_w = ADV_W
+		grid_h = ADV_H
+		spawn_cells = [
+			Vector2i(1, 1),
+			Vector2i(grid_w - 2, grid_h - 2),
+			Vector2i(grid_w - 2, 1),
+			Vector2i(1, grid_h - 2),
+		]
+	else:
+		grid_w = W
+		grid_h = H
+		spawn_cells = [Vector2i(1, 1), Vector2i(11, 9), Vector2i(11, 1), Vector2i(1, 9)]
 
 
 # ---------------------------------------------------------------- tur kurulumu
@@ -133,11 +182,29 @@ func start_round() -> void:
 	_ddos_active = false
 	_ddos_timer = 1.5
 	_ddos_warn.clear()
+	_adv_terminals.clear()
+	_adv_terminal_respawn = 20.0
+	_adv_mech_spawn_timer = 12.0
+	_adv_mech_cell = Vector2i(-1, -1)
+	_adv_mech_rider = -1
+	_adv_mech_hp = 0
+	_adv_mech_time = 0.0
+	_adv_mech_throw_cd = 0.0
+	_adv_rogues.clear()
+	_adv_rogue_timer = 7.0
+	_adv_next_rogue_id = 1
+	_adv_gate_timer = 11.0
+	_adv_gate_warn.clear()
+	_adv_gate_locked.clear()
+	_sync_grid_dims()
+	_tiles.resize(grid_w * grid_h)
 	_build_grid()
 	_build_spiral()
+	if is_adventure() and config.has_mod("adv_terminals"):
+		_spawn_initial_terminals()
 	var overclock := config.has_mod("overclock")
 	for p: PlayerState in _players:
-		p.pos = Vector2(SPAWN_CELLS[p.id])
+		p.pos = Vector2(spawn_cells[p.id])
 		p.prev_pos = p.pos
 		p.facing = Vector2i(0, 1)
 		p.alive = true
@@ -165,29 +232,47 @@ func skip_countdown() -> void:
 
 
 func _build_grid() -> void:
-	for y in H:
-		for x in W:
+	var req_layout := config.effective_layout()
+	if is_adventure():
+		var adv_pool := ["dungeon_corridors", "dungeon_rooms", "dungeon_caverns"]
+		if req_layout == "random" or not adv_pool.has(req_layout):
+			active_layout = adv_pool[rng.randi_range(0, adv_pool.size() - 1)]
+		else:
+			active_layout = req_layout
+		_build_adventure_dungeon(active_layout)
+		return
+
+	var norm_pool := ["classic", "plaza", "labyrinth", "islands"]
+	if req_layout == "random":
+		active_layout = norm_pool[rng.randi_range(0, norm_pool.size() - 1)]
+	elif norm_pool.has(req_layout):
+		active_layout = req_layout
+	else:
+		active_layout = "classic"
+
+	for y in grid_h:
+		for x in grid_w:
 			var t := Tile.EMPTY
-			if x == 0 or y == 0 or x == W - 1 or y == H - 1:
+			if x == 0 or y == 0 or x == grid_w - 1 or y == grid_h - 1:
 				t = Tile.BORDER
-			elif x % 2 == 0 and y % 2 == 0:
+			elif _is_normal_layout_wall(active_layout, x, y):
 				t = Tile.WALL
-			_tiles[y * W + x] = t
+			_tiles[y * grid_w + x] = t
 	# Köşe güvenli bölgeleri: köşe + iki komşusu (merkeze doğru)
 	var safe := {}
-	for s: Vector2i in SPAWN_CELLS:
-		var dx := 1 if s.x < W / 2 else -1
-		var dy := 1 if s.y < H / 2 else -1
+	for s: Vector2i in spawn_cells:
+		var dx := 1 if s.x < grid_w / 2 else -1
+		var dy := 1 if s.y < grid_h / 2 else -1
 		safe[s] = true
 		safe[s + Vector2i(dx, 0)] = true
 		safe[s + Vector2i(0, dy)] = true
 	# 4 çeyrek ayna simetrisi: her köşe aynı kutu düzenini görür (slot adaleti). Sol üst çeyrek
 	# (orta sütun/satır dahil) karıştırılır, kalan üç çeyreğe yansıtılır.
 	var eligible: Array = []
-	for y in range(1, H / 2 + 1):
-		for x in range(1, W / 2 + 1):
+	for y in range(1, grid_h / 2 + 1):
+		for x in range(1, grid_w / 2 + 1):
 			var c := Vector2i(x, y)
-			if _tiles[y * W + x] == Tile.EMPTY and not safe.has(c):
+			if _tiles[y * grid_w + x] == Tile.EMPTY and not safe.has(c):
 				eligible.append(c)
 	for i in range(eligible.size() - 1, 0, -1):
 		var j := rng.randi_range(0, i)
@@ -197,8 +282,204 @@ func _build_grid() -> void:
 	var crates := roundi(eligible.size() * config.crate_fill)
 	for i in crates:
 		var c: Vector2i = eligible[i]
-		for m: Vector2i in [c, Vector2i(W - 1 - c.x, c.y), Vector2i(c.x, H - 1 - c.y), Vector2i(W - 1 - c.x, H - 1 - c.y)]:
-			_tiles[m.y * W + m.x] = Tile.CRATE
+		for m: Vector2i in [c, Vector2i(grid_w - 1 - c.x, c.y), Vector2i(c.x, grid_h - 1 - c.y), Vector2i(grid_w - 1 - c.x, grid_h - 1 - c.y)]:
+			_tiles[m.y * grid_w + m.x] = Tile.CRATE
+	# Başlangıç koridorlarında iki oyuncu arasında tamamen kutusuz açık yol kalmasını engelle
+	if config.crate_fill > 0.0:
+		var top_has := false
+		for x in range(3, grid_w / 2 + 1):
+			if _tiles[1 * grid_w + x] == Tile.CRATE:
+				top_has = true
+				break
+		if not top_has:
+			var tc := Vector2i(3, 1)
+			for m: Vector2i in [tc, Vector2i(grid_w - 1 - tc.x, tc.y), Vector2i(tc.x, grid_h - 1 - tc.y), Vector2i(grid_w - 1 - tc.x, grid_h - 1 - tc.y)]:
+				if _tiles[m.y * grid_w + m.x] == Tile.EMPTY:
+					_tiles[m.y * grid_w + m.x] = Tile.CRATE
+		var left_has := false
+		for y in range(3, grid_h / 2 + 1):
+			if _tiles[y * grid_w + 1] == Tile.CRATE:
+				left_has = true
+				break
+		if not left_has:
+			var lc := Vector2i(1, 3)
+			for m: Vector2i in [lc, Vector2i(grid_w - 1 - lc.x, lc.y), Vector2i(lc.x, grid_h - 1 - lc.y), Vector2i(grid_w - 1 - lc.x, grid_h - 1 - lc.y)]:
+				if _tiles[m.y * grid_w + m.x] == Tile.EMPTY:
+					_tiles[m.y * grid_w + m.x] = Tile.CRATE
+	_initial_crates = _count_crates()
+
+
+func _is_normal_layout_wall(lay: String, x: int, y: int) -> bool:
+	var mx := mini(x, grid_w - 1 - x)
+	var my := mini(y, grid_h - 1 - y)
+	match lay:
+		"plaza":
+			# Ortada 5×3 açık meydan; dış halkada klasik sütunlar
+			if mx >= 4 and my >= 3:
+				return false
+			return x % 2 == 0 and y % 2 == 0
+		"labyrinth":
+			# Simetrik dar koridor duvarları + köşelerde siper odacıkları
+			if x % 2 == 0 and y % 2 == 0:
+				return true
+			if (mx == 2 and my == 3) or (mx == 4 and my == 3) or (mx == 3 and my == 4):
+				return true
+			return false
+		"islands":
+			# 4 köşe adası + merkezde köprü geçitli haç duvarı
+			var mid_x := grid_w / 2
+			var mid_y := grid_h / 2
+			if x == mid_x and my != 2 and my != mid_y:
+				return true
+			if y == mid_y and mx != 3 and mx != mid_x:
+				return true
+			return mx == 2 and my == 2
+		_:
+			return x % 2 == 0 and y % 2 == 0
+
+
+func _build_adventure_dungeon(lay: String) -> void:
+	# Her yeri duvarla başlat, sonra deterministik prosedürel odalar + koridorlar oy
+	for y in grid_h:
+		for x in grid_w:
+			if x == 0 or y == 0 or x == grid_w - 1 or y == grid_h - 1:
+				_tiles[y * grid_w + x] = Tile.BORDER
+			else:
+				_tiles[y * grid_w + x] = Tile.WALL
+
+	var carve := func(cx: int, cy: int) -> void:
+		if cx > 0 and cy > 0 and cx < grid_w - 1 and cy < grid_h - 1:
+			_tiles[cy * grid_w + cx] = Tile.EMPTY
+
+	var carve_rect := func(x0: int, y0: int, x1: int, y1: int) -> void:
+		for yy in range(maxi(1, y0), mini(grid_h - 2, y1) + 1):
+			for xx in range(maxi(1, x0), mini(grid_w - 2, x1) + 1):
+				_tiles[yy * grid_w + xx] = Tile.EMPTY
+
+	var carve_corridor := func(a: Vector2i, b: Vector2i) -> void:
+		var cur := a
+		while cur.x != b.x:
+			carve.call(cur.x, cur.y)
+			cur.x += 1 if b.x > cur.x else -1
+		while cur.y != b.y:
+			carve.call(cur.x, cur.y)
+			cur.y += 1 if b.y > cur.y else -1
+		carve.call(b.x, b.y)
+
+	var mid := Vector2i(grid_w / 2, grid_h / 2)
+
+	if lay == "dungeon_corridors":
+		# Randomized DFS labirent (tek koordinatlar) + ekstra döngüler + merkez oda + düzensiz kenar cepleri
+		var visited := {}
+		var stack: Array[Vector2i] = [Vector2i(1, 1)]
+		visited[Vector2i(1, 1)] = true
+		carve.call(1, 1)
+		while not stack.is_empty():
+			var cur: Vector2i = stack[stack.size() - 1]
+			var dirs := [Vector2i(2, 0), Vector2i(-2, 0), Vector2i(0, 2), Vector2i(0, -2)]
+			for i in range(dirs.size() - 1, 0, -1):
+				var j := rng.randi_range(0, i)
+				var tmp: Vector2i = dirs[i]
+				dirs[i] = dirs[j]
+				dirs[j] = tmp
+			var moved := false
+			for d: Vector2i in dirs:
+				var nxt := cur + d
+				if nxt.x > 0 and nxt.y > 0 and nxt.x < grid_w - 1 and nxt.y < grid_h - 1 and not visited.has(nxt):
+					# Kenarlarda organik girinti çıkıntı bırak (dikdörtgen olmasın)
+					var edge_pocket := (nxt.x == 1 or nxt.x == grid_w - 2) and (nxt.y >= 5 and nxt.y <= grid_h - 6) and rng.randf() < 0.35
+					if edge_pocket:
+						visited[nxt] = true
+						continue
+					visited[nxt] = true
+					carve.call(cur.x + d.x / 2, cur.y + d.y / 2)
+					carve.call(nxt.x, nxt.y)
+					stack.append(nxt)
+					moved = true
+					break
+			if not moved:
+				stack.pop_back()
+		# Bazı duvarları açarak taktiksel döngüler oluştur (tek çıkmaz olmasın)
+		for y in range(2, grid_h - 2):
+			for x in range(2, grid_w - 2):
+				if _tiles[y * grid_w + x] == Tile.WALL and ((x % 2 == 0) != (y % 2 == 0)):
+					if rng.randf() < 0.24:
+						carve.call(x, y)
+		# Merkez salon (3×3)
+		carve_rect.call(mid.x - 1, mid.y - 1, mid.x + 1, mid.y + 1)
+	elif lay == "dungeon_rooms":
+		# 4 köşe odası + merkez büyük oda + 4 rastgele yan oda, koridorlarla bağlanır
+		var centers: Array[Vector2i] = [mid]
+		carve_rect.call(mid.x - 2, mid.y - 1, mid.x + 2, mid.y + 1)
+		for s: Vector2i in spawn_cells:
+			var rx0 := s.x if s.x < mid.x else s.x - 2
+			var ry0 := s.y if s.y < mid.y else s.y - 2
+			carve_rect.call(rx0, ry0, rx0 + 2, ry0 + 2)
+			centers.append(Vector2i(rx0 + 1, ry0 + 1))
+		for _r in 5:
+			var cx := rng.randi_range(3, grid_w - 4)
+			var cy := rng.randi_range(3, grid_h - 4)
+			var rw := rng.randi_range(1, 2)
+			var rh := rng.randi_range(1, 2)
+			carve_rect.call(cx - rw, cy - rh, cx + rw, cy + rh)
+			centers.append(Vector2i(cx, cy))
+		for i in range(1, centers.size()):
+			carve_corridor.call(centers[i], centers[0])
+			if i > 1:
+				carve_corridor.call(centers[i], centers[i - 1])
+	else:
+		# dungeon_caverns: organik adalar & mağara geçitleri
+		for y in range(1, grid_h - 1):
+			for x in range(1, grid_w - 1):
+				var dx := absf(float(x - mid.x)) / float(mid.x)
+				var dy := absf(float(y - mid.y)) / float(mid.y)
+				var edge_bias := 0.22 if (dx > 0.78 or dy > 0.78) else 0.0
+				if rng.randf() > 0.36 + edge_bias:
+					carve.call(x, y)
+		# 1 tur hücresel yumuşatma
+		var snap := _tiles.duplicate()
+		for y in range(2, grid_h - 2):
+			for x in range(2, grid_w - 2):
+				var walls := 0
+				for oy in range(-1, 2):
+					for ox in range(-1, 2):
+						if snap[(y + oy) * grid_w + (x + ox)] != Tile.EMPTY:
+							walls += 1
+				_tiles[y * grid_w + x] = Tile.WALL if walls >= 5 else Tile.EMPTY
+		carve_rect.call(mid.x - 1, mid.y - 1, mid.x + 1, mid.y + 1)
+
+	# Tüm başlangıç köşelerini güvenli alanla aç ve merkeze bağla (erişilebilirlik %100 garanti)
+	var safe := {}
+	for s: Vector2i in spawn_cells:
+		var dx := 1 if s.x < mid.x else -1
+		var dy := 1 if s.y < mid.y else -1
+		for sc: Vector2i in [s, s + Vector2i(dx, 0), s + Vector2i(0, dy), s + Vector2i(dx, dy)]:
+			carve.call(sc.x, sc.y)
+			safe[sc] = true
+		carve_corridor.call(s + Vector2i(dx, 0), mid)
+
+	# Merkez odayı kutusuz bırak (Arena Kralı aracı için temiz alan)
+	for oy in range(-1, 2):
+		for ox in range(-1, 2):
+			safe[mid + Vector2i(ox, oy)] = true
+
+	# Macera modunda daha keşfedilebilir yoğunluk (~%36 kutu)
+	var adv_fill := minf(config.crate_fill, 0.36)
+	var empty_cells: Array[Vector2i] = []
+	for y in range(1, grid_h - 1):
+		for x in range(1, grid_w - 1):
+			var c := Vector2i(x, y)
+			if _tiles[y * grid_w + x] == Tile.EMPTY and not safe.has(c):
+				empty_cells.append(c)
+	for i in range(empty_cells.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var tmp: Vector2i = empty_cells[i]
+		empty_cells[i] = empty_cells[j]
+		empty_cells[j] = tmp
+	var crate_count := roundi(empty_cells.size() * adv_fill)
+	for i in crate_count:
+		var c: Vector2i = empty_cells[i]
+		_tiles[c.y * grid_w + c.x] = Tile.CRATE
 	_initial_crates = _count_crates()
 
 
@@ -223,8 +504,8 @@ func _build_spiral() -> void:
 	_sudden_order.clear()
 	var x0 := 1
 	var y0 := 1
-	var x1 := W - 2
-	var y1 := H - 2
+	var x1 := grid_w - 2
+	var y1 := grid_h - 2
 	while x0 <= x1 and y0 <= y1:
 		for x in range(x0, x1 + 1):
 			_sudden_order.append(Vector2i(x, y0))
@@ -248,7 +529,7 @@ func _build_spiral() -> void:
 	var flip_y := (orient >> 1) & 1 == 1
 	for i in _sudden_order.size():
 		var c: Vector2i = _sudden_order[i]
-		_sudden_order[i] = Vector2i(W - 1 - c.x if flip_x else c.x, H - 1 - c.y if flip_y else c.y)
+		_sudden_order[i] = Vector2i(grid_w - 1 - c.x if flip_x else c.x, grid_h - 1 - c.y if flip_y else c.y)
 
 
 # ---------------------------------------------------------------- adım
@@ -344,6 +625,7 @@ func _tick_playing(commands: Array) -> void:
 	_update_fire()
 	_update_memory_leak()
 	_update_ddos_storm()
+	_update_adventure_events()
 	_update_sudden_death()
 	_check_fire_deaths()
 	_check_leak_deaths()
@@ -357,13 +639,21 @@ func _apply_command(p: PlayerState, cmd: PlayerCommand) -> void:
 	if dir != Vector2i.ZERO:
 		var before := p.pos
 		p.facing = dir
-		_move_player(p, dir, float(p.stats["speed"]) * TICK)
+		var spd := float(p.stats["speed"]) + (0.65 if _adv_mech_rider == p.id else 0.0)
+		_move_player(p, dir, spd * TICK)
 		if p.pos != before:
 			player_moved.emit(p.id, p.pos, p.facing)
 	if cmd.place_bomb:
 		_try_place_bomb(p)
-	if cmd.action and p.effects.has("deploy"):
-		_remote_detonate(p)
+	if cmd.action:
+		var used_adv := false
+		if is_adventure():
+			if _adv_mech_rider == p.id and _adv_mech_throw_cd <= 0.0:
+				used_adv = _mech_launch_bomb(p)
+			if not used_adv and config.has_mod("adv_terminals"):
+				used_adv = _try_use_terminal(p)
+		if not used_adv and p.effects.has("deploy"):
+			_remote_detonate(p)
 
 
 func _single_axis(v: Vector2i) -> Vector2i:
@@ -463,9 +753,11 @@ func _collides(center: Vector2, p: PlayerState) -> bool:
 
 ## Oyuncu için bu hücre geçilemez mi (duvar, kutu, bomba)?
 func _is_solid(cell: Vector2i, p: PlayerState) -> bool:
-	if cell.x < 0 or cell.y < 0 or cell.x >= W or cell.y >= H:
+	if cell.x < 0 or cell.y < 0 or cell.x >= grid_w or cell.y >= grid_h:
 		return true
-	if _tiles[cell.y * W + cell.x] != Tile.EMPTY:
+	if _tiles[cell.y * grid_w + cell.x] != Tile.EMPTY:
+		return true
+	if _adv_gate_locked.has(cell):
 		return true
 	for b: BombState in _bombs:
 		if b.cell == cell and not b.pass_ids.has(p.id):
@@ -492,7 +784,7 @@ func _try_place_bomb(p: PlayerState) -> void:
 	if p.bombs_active >= int(p.stats["max_bombs"]):
 		return
 	var c := p.cell()
-	if _tiles[c.y * W + c.x] != Tile.EMPTY or _bomb_at(c) != null or _fire.has(c):
+	if _tiles[c.y * grid_w + c.x] != Tile.EMPTY or _adv_gate_locked.has(c) or _bomb_at(c) != null or _fire.has(c):
 		return
 	var b := BombState.new()
 	b.id = _next_bomb_id
@@ -626,7 +918,7 @@ func _detonate(b: BombState) -> void:
 	for c: Vector2i in cells:
 		if tile_at(c) == Tile.CRATE:
 			# Kutu patlamayı emer: ölümcül ateş yazılmaz ve kısa süre zincir patlamayı bloke eder
-			_tiles[c.y * W + c.x] = Tile.EMPTY
+			_tiles[c.y * grid_w + c.x] = Tile.EMPTY
 			_crate_shields[c] = CRATE_SHIELD_WINDOW
 			destroyed.append(c)
 		else:
@@ -675,6 +967,13 @@ func _check_fire_deaths() -> void:
 		var owner := _fire_hit_owner(p.pos)
 		if owner == -2:
 			continue
+		if _adv_mech_rider == p.id and _adv_mech_hp > 0:
+			_adv_mech_hp -= 1
+			p.grace = SHIELD_GRACE
+			shield_consumed.emit(p.id)
+			if _adv_mech_hp <= 0:
+				_dismount_mech()
+			continue
 		if p.effects.has("firewall"):
 			p.effects.erase("firewall")
 			p.grace = SHIELD_GRACE
@@ -684,6 +983,8 @@ func _check_fire_deaths() -> void:
 
 
 func _eliminate(p: PlayerState, by_id: int) -> void:
+	if _adv_mech_rider == p.id:
+		_dismount_mech()
 	p.alive = false
 	_release_remote_bombs(p.id)
 	player_eliminated.emit(p.id, p.cell(), by_id)
@@ -788,7 +1089,7 @@ func _drop_server(c: Vector2i) -> void:
 		var kind: String = _powerups[c]
 		_powerups.erase(c)
 		powerup_destroyed.emit(c, kind)
-	_tiles[c.y * W + c.x] = Tile.SERVER
+	_tiles[c.y * grid_w + c.x] = Tile.SERVER
 	server_dropped.emit(c)
 	for p: PlayerState in _players:
 		if p.alive and p.cell() == c:
@@ -822,9 +1123,9 @@ func _end_round(winner_id: int) -> void:
 # ---------------------------------------------------------------- okuma
 
 func tile_at(cell: Vector2i) -> int:
-	if cell.x < 0 or cell.y < 0 or cell.x >= W or cell.y >= H:
+	if cell.x < 0 or cell.y < 0 or cell.x >= grid_w or cell.y >= grid_h:
 		return Tile.BORDER
-	return _tiles[cell.y * W + cell.x]
+	return _tiles[cell.y * grid_w + cell.x]
 
 
 func powerup_at(cell: Vector2i) -> String:
@@ -961,8 +1262,8 @@ func _update_memory_leak() -> void:
 		return
 	_leak_timer = LEAK_INTERVAL
 	var candidates: Array = []
-	for y in range(1, H - 1):
-		for x in range(1, W - 1):
+	for y in range(1, grid_h - 1):
+		for x in range(1, grid_w - 1):
 			var c := Vector2i(x, y)
 			if tile_at(c) == Tile.EMPTY and not _leak_warn.has(c) and not _leak_open.has(c):
 				candidates.append(c)
@@ -1032,8 +1333,8 @@ func _update_ddos_storm() -> void:
 		return
 	_ddos_timer = DDOS_INTERVAL
 	var candidates: Array = []
-	for y in range(1, H - 1):
-		for x in range(1, W - 1):
+	for y in range(1, grid_h - 1):
+		for x in range(1, grid_w - 1):
 			var c := Vector2i(x, y)
 			if tile_at(c) == Tile.EMPTY and _bomb_at(c) == null and not _fire.has(c) \
 					and not _leak_open.has(c) and not _ddos_warn.has(c):
@@ -1073,17 +1374,17 @@ func is_ddos_active() -> bool:
 
 func _danger(extra: BombState) -> PackedFloat32Array:
 	var out := PackedFloat32Array()
-	out.resize(W * H)
+	out.resize(grid_w * grid_h)
 	out.fill(INF)
 	for c: Vector2i in _fire.keys():
-		out[c.y * W + c.x] = 0.0
+		out[c.y * grid_w + c.x] = 0.0
 	for c: Vector2i in _leak_open.keys():
-		out[c.y * W + c.x] = 0.0
+		out[c.y * grid_w + c.x] = 0.0
 	for c: Vector2i in _leak_warn.keys():
-		var idx := c.y * W + c.x
+		var idx := c.y * grid_w + c.x
 		out[idx] = minf(out[idx], float(_leak_warn[c]))
 	for c: Vector2i in _ddos_warn.keys():
-		var idx := c.y * W + c.x
+		var idx := c.y * grid_w + c.x
 		out[idx] = minf(out[idx], float(_ddos_warn[c]) + DDOS_BOMB_FUSE)
 	var all: Array = _bombs.duplicate()
 	if extra != null:
@@ -1108,10 +1409,351 @@ func _danger(extra: BombState) -> PackedFloat32Array:
 					changed = true
 	for b: BombState in all:
 		for c: Vector2i in blast[b]:
-			var i := c.y * W + c.x
+			var i := c.y * grid_w + c.x
 			out[i] = minf(out[i], t[b])
 	return out
 
 
+func to_world(p: Vector2) -> Vector3:
+	return Vector3(p.x - float(grid_w - 1) * 0.5, 0.0, p.y - float(grid_h - 1) * 0.5)
+
+
 static func cell_to_world(p: Vector2) -> Vector3:
 	return Vector3(p.x - 6.0, 0.0, p.y - 5.0)
+
+
+# ---------------------------------------------------------------- v3.0 Macera Olayları
+
+func _spawn_initial_terminals() -> void:
+	var cands: Array[Vector2i] = []
+	for y in range(2, grid_h - 2):
+		for x in range(2, grid_w - 2):
+			var c := Vector2i(x, y)
+			if tile_at(c) != Tile.EMPTY:
+				continue
+			var adj_wall := false
+			for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				if tile_at(c + d) == Tile.WALL:
+					adj_wall = true
+					break
+			if adj_wall:
+				cands.append(c)
+	for i in range(cands.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var tmp: Vector2i = cands[i]
+		cands[i] = cands[j]
+		cands[j] = tmp
+	var picked := 0
+	for c: Vector2i in cands:
+		if picked >= 3:
+			break
+		var too_close := false
+		for ex: Vector2i in _adv_terminals.keys():
+			if Vector2(c).distance_to(Vector2(ex)) < 5.0:
+				too_close = true
+				break
+		if not too_close:
+			_adv_terminals[c] = true
+			adv_terminal_spawned.emit(c)
+			picked += 1
+
+
+func _try_use_terminal(p: PlayerState) -> bool:
+	var target := Vector2i(-1, -1)
+	for c: Vector2i in _adv_terminals.keys():
+		if p.pos.distance_to(Vector2(c)) <= 1.35:
+			target = c
+			break
+	if target.x < 0:
+		return false
+	_adv_terminals.erase(target)
+	var roll := rng.randi_range(0, 2)
+	var reward := "radar"
+	if roll == 0:
+		reward = "radar"
+		p.effects["radar"] = 6.5
+		adv_notice.emit("Terminal Hack: 6.5 sn Radar Tarama!", p.id)
+	elif roll == 1:
+		reward = "supply"
+		var drops := 0
+		for d: Vector2i in [Vector2i.ZERO, Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var nc := target + d
+			if tile_at(nc) == Tile.EMPTY and not _powerups.has(nc) and drops < 2:
+				var pk: String = POWERUPS[rng.randi_range(0, 4)]
+				_powerups[nc] = pk
+				powerup_spawned.emit(nc, pk)
+				drops += 1
+		adv_notice.emit("Terminal Hack: Gizli Tedarik Düştü!", p.id)
+	else:
+		reward = "breach"
+		var broken := 0
+		for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var nc := target + d
+			if tile_at(nc) == Tile.WALL and nc.x > 1 and nc.y > 1 and nc.x < grid_w - 2 and nc.y < grid_h - 2 and broken < 2:
+				_tiles[nc.y * grid_w + nc.x] = Tile.EMPTY
+				crate_destroyed.emit(nc)
+				broken += 1
+		adv_notice.emit("Terminal Hack: Gizli Geçit Açıldı!", p.id)
+	adv_terminal_used.emit(target, p.id, reward)
+	return true
+
+
+func _mech_launch_bomb(p: PlayerState) -> bool:
+	var dir := p.facing if p.facing != Vector2i.ZERO else Vector2i(0, 1)
+	var spawn_c := p.cell() + dir
+	if tile_at(spawn_c) != Tile.EMPTY or _adv_gate_locked.has(spawn_c) or _bomb_at(spawn_c) != null:
+		spawn_c = p.cell()
+		if tile_at(spawn_c) != Tile.EMPTY or _bomb_at(spawn_c) != null:
+			return false
+	var b := BombState.new()
+	b.id = _next_bomb_id
+	_next_bomb_id += 1
+	b.cell = spawn_c
+	b.pos = Vector2(spawn_c)
+	b.owner = p.id
+	b.fuse_left = 1.45
+	b.range = maxi(3, int(p.stats["range"]))
+	b.remote = false
+	b.moving_dir = dir
+	for other: PlayerState in _players:
+		if other.alive and _overlaps_cell(other.pos, spawn_c):
+			b.pass_ids.append(other.id)
+	_bombs.append(b)
+	p.bombs_active += 1
+	_adv_mech_throw_cd = 2.4
+	bomb_placed.emit(b.id, b.cell, b.owner, b.fuse_left)
+	bomb_kicked.emit(b.id, dir)
+	return true
+
+
+func _dismount_mech() -> void:
+	if _adv_mech_rider < 0:
+		return
+	var prev := _adv_mech_rider
+	_adv_mech_rider = -1
+	_adv_mech_hp = 0
+	_adv_mech_time = 0.0
+	_adv_mech_spawn_timer = 22.0
+	adv_mech_dismounted.emit(prev)
+
+
+func _update_adventure_events() -> void:
+	if not is_adventure() or not config.has_mod("adv_events"):
+		return
+	if config.has_mod("adv_terminals") and _adv_terminals.size() < 2:
+		_adv_terminal_respawn -= TICK
+		if _adv_terminal_respawn <= 0.0:
+			_adv_terminal_respawn = 22.0
+			_spawn_initial_terminals()
+	if config.has_mod("adv_king_mech"):
+		if _adv_mech_throw_cd > 0.0:
+			_adv_mech_throw_cd = maxf(0.0, _adv_mech_throw_cd - TICK)
+		if _adv_mech_rider >= 0:
+			_adv_mech_time -= TICK
+			if _adv_mech_time <= 0.0:
+				adv_notice.emit("Arena Kralı Aracı enerjisi bitti!", _adv_mech_rider)
+				_dismount_mech()
+		elif _adv_mech_cell.x >= 0:
+			for p: PlayerState in _players:
+				if p.alive and p.pos.distance_to(Vector2(_adv_mech_cell)) <= 0.65:
+					_adv_mech_rider = p.id
+					_adv_mech_hp = 2
+					_adv_mech_time = 20.0
+					_adv_mech_throw_cd = 0.0
+					_adv_mech_cell = Vector2i(-1, -1)
+					adv_mech_mounted.emit(p.id)
+					adv_notice.emit("ARENA KRALI ARACI! Radar + E ile Bomba Fırlat!", p.id)
+					break
+		else:
+			_adv_mech_spawn_timer -= TICK
+			if _adv_mech_spawn_timer <= 0.0:
+				var mid := Vector2i(grid_w / 2, grid_h / 2)
+				if tile_at(mid) == Tile.EMPTY:
+					_adv_mech_cell = mid
+					adv_mech_spawned.emit(mid)
+					adv_notice.emit("Arena Kralı Aracı merkezde belirdi!", -1)
+				else:
+					_adv_mech_spawn_timer = 3.0
+	if config.has_mod("adv_rogue_bug"):
+		if _adv_rogues.size() < 2:
+			_adv_rogue_timer -= TICK
+			if _adv_rogue_timer <= 0.0:
+				_adv_rogue_timer = 14.0
+				_spawn_rogue_bug()
+		_update_rogue_bugs()
+	if config.has_mod("adv_short_circuit"):
+		_update_short_circuit_gates()
+
+
+func _spawn_rogue_bug() -> void:
+	var cands: Array[Vector2i] = []
+	for y in range(2, grid_h - 2):
+		for x in range(2, grid_w - 2):
+			var c := Vector2i(x, y)
+			if tile_at(c) != Tile.EMPTY or _adv_gate_locked.has(c):
+				continue
+			var far := true
+			for p: PlayerState in _players:
+				if p.alive and p.pos.distance_to(Vector2(c)) < 4.5:
+					far = false
+					break
+			if far:
+				cands.append(c)
+	if cands.is_empty():
+		return
+	var pick := cands[rng.randi_range(0, cands.size() - 1)]
+	var dirs := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
+	_adv_rogues.append({
+		"id": _adv_next_rogue_id,
+		"pos": Vector2(pick),
+		"dir": dirs[rng.randi_range(0, 3)],
+	})
+	_adv_next_rogue_id += 1
+
+
+func _update_rogue_bugs() -> void:
+	var dirs := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
+	for i in range(_adv_rogues.size() - 1, -1, -1):
+		var rb: Dictionary = _adv_rogues[i]
+		var rpos: Vector2 = rb["pos"]
+		var rcell := Vector2i(roundi(rpos.x), roundi(rpos.y))
+		if _fire.has(rcell):
+			_adv_rogues.remove_at(i)
+			if not _powerups.has(rcell) and tile_at(rcell) == Tile.EMPTY:
+				var pk: String = POWERUPS[rng.randi_range(0, 4)]
+				_powerups[rcell] = pk
+				powerup_spawned.emit(rcell, pk)
+			continue
+		var chase_dir := Vector2i.ZERO
+		var best_d := 4.2
+		for p: PlayerState in _players:
+			if not p.alive:
+				continue
+			var dist := rpos.distance_to(p.pos)
+			if dist < best_d:
+				best_d = dist
+				var diff := p.pos - rpos
+				if absf(diff.x) >= absf(diff.y):
+					chase_dir = Vector2i(1 if diff.x > 0 else -1, 0)
+				else:
+					chase_dir = Vector2i(0, 1 if diff.y > 0 else -1)
+		var spd := 3.1 if chase_dir != Vector2i.ZERO else 2.2
+		var cur_dir: Vector2i = chase_dir if chase_dir != Vector2i.ZERO else rb["dir"]
+		var nxt := rpos + Vector2(cur_dir) * (spd * TICK)
+		var nxt_cell := Vector2i(roundi(nxt.x + float(cur_dir.x) * 0.35), roundi(nxt.y + float(cur_dir.y) * 0.35))
+		if tile_at(nxt_cell) != Tile.EMPTY or _adv_gate_locked.has(nxt_cell) or _bomb_at(nxt_cell) != null:
+			var open_dirs: Array[Vector2i] = []
+			for d: Vector2i in dirs:
+				var tc := rcell + d
+				if tile_at(tc) == Tile.EMPTY and not _adv_gate_locked.has(tc) and _bomb_at(tc) == null:
+					open_dirs.append(d)
+			if not open_dirs.is_empty():
+				rb["dir"] = open_dirs[rng.randi_range(0, open_dirs.size() - 1)]
+			rb["pos"] = Vector2(rcell)
+		else:
+			rb["dir"] = cur_dir
+			rb["pos"] = nxt
+		for p: PlayerState in _players:
+			if not p.alive or p.grace > 0.0:
+				continue
+			if (rb["pos"] as Vector2).distance_to(p.pos) <= 0.58:
+				if _adv_mech_rider == p.id and _adv_mech_hp > 0:
+					_adv_mech_hp -= 1
+					p.grace = SHIELD_GRACE
+					shield_consumed.emit(p.id)
+					if _adv_mech_hp <= 0:
+						_dismount_mech()
+					_adv_rogues.remove_at(i)
+					break
+				elif p.effects.has("firewall"):
+					p.effects.erase("firewall")
+					p.grace = SHIELD_GRACE
+					shield_consumed.emit(p.id)
+					_adv_rogues.remove_at(i)
+					break
+				else:
+					_eliminate(p, -1)
+					_adv_rogues.remove_at(i)
+					break
+
+
+func _update_short_circuit_gates() -> void:
+	var to_lock: Array = []
+	for c: Vector2i in _adv_gate_warn.keys():
+		_adv_gate_warn[c] = float(_adv_gate_warn[c]) - TICK
+		if float(_adv_gate_warn[c]) <= 0.0:
+			_adv_gate_warn.erase(c)
+			var occupied := false
+			for p: PlayerState in _players:
+				if p.alive and p.pos.distance_to(Vector2(c)) < 0.8:
+					occupied = true
+					break
+			if not occupied and tile_at(c) == Tile.EMPTY and _bomb_at(c) == null:
+				_adv_gate_locked[c] = 6.0
+				to_lock.append(c)
+	if not to_lock.is_empty():
+		adv_gate_changed.emit(to_lock, "locked")
+	var to_open: Array = []
+	for c: Vector2i in _adv_gate_locked.keys():
+		_adv_gate_locked[c] = float(_adv_gate_locked[c]) - TICK
+		if float(_adv_gate_locked[c]) <= 0.0:
+			_adv_gate_locked.erase(c)
+			to_open.append(c)
+	if not to_open.is_empty():
+		adv_gate_changed.emit(to_open, "open")
+	_adv_gate_timer -= TICK
+	if _adv_gate_timer <= 0.0:
+		_adv_gate_timer = 13.0
+		var chokes: Array[Vector2i] = []
+		for y in range(2, grid_h - 2):
+			for x in range(2, grid_w - 2):
+				var c := Vector2i(x, y)
+				if tile_at(c) != Tile.EMPTY or _adv_gate_warn.has(c) or _adv_gate_locked.has(c):
+					continue
+				var h_choke := tile_at(c + Vector2i(0, -1)) == Tile.WALL and tile_at(c + Vector2i(0, 1)) == Tile.WALL
+				var v_choke := tile_at(c + Vector2i(-1, 0)) == Tile.WALL and tile_at(c + Vector2i(1, 0)) == Tile.WALL
+				if h_choke or v_choke:
+					chokes.append(c)
+		for i in range(chokes.size() - 1, 0, -1):
+			var j := rng.randi_range(0, i)
+			var tmp: Vector2i = chokes[i]
+			chokes[i] = chokes[j]
+			chokes[j] = tmp
+		var warned: Array = []
+		for i in mini(2, chokes.size()):
+			_adv_gate_warn[chokes[i]] = 2.0
+			warned.append(chokes[i])
+		if not warned.is_empty():
+			adv_gate_changed.emit(warned, "warn")
+
+
+func adv_terminal_cells() -> Array:
+	return _adv_terminals.keys()
+
+
+func adv_mech_cell() -> Vector2i:
+	return _adv_mech_cell
+
+
+func adv_mech_rider() -> int:
+	return _adv_mech_rider
+
+
+func adv_rogues() -> Array:
+	return _adv_rogues
+
+
+func adv_gate_warn_cells() -> Array:
+	return _adv_gate_warn.keys()
+
+
+func adv_gate_locked_cells() -> Array:
+	return _adv_gate_locked.keys()
+
+
+func player_has_radar(pid: int) -> bool:
+	if _adv_mech_rider == pid:
+		return true
+	if pid >= 0 and pid < _players.size():
+		return (_players[pid] as PlayerState).effects.has("radar")
+	return false

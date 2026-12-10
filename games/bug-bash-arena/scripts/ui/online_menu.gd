@@ -15,7 +15,9 @@ const BUILTIN_PRESETS := [
 	{"name": "Karanlık Lab", "arena": "campus", "max_players": 4, "fill_bots": true,
 		"modifiers": {"blackout": true, "memory_leak": true, "ddos_storm": false, "sudden_death": true, "overclock": false, "loot_fiesta": false}},
 	{"name": "Magma Fırtınası", "arena": "core", "max_players": 4, "fill_bots": true,
-		"modifiers": {"blackout": false, "memory_leak": true, "ddos_storm": true, "sudden_death": true, "overclock": true, "loot_fiesta": false}},
+		"modifiers": {"blackout": false, "memory_leak": true, "ddos_storm": true, "sudden_death": true, "overclock": true, "loot_fiesta": false, "adventure": false, "layout": "plaza"}},
+	{"name": "Karanlık Zindan", "arena": "campus", "max_players": 4, "fill_bots": true,
+		"modifiers": {"blackout": true, "memory_leak": false, "ddos_storm": false, "sudden_death": true, "overclock": false, "loot_fiesta": false, "adventure": true, "layout": "dungeon_corridors", "adv_events": true, "adv_terminals": true, "adv_king_mech": true, "adv_rogue_bug": true, "adv_short_circuit": true}},
 ]
 
 var _client: NetClient
@@ -419,10 +421,25 @@ func _create_screen() -> void:
 	max_row.add_theme_font_size_override("font_size", _fs(19))
 	col.add_child(max_row)
 
-	var arena_row := UiKit.CycleRow.new("Arena", ARENA_LABELS, 0)
+	var arena_row := UiKit.CycleRow.new("Tema", ARENA_LABELS, 0)
 	arena_row.custom_minimum_size = Vector2(0, _h(44))
 	arena_row.add_theme_font_size_override("font_size", _fs(19))
 	col.add_child(arena_row)
+
+	var online_mods := MatchSetup.default_modifiers()
+	var game_mode_row := UiKit.CycleRow.new("Oyun Türü", ["Klasik Arena", "Macera Modu (Zindan)"], 0)
+	game_mode_row.custom_minimum_size = Vector2(0, _h(44))
+	game_mode_row.add_theme_font_size_override("font_size", _fs(19))
+	col.add_child(game_mode_row)
+
+	var layout_row := UiKit.CycleRow.new("Harita Şekli", MatchSetup.NORMAL_LAYOUTS.values(), 0)
+	layout_row.custom_minimum_size = Vector2(0, _h(44))
+	layout_row.add_theme_font_size_override("font_size", _fs(19))
+	layout_row.changed.connect(func(idx: int) -> void:
+		var d := MatchSetup.ADVENTURE_LAYOUTS if bool(online_mods.get("adventure", false)) else MatchSetup.NORMAL_LAYOUTS
+		var ks: Array = d.keys()
+		online_mods["layout"] = str(ks[clampi(idx, 0, ks.size() - 1)]))
+	col.add_child(layout_row)
 
 	var bots_chk := CheckButton.new()
 	bots_chk.text = "Boş slotları botlarla doldur"
@@ -451,7 +468,6 @@ func _create_screen() -> void:
 	mod_grid.add_theme_constant_override("h_separation", 8)
 	mod_grid.add_theme_constant_override("v_separation", 4)
 	col.add_child(mod_grid)
-	var online_mods := MatchSetup.default_modifiers()
 	var mod_checks: Dictionary = {}
 	for mod_key: String in MatchSetup.MODIFIER_ORDER:
 		var meta: Dictionary = MatchSetup.MODIFIER_META[mod_key]
@@ -466,6 +482,51 @@ func _create_screen() -> void:
 		mod_grid.add_child(chk)
 		mod_checks[mod_key] = chk
 
+	var adv_ev_box := VBoxContainer.new()
+	adv_ev_box.visible = false
+	adv_ev_box.add_theme_constant_override("separation", 4)
+	col.add_child(adv_ev_box)
+	var adv_master := CheckButton.new()
+	adv_master.text = "Macera Olayları (Genel Aç/Kapa)"
+	adv_master.button_pressed = true
+	adv_master.add_theme_font_size_override("font_size", _fs(14))
+	_style_check(adv_master)
+	adv_ev_box.add_child(adv_master)
+	var adv_sub_grid := GridContainer.new()
+	adv_sub_grid.columns = 2
+	adv_sub_grid.add_theme_constant_override("h_separation", 8)
+	adv_sub_grid.add_theme_constant_override("v_separation", 4)
+	adv_ev_box.add_child(adv_sub_grid)
+	adv_master.toggled.connect(func(on: bool) -> void:
+		online_mods["adv_events"] = on
+		adv_sub_grid.visible = on)
+	var adv_event_checks: Dictionary = {}
+	for ek: String in MatchSetup.ADV_EVENT_ORDER:
+		var emeta: Dictionary = MatchSetup.ADV_EVENT_META[ek]
+		var echk := CheckButton.new()
+		echk.text = str(emeta["name"])
+		echk.tooltip_text = str(emeta["short"])
+		echk.button_pressed = true
+		echk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		echk.add_theme_font_size_override("font_size", _fs(13))
+		_style_check(echk)
+		echk.toggled.connect(func(on: bool) -> void: online_mods[ek] = on)
+		adv_sub_grid.add_child(echk)
+		adv_event_checks[ek] = echk
+
+	game_mode_row.changed.connect(func(idx: int) -> void:
+		var is_adv := (idx == 1)
+		online_mods["adventure"] = is_adv
+		adv_ev_box.visible = is_adv
+		var nd := MatchSetup.ADVENTURE_LAYOUTS if is_adv else MatchSetup.NORMAL_LAYOUTS
+		var nks: Array = nd.keys()
+		online_mods["layout"] = str(nks[0])
+		layout_row.set_options(nd.values(), 0)
+		if is_adv:
+			online_mods["blackout"] = true
+			if mod_checks.has("blackout"):
+				(mod_checks["blackout"] as CheckButton).button_pressed = true)
+
 	var apply_preset := func(p: Dictionary) -> void:
 		var a_idx := ARENA_NET_KEYS.find(str(p.get("arena", "hackathon")))
 		if a_idx >= 0:
@@ -474,11 +535,28 @@ func _create_screen() -> void:
 		max_row.set_options(MAX_PLAYER_OPTIONS, mp_idx)
 		bots_chk.button_pressed = bool(p.get("fill_bots", true))
 		var pm: Dictionary = p.get("modifiers", {})
+		var is_adv := bool(pm.get("adventure", false))
+		online_mods["adventure"] = is_adv
+		game_mode_row.set_options(["Klasik Arena", "Macera Modu (Zindan)"], 1 if is_adv else 0)
+		adv_ev_box.visible = is_adv
+		var nd := MatchSetup.ADVENTURE_LAYOUTS if is_adv else MatchSetup.NORMAL_LAYOUTS
+		var nks: Array = nd.keys()
+		var lay := str(pm.get("layout", nks[0]))
+		online_mods["layout"] = lay if nks.has(lay) else str(nks[0])
+		layout_row.set_options(nd.values(), maxi(0, nks.find(online_mods["layout"])))
 		for mk: String in MatchSetup.MODIFIER_ORDER:
 			var val := bool(pm.get(mk, mk == "sudden_death"))
 			online_mods[mk] = val
 			if mod_checks.has(mk):
 				(mod_checks[mk] as CheckButton).button_pressed = val
+		online_mods["adv_events"] = bool(pm.get("adv_events", true))
+		adv_master.button_pressed = bool(online_mods["adv_events"])
+		adv_sub_grid.visible = adv_master.button_pressed
+		for ek: String in MatchSetup.ADV_EVENT_ORDER:
+			var ev := bool(pm.get(ek, true))
+			online_mods[ek] = ev
+			if adv_event_checks.has(ek):
+				(adv_event_checks[ek] as CheckButton).button_pressed = ev
 		_set_status("Preset uygulandı: " + str(p.get("name", "")))
 
 	# Hazır Presetler (tek tıkla harita + mod kombinasyonu)

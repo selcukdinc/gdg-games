@@ -196,7 +196,10 @@ func receive_from_client(lobby_id: String, client_id: String, raw: String) -> vo
 				var m := MatchSetup.default_modifiers()
 				for k in m.keys():
 					if (msg["modifiers"] as Dictionary).has(k):
-						m[k] = bool((msg["modifiers"] as Dictionary)[k])
+						if k == "layout":
+							m[k] = str((msg["modifiers"] as Dictionary)[k])
+						else:
+							m[k] = bool((msg["modifiers"] as Dictionary)[k])
 				lob["modifiers"] = m
 			_broadcast_lobby(lob)
 		"rematch":

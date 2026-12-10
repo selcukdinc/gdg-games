@@ -51,6 +51,17 @@ var _leak_nodes: Dictionary = {}     # Vector2i -> MeshInstance3D (Bellek Sızı
 var _ddos_rings: Dictionary = {}     # Vector2i -> MeshInstance3D (DDoS hedef halkası)
 var _blackout_mat: ShaderMaterial = null
 var _blast_flashes: Array = []       # [{"pos": Vector3, "t": kalan sn}]
+# v3.0 Macera Modu görselleri + yakın takip kamerası + radar
+var _adv_cam_target := Vector3.ZERO
+var _adv_terminal_nodes: Dictionary = {}   # Vector2i -> Node3D
+var _adv_mech_node: Node3D = null
+var _adv_mech_aura: Node3D = null
+var _adv_rogue_nodes: Dictionary = {}      # int -> Node3D
+var _adv_gate_nodes: Dictionary = {}       # Vector2i -> MeshInstance3D
+var _adv_overlay_layer: CanvasLayer = null
+var _adv_radar_markers: Dictionary = {}    # int -> Label
+var _adv_banner_lbl: Label = null
+var _adv_banner_timer := 0.0
 
 
 func _ready() -> void:
@@ -90,6 +101,13 @@ func _ready() -> void:
 		command_source = CommandSource.Local.new(state, human_slots, bots)
 	_arena = Assets.arena(arena_key)
 	add_child(_arena)
+	if state.is_adventure():
+		var fl := _arena.get_node_or_null("Floor") as Node3D
+		if fl != null:
+			fl.scale = Vector3(float(state.grid_w) / float(GameState.W) * 1.08, 1.0, float(state.grid_h) / float(GameState.H) * 1.08)
+		var dec := _arena.get_node_or_null("Decor") as Node3D
+		if dec != null:
+			dec.visible = false
 	camera = Camera3D.new()
 	camera.fov = 45.0
 	camera.current = true
@@ -112,10 +130,19 @@ func _ready() -> void:
 	state.tile_leak_close.connect(_on_tile_leak_close)
 	state.ddos_warn.connect(_on_ddos_warn)
 	state.ddos_bomb_dropped.connect(_on_ddos_bomb_dropped)
+	state.adv_terminal_spawned.connect(_on_adv_terminal_spawned)
+	state.adv_terminal_used.connect(_on_adv_terminal_used)
+	state.adv_mech_spawned.connect(_on_adv_mech_spawned)
+	state.adv_mech_mounted.connect(_on_adv_mech_mounted)
+	state.adv_mech_dismounted.connect(_on_adv_mech_dismounted)
+	state.adv_gate_changed.connect(_on_adv_gate_changed)
+	state.adv_notice.connect(_on_adv_notice)
 	state.round_ended.connect(_on_round_ended)
 	state.match_ended.connect(func(_w: int) -> void: _match_over = true)
 	if state.config.has_mod("blackout"):
 		_setup_blackout_overlay()
+	if state.is_adventure():
+		_setup_adventure_overlay()
 	hud = Hud.new()
 	hud.name = "Hud"
 	hud.local_ids = human_slots.keys()   # perk bildirimi yalnız bu cihazdaki insan oyuncular için
@@ -198,7 +225,7 @@ func _process(delta: float) -> void:
 		elif moving:
 			bob = absf(sin(_time * 14.0)) * 0.08   # klip yok: prosedürel zıplama
 		if p.alive:
-			var target_world := GameState.cell_to_world(pos)
+			var target_world := state.to_world(pos)
 			if command_source != null and command_source.is_online():
 				var cur_vis: Vector3 = _vis_pos.get(p.id, target_world)
 				if cur_vis.distance_to(target_world) > 1.6:
@@ -219,7 +246,7 @@ func _process(delta: float) -> void:
 		var bn: Node3D = _bomb_nodes.get(b.id)
 		if bn == null:
 			continue
-		var b_target := GameState.cell_to_world(b.pos)
+		var b_target := state.to_world(b.pos)
 		if command_source != null and command_source.is_online():
 			var b_cur: Vector3 = _vis_bomb_pos.get(b.id, b_target)
 			b_cur = b_target if b_cur.distance_to(b_target) > 1.8 else b_cur.lerp(b_target, 1.0 - exp(-delta * 28.0))
@@ -243,6 +270,8 @@ func _process(delta: float) -> void:
 				var flicker := 1.0 if Settings.reduced_fx else (0.5 + 0.5 * sin(_time * (20.0 + (20.0 if panic else 0.0))))
 				mat.emission_energy_multiplier = 0.2 + (3.5 if panic else 2.5) * urgency * flicker
 	_update_modifier_visuals(delta)
+	if state.is_adventure():
+		_update_adventure_camera_and_visuals(delta)
 
 
 # ---------------------------------------------------------------- kurulum
@@ -273,22 +302,38 @@ func _on_round_started(_round: int) -> void:
 	for n in _ddos_rings.values():
 		n.queue_free()
 	_ddos_rings.clear()
+	for n in _adv_terminal_nodes.values():
+		n.queue_free()
+	_adv_terminal_nodes.clear()
+	if is_instance_valid(_adv_mech_node):
+		_adv_mech_node.queue_free()
+	_adv_mech_node = null
+	if is_instance_valid(_adv_mech_aura):
+		_adv_mech_aura.queue_free()
+	_adv_mech_aura = null
+	for n in _adv_rogue_nodes.values():
+		n.queue_free()
+	_adv_rogue_nodes.clear()
+	for n in _adv_gate_nodes.values():
+		n.queue_free()
+	_adv_gate_nodes.clear()
 	_blast_flashes.clear()
-	for y in GameState.H:
-		for x in GameState.W:
+	for y in state.grid_h:
+		for x in state.grid_w:
 			var c := Vector2i(x, y)
 			var t := state.tile_at(c)
-			if BLOCK_MODELS.has(t):
-				var model_key: String = BLOCK_MODELS[t]
+			var spawn_border := state.is_adventure() and t == GameState.Tile.BORDER
+			if BLOCK_MODELS.has(t) or spawn_border:
+				var model_key: String = "blk_wall" if spawn_border else BLOCK_MODELS[t]
 				if t == GameState.Tile.CRATE and state != null and ARENA_CRATE_MODELS.has(state.config.arena):
 					model_key = ARENA_CRATE_MODELS[state.config.arena]
 				var n := Assets.model(model_key)
-				n.position = GameState.cell_to_world(Vector2(c))
+				n.position = state.to_world(Vector2(c))
 				add_child(n)
 				_blocks[c] = n
 	for p: PlayerState in state.players():
 		var n := Assets.model(PLAYER_MODELS[p.id])
-		n.position = GameState.cell_to_world(p.pos)
+		n.position = state.to_world(p.pos)
 		n.scale = Vector3.ONE * CHAR_SCALE
 		add_child(n)
 		_player_nodes.append(n)
@@ -298,11 +343,20 @@ func _on_round_started(_round: int) -> void:
 				ap.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
 			_anim_players[p.id] = ap
 			ap.play("idle")
+	if state.is_adventure():
+		for tc: Vector2i in state.adv_terminal_cells():
+			_on_adv_terminal_spawned(tc)
+		var focus_id := int(human_slots.keys()[0]) if not human_slots.is_empty() else 0
+		if focus_id < state.players().size():
+			_adv_cam_target = state.to_world(state.players()[focus_id].pos)
+			if camera != null:
+				camera.global_position = _adv_cam_target + Vector3(0.0, 9.2, 6.0)
+				camera.look_at(_adv_cam_target + Vector3(0.0, 0.2, 0.1), Vector3.UP)
 
 
 func _on_bomb_placed(bomb_id: int, cell: Vector2i, _owner_id: int, _fuse: float) -> void:
 	var n := Assets.model("bmb_commit")
-	n.position = GameState.cell_to_world(Vector2(cell))
+	n.position = state.to_world(Vector2(cell))
 	add_child(n)
 	_bomb_nodes[bomb_id] = n
 
@@ -313,7 +367,19 @@ func _on_explosion_started(bomb_id: int, center: Vector2i, _cells: Array) -> voi
 		n.queue_free()
 		_bomb_nodes.erase(bomb_id)
 	if _blackout_mat != null:
-		_blast_flashes.append({"pos": GameState.cell_to_world(Vector2(center)) + Vector3(0, 0.4, 0), "t": 0.45})
+		# Elektrik Kesintisi: yalnız yerel fener yakınındaki (<= 5.0 blok) patlamalar ışık açsın
+		var near_local := false
+		var lantern_ids: Array = human_slots.keys()
+		if lantern_ids.is_empty():
+			lantern_ids = [0]
+		for pid in lantern_ids:
+			if int(pid) < state.players().size():
+				var lp: PlayerState = state.players()[int(pid)]
+				if lp.pos.distance_to(Vector2(center)) <= 5.0:
+					near_local = true
+					break
+		if near_local:
+			_blast_flashes.append({"pos": state.to_world(Vector2(center)) + Vector3(0, 0.4, 0), "t": 0.45})
 
 
 func _on_crate_destroyed(cell: Vector2i) -> void:
@@ -325,7 +391,7 @@ func _on_crate_destroyed(cell: Vector2i) -> void:
 
 func _on_powerup_spawned(cell: Vector2i, kind: String) -> void:
 	var n := Assets.model("pwr_" + kind)
-	n.position = GameState.cell_to_world(Vector2(cell))
+	n.position = state.to_world(Vector2(cell))
 	add_child(n)
 	_powerup_nodes[cell] = n
 
@@ -342,7 +408,7 @@ func _on_server_dropped(cell: Vector2i) -> void:
 	if old:
 		old.queue_free()
 	var n := Assets.model("blk_server")
-	n.position = GameState.cell_to_world(Vector2(cell))
+	n.position = state.to_world(Vector2(cell))
 	add_child(n)
 	_blocks[cell] = n
 
@@ -419,7 +485,7 @@ func _make_tile_quad(cell: Vector2i, col: Color, y: float) -> MeshInstance3D:
 	q.size = Vector2(0.94, 0.94)
 	mi.mesh = q
 	mi.rotation_degrees.x = -90.0
-	mi.position = GameState.cell_to_world(Vector2(cell)) + Vector3(0.0, y, 0.0)
+	mi.position = state.to_world(Vector2(cell)) + Vector3(0.0, y, 0.0)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -477,7 +543,7 @@ func _on_ddos_warn(cells: Array) -> void:
 		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		mat.albedo_color = Color(1.0, 0.65, 0.10, 0.90)
 		ring.material_override = mat
-		ring.position = GameState.cell_to_world(Vector2(c)) + Vector3(0.0, 0.05, 0.0)
+		ring.position = state.to_world(Vector2(c)) + Vector3(0.0, 0.05, 0.0)
 		add_child(ring)
 		_ddos_rings[c] = ring
 
@@ -530,11 +596,11 @@ func _update_modifier_visuals(delta: float) -> void:
 		var p: PlayerState = state.players()[int(pid)]
 		if not p.alive:
 			continue
-		var wp := GameState.cell_to_world(p.pos) + Vector3(0.0, 0.5, 0.0)
+		var wp := state.to_world(p.pos) + Vector3(0.0, 0.5, 0.0)
 		light_worlds.append(wp)
 		var sp := camera.unproject_position(wp)
 		pos_arr[count] = Vector2(sp.x / vp_size.x, sp.y / vp_size.y)
-		rad_arr[count] = 0.255
+		rad_arr[count] = 0.34 if state.is_adventure() else 0.255
 		tint_arr[count] = Vector3(1.0, 0.92, 0.76)
 		count += 1
 	# Patlama anlık ışık parlamaları
@@ -574,3 +640,263 @@ func _update_modifier_visuals(delta: float) -> void:
 				break
 		if not lit:
 			pn.visible = false
+
+
+# ---------------------------------------------------------------- v3.0 Macera Modu Kamera & Olaylar
+
+func _setup_adventure_overlay() -> void:
+	_adv_overlay_layer = CanvasLayer.new()
+	_adv_overlay_layer.name = "AdventureOverlay"
+	_adv_overlay_layer.layer = 12   # Blackout (5) üstünde, HUD/Pause altında (radar karanlığı deler!)
+	add_child(_adv_overlay_layer)
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_adv_overlay_layer.add_child(root)
+
+	_adv_banner_lbl = Label.new()
+	_adv_banner_lbl.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_adv_banner_lbl.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_adv_banner_lbl.offset_top = 86
+	_adv_banner_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_adv_banner_lbl.add_theme_font_size_override("font_size", 20)
+	_adv_banner_lbl.add_theme_color_override("font_color", Color("#FFD54F"))
+	_adv_banner_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.92))
+	_adv_banner_lbl.add_theme_constant_override("outline_size", 5)
+	_adv_banner_lbl.visible = false
+	root.add_child(_adv_banner_lbl)
+
+	for i in 4:
+		var m := Label.new()
+		m.text = "[!]"
+		m.add_theme_font_size_override("font_size", 18)
+		m.add_theme_color_override("font_color", Color("#FF5252"))
+		m.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.95))
+		m.add_theme_constant_override("outline_size", 4)
+		m.visible = false
+		root.add_child(m)
+		_adv_radar_markers[i] = m
+
+
+func _on_adv_notice(text: String, _player_id: int) -> void:
+	if is_instance_valid(_adv_banner_lbl):
+		_adv_banner_lbl.text = text
+		_adv_banner_lbl.visible = true
+		_adv_banner_timer = 3.6
+
+
+func _on_adv_terminal_spawned(cell: Vector2i) -> void:
+	if _adv_terminal_nodes.has(cell):
+		return
+	var root := Node3D.new()
+	root.position = state.to_world(Vector2(cell))
+	var box := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.46, 0.72, 0.36)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color("#00E5FF")
+	mat.emission_enabled = true
+	mat.emission = Color("#00E5FF")
+	mat.emission_energy_multiplier = 1.6
+	bm.material = mat
+	box.mesh = bm
+	box.position = Vector3(0.0, 0.42, 0.0)
+	root.add_child(box)
+	add_child(root)
+	_adv_terminal_nodes[cell] = root
+
+
+func _on_adv_terminal_used(cell: Vector2i, _player_id: int, _reward: String) -> void:
+	var n: Node3D = _adv_terminal_nodes.get(cell)
+	if is_instance_valid(n):
+		n.queue_free()
+	_adv_terminal_nodes.erase(cell)
+
+
+func _on_adv_mech_spawned(cell: Vector2i) -> void:
+	if is_instance_valid(_adv_mech_node):
+		_adv_mech_node.queue_free()
+	var root := Node3D.new()
+	root.position = state.to_world(Vector2(cell))
+	var ring := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.34
+	tm.outer_radius = 0.52
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color("#FFB300")
+	mat.emission_enabled = true
+	mat.emission = Color("#FF8F00")
+	mat.emission_energy_multiplier = 2.0
+	tm.material = mat
+	ring.mesh = tm
+	ring.position = Vector3(0.0, 0.48, 0.0)
+	root.add_child(ring)
+	var core := MeshInstance3D.new()
+	var cm := BoxMesh.new()
+	cm.size = Vector3(0.44, 0.54, 0.44)
+	cm.material = mat
+	core.mesh = cm
+	core.position = Vector3(0.0, 0.48, 0.0)
+	root.add_child(core)
+	add_child(root)
+	_adv_mech_node = root
+
+
+func _on_adv_mech_mounted(player_id: int) -> void:
+	if is_instance_valid(_adv_mech_node):
+		_adv_mech_node.queue_free()
+	_adv_mech_node = null
+	if is_instance_valid(_adv_mech_aura):
+		_adv_mech_aura.queue_free()
+	if player_id < _player_nodes.size():
+		var pn: Node3D = _player_nodes[player_id]
+		pn.scale = Vector3.ONE * (CHAR_SCALE * 1.24)
+		var aura := MeshInstance3D.new()
+		var tm := TorusMesh.new()
+		tm.inner_radius = 0.42
+		tm.outer_radius = 0.56
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color("#FFD54F")
+		mat.emission_enabled = true
+		mat.emission = Color("#FFA000")
+		mat.emission_energy_multiplier = 2.2
+		tm.material = mat
+		aura.mesh = tm
+		aura.position = Vector3(0.0, 0.35, 0.0)
+		pn.add_child(aura)
+		_adv_mech_aura = aura
+
+
+func _on_adv_mech_dismounted(player_id: int) -> void:
+	if is_instance_valid(_adv_mech_aura):
+		_adv_mech_aura.queue_free()
+	_adv_mech_aura = null
+	if player_id >= 0 and player_id < _player_nodes.size():
+		(_player_nodes[player_id] as Node3D).scale = Vector3.ONE * CHAR_SCALE
+
+
+func _on_adv_gate_changed(cells: Array, state_kind: String) -> void:
+	for c: Vector2i in cells:
+		var old: Node3D = _adv_gate_nodes.get(c)
+		if is_instance_valid(old):
+			old.queue_free()
+		_adv_gate_nodes.erase(c)
+		if state_kind == "open":
+			continue
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		var mat := StandardMaterial3D.new()
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.emission_enabled = true
+		if state_kind == "warn":
+			bm.size = Vector3(0.88, 0.10, 0.88)
+			mat.albedo_color = Color(1.0, 0.72, 0.10, 0.65)
+			mat.emission = Color(1.0, 0.65, 0.05)
+			mat.emission_energy_multiplier = 1.6
+			mi.position = state.to_world(Vector2(c)) + Vector3(0.0, 0.06, 0.0)
+		else:
+			bm.size = Vector3(0.92, 0.96, 0.92)
+			mat.albedo_color = Color(0.15, 0.85, 1.0, 0.72)
+			mat.emission = Color(0.10, 0.80, 1.0)
+			mat.emission_energy_multiplier = 2.0
+			mi.position = state.to_world(Vector2(c)) + Vector3(0.0, 0.48, 0.0)
+		bm.material = mat
+		mi.mesh = bm
+		add_child(mi)
+		_adv_gate_nodes[c] = mi
+
+
+func _update_adventure_camera_and_visuals(delta: float) -> void:
+	# 1) Yakın Takip Kamerası (oyuncunun etrafında ~5-6 blokluk gerilimli görüş)
+	var focus_ids: Array = human_slots.keys()
+	if focus_ids.is_empty():
+		focus_ids = [0]
+	var sum := Vector3.ZERO
+	var n_alive := 0
+	for pid in focus_ids:
+		var idx := int(pid)
+		if idx < state.players().size() and state.players()[idx].alive:
+			var wp := (_player_nodes[idx] as Node3D).position if idx < _player_nodes.size() else state.to_world(state.players()[idx].pos)
+			sum += wp
+			n_alive += 1
+	if n_alive > 0 and camera != null:
+		var desired := sum / float(n_alive)
+		_adv_cam_target = _adv_cam_target.lerp(desired, 1.0 - exp(-delta * 8.5))
+		var cam_pos := _adv_cam_target + Vector3(0.0, 9.2, 6.0)
+		camera.global_position = cam_pos
+		camera.look_at(_adv_cam_target + Vector3(0.0, 0.2, 0.1), Vector3.UP)
+
+	# 2) Banner süresi
+	if _adv_banner_timer > 0.0:
+		_adv_banner_timer -= delta
+		if _adv_banner_timer <= 0.0 and is_instance_valid(_adv_banner_lbl):
+			_adv_banner_lbl.visible = false
+
+	# 3) Terminal & Mech dönme/nabız animasyonu
+	for tn: Node3D in _adv_terminal_nodes.values():
+		if is_instance_valid(tn):
+			tn.rotation.y += delta * 1.8
+	if is_instance_valid(_adv_mech_node):
+		_adv_mech_node.rotation.y += delta * 2.4
+		_adv_mech_node.position.y = 0.08 * sin(_time * 4.0)
+	if is_instance_valid(_adv_mech_aura):
+		_adv_mech_aura.rotation.y -= delta * 3.0
+
+	# 4) Gezgin Rogue Bug görsellerini senkronla
+	var alive_rogues := {}
+	for rb: Dictionary in state.adv_rogues():
+		var rid := int(rb["id"])
+		alive_rogues[rid] = true
+		var rn: Node3D = _adv_rogue_nodes.get(rid)
+		if not is_instance_valid(rn):
+			rn = MeshInstance3D.new()
+			var sm := SphereMesh.new()
+			sm.radius = 0.34
+			sm.height = 0.68
+			var rmat := StandardMaterial3D.new()
+			rmat.albedo_color = Color("#E040FB")
+			rmat.emission_enabled = true
+			rmat.emission = Color("#FF1744")
+			rmat.emission_energy_multiplier = 1.8
+			sm.material = rmat
+			(rn as MeshInstance3D).mesh = sm
+			add_child(rn)
+			_adv_rogue_nodes[rid] = rn
+		var rwp := state.to_world(rb["pos"] as Vector2) + Vector3(0.0, 0.36 + 0.06 * sin(_time * 10.0), 0.0)
+		rn.position = rwp
+		if _blackout_mat != null:
+			var rlit := false
+			for pid in focus_ids:
+				var idx := int(pid)
+				if idx < state.players().size() and state.players()[idx].alive:
+					if (rb["pos"] as Vector2).distance_to(state.players()[idx].pos) <= 3.85:
+						rlit = true
+						break
+			rn.visible = rlit
+	for rid in _adv_rogue_nodes.keys():
+		if not alive_rogues.has(rid):
+			if is_instance_valid(_adv_rogue_nodes[rid]):
+				_adv_rogue_nodes[rid].queue_free()
+			_adv_rogue_nodes.erase(rid)
+
+	# 5) Radar İşaretçileri (Terminal Radar veya Arena Kralı Aracı aktifken karanlığı deler!)
+	var has_radar := false
+	for pid in focus_ids:
+		if state.player_has_radar(int(pid)):
+			has_radar = true
+			break
+	var vp := get_viewport().get_visible_rect().size
+	for pid_i in _adv_radar_markers.keys():
+		var ml: Label = _adv_radar_markers[pid_i]
+		if not is_instance_valid(ml):
+			continue
+		if not has_radar or focus_ids.has(pid_i) or pid_i >= state.players().size() or not state.players()[pid_i].alive or camera == null:
+			ml.visible = false
+			continue
+		var ep: PlayerState = state.players()[pid_i]
+		var ewp := state.to_world(ep.pos) + Vector3(0.0, 0.7, 0.0)
+		var sp := camera.unproject_position(ewp)
+		var clamped := Vector2(clampf(sp.x, 36.0, vp.x - 64.0), clampf(sp.y, 64.0, vp.y - 48.0))
+		ml.position = clamped - Vector2(18.0, 14.0)
+		ml.text = "P%d [!]" % (pid_i + 1)
+		ml.visible = true

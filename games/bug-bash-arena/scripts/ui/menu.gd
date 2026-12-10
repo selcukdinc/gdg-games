@@ -252,7 +252,7 @@ func _main_screen() -> void:
 		var tw := logo_node.create_tween().set_parallel(true)
 		tw.tween_property(logo_node, "scale", Vector2.ONE, 0.30).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		tw.tween_property(logo_node, "modulate:a", 1.0, 0.24)
-	var sub := UiKit.text("v2.1 · 4 Maskot · Yılbaşı & Magma · Kombinlenebilir Modlar", 14 if compact else 15, Color(0.78, 0.85, 0.95))
+	var sub := UiKit.text("v3.0 · Macera Modu · Prosedürel Haritalar · 4 Maskot", 14 if compact else 15, Color(0.78, 0.85, 0.95))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(sub)
 
@@ -487,20 +487,49 @@ func _slots_screen() -> void:
 		ctrl.add_child(next_btn)
 		_slot_rows.append(row)
 
-	# Arena seçimi (< Arena >)
+	# Arena Teması (< Tema >)
 	var arena_keys: Array = MatchSetup.ARENAS.keys()
 	var arena_bar := HBoxContainer.new()
 	arena_bar.add_theme_constant_override("separation", 8)
 	col.add_child(arena_bar)
-	var arena_row := UiKit.CycleRow.new("Arena", MatchSetup.ARENAS.values(), maxi(0, arena_keys.find(MatchSetup.arena)))
+	var arena_row := UiKit.CycleRow.new("Tema", MatchSetup.ARENAS.values(), maxi(0, arena_keys.find(MatchSetup.arena)))
 	arena_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	arena_row.custom_minimum_size = Vector2(160, 50)
+	arena_row.custom_minimum_size = Vector2(160, 46)
 	arena_row.changed.connect(func(idx: int) -> void: MatchSetup.arena = arena_keys[idx])
-	arena_bar.add_child(UiKit.small_button("<", func() -> void: arena_row.step(-1), 48, 50))
+	arena_bar.add_child(UiKit.small_button("<", func() -> void: arena_row.step(-1), 48, 46))
 	arena_bar.add_child(arena_row)
-	arena_bar.add_child(UiKit.small_button(">", func() -> void: arena_row.step(1), 48, 50))
+	arena_bar.add_child(UiKit.small_button(">", func() -> void: arena_row.step(1), 48, 46))
 
-	# v2.0 Kombinlenebilir oyun modları (haritadan bağımsız toggle grid)
+	# v3.0 Oyun Türü (Klasik Arena vs Macera Modu) & Harita Şekli (temadan bağımsız!)
+	var adv_on := bool(MatchSetup.modifiers.get("adventure", false))
+	var mode_bar := HBoxContainer.new()
+	mode_bar.add_theme_constant_override("separation", 8)
+	col.add_child(mode_bar)
+	var mode_row := UiKit.CycleRow.new("Oyun Türü", ["Klasik Arena", "Macera Modu (Zindan)"], 1 if adv_on else 0)
+	mode_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mode_row.custom_minimum_size = Vector2(160, 46)
+	mode_bar.add_child(UiKit.small_button("<", func() -> void: mode_row.step(-1), 48, 46))
+	mode_bar.add_child(mode_row)
+	mode_bar.add_child(UiKit.small_button(">", func() -> void: mode_row.step(1), 48, 46))
+
+	var lay_bar := HBoxContainer.new()
+	lay_bar.add_theme_constant_override("separation", 8)
+	col.add_child(lay_bar)
+	var lay_dict := MatchSetup.ADVENTURE_LAYOUTS if adv_on else MatchSetup.NORMAL_LAYOUTS
+	var lay_keys: Array = lay_dict.keys()
+	var cur_lay := str(MatchSetup.modifiers.get("layout", "dungeon_corridors" if adv_on else "classic"))
+	var lay_row := UiKit.CycleRow.new("Harita Şekli", lay_dict.values(), maxi(0, lay_keys.find(cur_lay)))
+	lay_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lay_row.custom_minimum_size = Vector2(160, 46)
+	lay_row.changed.connect(func(idx: int) -> void:
+		var d := MatchSetup.ADVENTURE_LAYOUTS if bool(MatchSetup.modifiers.get("adventure", false)) else MatchSetup.NORMAL_LAYOUTS
+		var ks: Array = d.keys()
+		MatchSetup.modifiers["layout"] = str(ks[clampi(idx, 0, ks.size() - 1)]))
+	lay_bar.add_child(UiKit.small_button("<", func() -> void: lay_row.step(-1), 48, 46))
+	lay_bar.add_child(lay_row)
+	lay_bar.add_child(UiKit.small_button(">", func() -> void: lay_row.step(1), 48, 46))
+
+	# v2.0 + v3.0 Kombinlenebilir oyun modları
 	var mod_lbl := UiKit.text("Oyun Modları (kombinlenebilir)", 15, Color(0.78, 0.84, 0.92))
 	mod_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(mod_lbl)
@@ -509,6 +538,7 @@ func _slots_screen() -> void:
 	mod_grid.add_theme_constant_override("h_separation", 8)
 	mod_grid.add_theme_constant_override("v_separation", 6)
 	col.add_child(mod_grid)
+	var mod_checks_local: Dictionary = {}
 	for mod_key: String in MatchSetup.MODIFIER_ORDER:
 		var meta: Dictionary = MatchSetup.MODIFIER_META[mod_key]
 		var chk := CheckButton.new()
@@ -521,6 +551,54 @@ func _slots_screen() -> void:
 			Audio.ui_select()
 			MatchSetup.modifiers[mod_key] = on)
 		mod_grid.add_child(chk)
+		mod_checks_local[mod_key] = chk
+
+	# Macera Olayları (genel aç/kapa + 4 alt olay aç/kapa)
+	var adv_ev_box := VBoxContainer.new()
+	adv_ev_box.visible = adv_on
+	adv_ev_box.add_theme_constant_override("separation", 4)
+	col.add_child(adv_ev_box)
+	var adv_master := CheckButton.new()
+	adv_master.text = "Macera Olayları (Genel Aç/Kapa)"
+	adv_master.button_pressed = bool(MatchSetup.modifiers.get("adv_events", true))
+	adv_master.add_theme_font_size_override("font_size", 15)
+	adv_ev_box.add_child(adv_master)
+	var adv_sub_grid := GridContainer.new()
+	adv_sub_grid.columns = 2
+	adv_sub_grid.visible = adv_master.button_pressed
+	adv_sub_grid.add_theme_constant_override("h_separation", 8)
+	adv_sub_grid.add_theme_constant_override("v_separation", 4)
+	adv_ev_box.add_child(adv_sub_grid)
+	adv_master.toggled.connect(func(on: bool) -> void:
+		Audio.ui_select()
+		MatchSetup.modifiers["adv_events"] = on
+		adv_sub_grid.visible = on)
+	for ek: String in MatchSetup.ADV_EVENT_ORDER:
+		var emeta: Dictionary = MatchSetup.ADV_EVENT_META[ek]
+		var echk := CheckButton.new()
+		echk.text = str(emeta["name"])
+		echk.tooltip_text = str(emeta["short"])
+		echk.button_pressed = bool(MatchSetup.modifiers.get(ek, true))
+		echk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		echk.add_theme_font_size_override("font_size", 13)
+		echk.toggled.connect(func(on: bool) -> void:
+			Audio.ui_select()
+			MatchSetup.modifiers[ek] = on)
+		adv_sub_grid.add_child(echk)
+
+	mode_row.changed.connect(func(idx: int) -> void:
+		var is_adv := (idx == 1)
+		MatchSetup.modifiers["adventure"] = is_adv
+		adv_ev_box.visible = is_adv
+		var nd := MatchSetup.ADVENTURE_LAYOUTS if is_adv else MatchSetup.NORMAL_LAYOUTS
+		var nks: Array = nd.keys()
+		MatchSetup.modifiers["layout"] = str(nks[0])
+		lay_row.set_options(nd.values(), 0)
+		if is_adv:
+			# Macera modunda Elektrik Kesintisi önerilen varsayılan olarak açılır (isteğe bağlı kapatılabilir)
+			MatchSetup.modifiers["blackout"] = true
+			if mod_checks_local.has("blackout"):
+				(mod_checks_local["blackout"] as CheckButton).button_pressed = true)
 
 	_slot_hint = UiKit.text("", 18, Color(1.0, 0.62, 0.42))
 	_slot_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
