@@ -241,59 +241,51 @@ class AnimatedStripRect extends TextureRect:
 func _main_screen() -> void:
 	_clear("main", Callable())
 	var compact := UiKit.is_compact(self)
-	var col := UiKit.column(_content, 540)
+	var col := UiKit.column(_content, 470)
 
-	# GDG 4 renkli üst vurgu şeridi
-	var bar := HBoxContainer.new()
-	bar.add_theme_constant_override("separation", 6)
-	bar.alignment = BoxContainer.ALIGNMENT_CENTER
-	col.add_child(bar)
-	for gcol: Color in UiKit.GDG_COLORS:
-		var seg := ColorRect.new()
-		seg.color = gcol
-		seg.custom_minimum_size = Vector2(54, 5)
-		bar.add_child(seg)
-
-	var logo_h := 104 if compact else 124
+	var logo_h := 88 if compact else 102
 	var logo_node := UiKit.logo("MERGE CONFLICT", logo_h)
 	col.add_child(logo_node)
 	if not Settings.reduced_fx and DisplayServer.get_name() != "headless":
-		logo_node.scale = Vector2(0.86, 0.86)
+		logo_node.scale = Vector2(0.88, 0.88)
 		logo_node.modulate.a = 0.0
 		var tw := logo_node.create_tween().set_parallel(true)
-		tw.tween_property(logo_node, "scale", Vector2.ONE, 0.34).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		tw.tween_property(logo_node, "modulate:a", 1.0, 0.28)
-	var sub := UiKit.text("v2.0 · 4 Yeni Maskot · Yılbaşı & Magma · Kombinlenebilir Modlar", 16 if compact else 18, Color(0.80, 0.86, 0.96))
+		tw.tween_property(logo_node, "scale", Vector2.ONE, 0.30).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_property(logo_node, "modulate:a", 1.0, 0.24)
+	var sub := UiKit.text("v2.1 · 4 Maskot · Yılbaşı & Magma · Kombinlenebilir Modlar", 14 if compact else 15, Color(0.78, 0.85, 0.95))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(sub)
 
-	# 1. Satır: Ana eylem düğmeleri (yan yana 2 büyük kart)
+	# 1. Satır: Ana eylem düğmeleri (yan yana 2 dengeli buton)
 	var play_row := HBoxContainer.new()
 	play_row.add_theme_constant_override("separation", 10)
 	col.add_child(play_row)
-	var play_btn := UiKit.button("▶  Oyna", _mode_screen, true)
+	var play_btn := UiKit.button("Oyna", _mode_screen, true)
 	play_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	play_btn.custom_minimum_size = Vector2(0, 56)
-	var online_btn := UiKit.button("🌐  Çevrimiçi / LAN", func() -> void: get_tree().change_scene_to_file("res://scenes/online.tscn"), true)
+	play_btn.custom_minimum_size = Vector2(0, 48)
+	play_btn.add_theme_font_size_override("font_size", 18 if compact else 20)
+	var online_btn := UiKit.button("Çevrimiçi / LAN", func() -> void: get_tree().change_scene_to_file("res://scenes/online.tscn"), true)
 	online_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	online_btn.custom_minimum_size = Vector2(0, 56)
+	online_btn.custom_minimum_size = Vector2(0, 48)
+	online_btn.add_theme_font_size_override("font_size", 18 if compact else 20)
 	play_row.add_child(play_btn)
 	play_row.add_child(online_btn)
 
 	# 2. Satır: Doğrudan Ana Menüden Animasyonlu Modlar & Nasıl Oynanır Rehberi
-	var guide_btn := UiKit.button("📖  Nasıl Oynanır · Modlar & Güçlendirmeler", func() -> void: _guide_screen(0))
-	guide_btn.custom_minimum_size = Vector2(0, 52)
+	var guide_btn := UiKit.button("Nasıl Oynanır · Modlar & Güçlendirmeler", func() -> void: _guide_screen(0))
+	guide_btn.custom_minimum_size = Vector2(0, 44)
+	guide_btn.add_theme_font_size_override("font_size", 15 if compact else 17)
 	col.add_child(guide_btn)
 
 	# 3. Satır: Kompakt 3'lü yardımcı düğmeler
 	var util_row := HBoxContainer.new()
 	util_row.add_theme_constant_override("separation", 8)
 	col.add_child(util_row)
-	for pair in [["⚙ Ayarlar", _settings_screen], ["🎮 Kontroller", _controls_screen], ["ℹ Hakkında", _about_screen]]:
+	for pair in [["Ayarlar", _settings_screen], ["Kontroller", _controls_screen], ["Hakkında", _about_screen]]:
 		var ub := UiKit.button(str(pair[0]), pair[1])
 		ub.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		ub.custom_minimum_size = Vector2(0, 48)
-		ub.add_theme_font_size_override("font_size", 16 if compact else 18)
+		ub.custom_minimum_size = Vector2(0, 42)
+		ub.add_theme_font_size_override("font_size", 14 if compact else 16)
 		util_row.add_child(ub)
 
 	UiKit.fade_in(_content)
@@ -690,70 +682,90 @@ func _settings_screen(tab := 0) -> void:
 		Audio.apply_volumes())
 	tab_audio.add_child(sfx)
 
-	# Sekme 2: Görüntü & Erişilebilirlik
+	# Sekme 2: Görüntü & Erişilebilirlik (masaüstünde taşmayan 2 sütunlu kompakt düzen)
+	var narrow_set := UiKit.is_compact(self)
+	var video_grid := GridContainer.new()
+	video_grid.columns = 1 if narrow_set else 2
+	video_grid.add_theme_constant_override("h_separation", 14)
+	video_grid.add_theme_constant_override("v_separation", 8)
+	tab_video.add_child(video_grid)
+
 	var fx := CheckButton.new()
-	fx.text = "Az efekt (sarsıntı, flaş ve parçacık azalt)"
-	fx.custom_minimum_size = Vector2(0, 52)
-	fx.add_theme_font_size_override("font_size", 20)
+	fx.text = "Az efekt (sarsıntı/flaş azalt)"
+	fx.custom_minimum_size = Vector2(0, 40)
+	fx.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	fx.add_theme_font_size_override("font_size", 16)
 	fx.button_pressed = Settings.reduced_fx
 	fx.focus_entered.connect(Audio.ui_move)
 	fx.toggled.connect(func(on: bool) -> void:
 		Audio.ui_select()
 		Settings.reduced_fx = on
 		Settings.save_settings())
-	tab_video.add_child(fx)
+	video_grid.add_child(fx)
 
 	var tips := CheckButton.new()
 	tips.name = "PerkTipsToggle"
-	tips.text = "Güçlendirme açıklamaları (aldığın perkin ne yaptığını maçta yaz)"
-	tips.custom_minimum_size = Vector2(0, 52)
-	tips.add_theme_font_size_override("font_size", 20)
-	tips.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tips.text = "Güçlendirme ipuçlarını göster"
+	tips.custom_minimum_size = Vector2(0, 40)
+	tips.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tips.add_theme_font_size_override("font_size", 16)
 	tips.button_pressed = Settings.perk_tips
 	tips.focus_entered.connect(Audio.ui_move)
 	tips.toggled.connect(func(on: bool) -> void:
 		Audio.ui_select()
 		Settings.perk_tips = on
 		Settings.save_settings())
-	tab_video.add_child(tips)
+	video_grid.add_child(tips)
 
 	var hide_av := CheckButton.new()
-	hide_av.text = "Çevrimiçi: diğer oyuncuların fotoğraflarını gizle"
-	hide_av.custom_minimum_size = Vector2(0, 52)
-	hide_av.add_theme_font_size_override("font_size", 20)
-	hide_av.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hide_av.text = "Diğer oyuncu fotoğraflarını gizle"
+	hide_av.custom_minimum_size = Vector2(0, 40)
+	hide_av.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hide_av.add_theme_font_size_override("font_size", 16)
 	hide_av.button_pressed = AvatarStore.hide_other_avatars()
 	hide_av.focus_entered.connect(Audio.ui_move)
 	hide_av.toggled.connect(func(on: bool) -> void:
 		Audio.ui_select()
 		AvatarStore.set_hide_other_avatars(on))
-	tab_video.add_child(hide_av)
+	video_grid.add_child(hide_av)
 
 	var scale_row := UiKit.CycleRow.new("3B çözünürlük", ["Otomatik", "%100 (en net)", "%85", "%75 (en hızlı)"], Settings.render_scale_index())
+	scale_row.custom_minimum_size = Vector2(0, 40)
+	scale_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scale_row.add_theme_font_size_override("font_size", 16)
 	scale_row.changed.connect(func(idx: int) -> void:
 		Settings.render_scale = Settings.RENDER_SCALES[idx]
 		Settings.save_settings())
-	tab_video.add_child(scale_row)
-	var touch_row := UiKit.CycleRow.new("Dokunmatik boyutu", TOUCH_SIZES, Settings.touch_size)
+	video_grid.add_child(scale_row)
+
+	var touch_row := UiKit.CycleRow.new("Dokunmatik boyut", TOUCH_SIZES, Settings.touch_size)
+	touch_row.custom_minimum_size = Vector2(0, 40)
+	touch_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	touch_row.add_theme_font_size_override("font_size", 16)
 	touch_row.changed.connect(func(idx: int) -> void:
 		Settings.touch_size = idx
 		Settings.save_settings()
 		Settings.touch_changed.emit())
-	tab_video.add_child(touch_row)
+	video_grid.add_child(touch_row)
+
+	var touch_hand := UiKit.CycleRow.new("Dokunmatik el", ["Sağ el (çubuk solda)", "Sol el (çubuk sağda)"], 1 if Settings.touch_left_handed else 0)
+	touch_hand.custom_minimum_size = Vector2(0, 40)
+	touch_hand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	touch_hand.add_theme_font_size_override("font_size", 16)
+	touch_hand.changed.connect(func(idx: int) -> void:
+		Settings.touch_left_handed = idx == 1
+		Settings.save_settings()
+		Settings.touch_changed.emit())
+	video_grid.add_child(touch_hand)
+
 	var touch_op := UiKit.SliderRow.new("Dokunmatik opaklık", Settings.touch_opacity)
 	touch_op.changed.connect(func(v: float) -> void:
 		Settings.touch_opacity = clampf(v, 0.3, 1.0)
 		Settings.save_settings()
 		Settings.touch_changed.emit())
-	touch_op.slider.custom_minimum_size.y = 48
+	touch_op.slider.custom_minimum_size.y = 36
 	tab_video.add_child(touch_op)
-	var touch_hand := UiKit.CycleRow.new("Dokunmatik el", ["Sağ el (çubuk solda)", "Sol el (çubuk sağda)"], 1 if Settings.touch_left_handed else 0)
-	touch_hand.changed.connect(func(idx: int) -> void:
-		Settings.touch_left_handed = idx == 1
-		Settings.save_settings()
-		Settings.touch_changed.emit())
-	tab_video.add_child(touch_hand)
-	tab_video.add_child(UiKit.text("Dil: Türkçe · Sürüm: " + UiKit.version_text(), 18, Color(0.68, 0.74, 0.85)))
+	tab_video.add_child(UiKit.text("Dil: Türkçe · Sürüm: " + UiKit.version_text(), 15, Color(0.68, 0.74, 0.85)))
 
 	# Sekme 3: Kontroller özeti
 	tab_ctrl.add_child(UiKit.text(
@@ -804,7 +816,7 @@ func _how_to_play_box() -> VBoxContainer:
 	sec.call("Sudden death", Color("#FF5252"),
 		"Turun son %d saniyesinde arena dışarıdan içeriye sunucu kutularıyla dolar. Altında kalan elenir; ortaya doğru kaç." \
 		% roundi(MatchConfig.new().sudden_death_at))
-	sec.call("Oyun Modları (v2.0 Kombinlenebilir)", UiKit.GDG_COLORS[0],
+	sec.call("Oyun Modları (Kombinlenebilir)", UiKit.GDG_COLORS[0],
 		"• Elektrik Kesintisi: Arena karanlığa gömülür; çoklu ekranda yalnız kendi fenerini görürsün. Uzak patlamalar kutular varken boğuk gelir, kutular kırıldıkça ses açılır.\n" +
 		"• Bellek Sızıntısı: Kırmızı yanıp sönen kareler kısa süreliğine boşluğa/lava/buza açılır; düşen elenir.\n" +
 		"• DDoS Fırtınası: Kutular azalınca duvar daralmasından önce gökten rastgele aktif bombalar yağar.\n" +

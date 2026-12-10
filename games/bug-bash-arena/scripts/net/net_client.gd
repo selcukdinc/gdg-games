@@ -20,6 +20,7 @@ signal emoji_received(slot: int, key: String)
 signal avatar_received(slot: int, tex: Texture2D)
 signal player_left(slot: int, from_frame: int)
 signal match_ended_net(reason: String)
+signal rematch_updated(voters: Array)
 signal server_error(code: String, msg: String)
 ## WebRTC el sıkışması (T-71): ev sahibi <-> misafir; k = offer|answer|ice|bye, d = opak metin (SDP / ICE JSON)
 signal sig_received(from_slot: int, kind: String, data: String)
@@ -72,7 +73,8 @@ func _ready() -> void:
 	if client_id.is_empty():
 		client_id = NetProtocol.load_or_create_client_id()
 	if player_name.is_empty():
-		player_name = NetProtocol.load_player_name()
+		var saved := Settings.player_name if Settings != null else ""
+		player_name = saved if not saved.is_empty() else NetProtocol.load_player_name()
 
 
 func ensure_identity() -> void:
@@ -87,6 +89,9 @@ func set_player_name(raw: String) -> String:
 	player_name = clean
 	if NetProtocol.is_valid_name(clean):
 		NetProtocol.save_player_name(clean)
+		if Settings != null:
+			Settings.player_name = clean
+			Settings.save_settings()
 	return clean
 
 
@@ -144,6 +149,8 @@ func create_lobby(opts: Dictionary) -> void:
 		"transport_order": NetProtocol.normalize_transport_order(opts.get("transport_order", NetProtocol.DEFAULT_TRANSPORT_ORDER)),
 		"v": effective_build_id(),
 	}
+	if opts.has("modifiers") and opts["modifiers"] is Dictionary:
+		body["modifiers"] = opts["modifiers"]
 	var pw := str(opts.get("password", ""))
 	if not pw.is_empty():
 		body["password"] = pw
@@ -330,6 +337,10 @@ func send_start_p2p(tpf: int, d: int, mode := "p2p") -> void:
 	send_raw(NetProtocol.msg_start_p2p(tpf, d, mode))
 
 
+func send_rematch(want: bool) -> void:
+	send_raw(NetProtocol.msg_rematch(want))
+
+
 func send_input(frame: int, cmds_encoded: Array, state_hash := "") -> void:
 	send_raw(NetProtocol.msg_in(frame, cmds_encoded, state_hash))
 
@@ -456,6 +467,9 @@ func _on_raw_message(raw: String) -> void:
 			_match_backlog.clear()
 			_fatal_server_err = true
 			match_ended_net.emit(str(msg.get("reason", "")))
+		"rematch":
+			var v: Variant = msg.get("voters", [])
+			rematch_updated.emit(v if v is Array else [])
 		"err":
 			var err_code := str(msg.get("code", "err"))
 			if err_code in ["bad_password", "not_found", "full", "version"]:

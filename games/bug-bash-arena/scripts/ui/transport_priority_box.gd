@@ -148,7 +148,7 @@ func _rebuild() -> void:
 
 		var up_btn := Button.new()
 		up_btn.name = "Up_%s" % tid
-		up_btn.text = "↑"
+		up_btn.text = "^"
 		up_btn.tooltip_text = "Önceliği yükselt"
 		up_btn.disabled = (i == 0)
 		up_btn.custom_minimum_size = Vector2(btn_w, row_h)
@@ -162,7 +162,7 @@ func _rebuild() -> void:
 
 		var dn_btn := Button.new()
 		dn_btn.name = "Down_%s" % tid
-		dn_btn.text = "↓"
+		dn_btn.text = "v"
 		dn_btn.tooltip_text = "Önceliği düşür"
 		dn_btn.disabled = (i == _items.size() - 1)
 		dn_btn.custom_minimum_size = Vector2(btn_w, row_h)

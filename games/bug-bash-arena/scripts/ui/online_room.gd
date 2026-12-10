@@ -161,7 +161,7 @@ func _build() -> void:
 	_col.add_child(_transport_box)
 
 	# v2.0 Ev sahibi için canlı Harita & Oyun Modları düzenleyici
-	_mods_toggle_btn = UiKit.button("Harita & Modları Düzenle ▼", func() -> void:
+	_mods_toggle_btn = UiKit.button("Harita & Modları Düzenle [v]", func() -> void:
 		_mods_open = not _mods_open
 		_refresh())
 	_mods_toggle_btn.visible = false
@@ -390,14 +390,14 @@ func _refresh() -> void:
 	]
 	if _transport_toggle_btn != null:
 		_transport_toggle_btn.visible = _client.is_host
-		_transport_toggle_btn.text = ("Bağlantı Önceliğini Gizle ▲" if _transport_open else "Bağlantı Önceliğini Düzenle ▼")
+		_transport_toggle_btn.text = ("Bağlantı Önceliğini Gizle [^]" if _transport_open else "Bağlantı Önceliğini Düzenle [v]")
 	if _transport_box != null:
 		_transport_box.visible = _client.is_host and _transport_open
 		if _transport_box.get_order() != order:
 			_transport_box.set_order(order, false)
 	if _mods_toggle_btn != null:
 		_mods_toggle_btn.visible = _client.is_host
-		_mods_toggle_btn.text = ("Harita & Modları Gizle ▲" if _mods_open else "Harita & Modları Düzenle ▼")
+		_mods_toggle_btn.text = ("Harita & Modları Gizle [^]" if _mods_open else "Harita & Modları Düzenle [v]")
 	if _mods_panel != null:
 		_mods_panel.visible = _client.is_host and _mods_open
 		_syncing_mods_ui = true

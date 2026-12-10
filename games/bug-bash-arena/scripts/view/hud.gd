@@ -168,7 +168,7 @@ func _build() -> void:
 			portrait_wrap.add_child(badge)
 
 		var elim_x := Label.new()
-		elim_x.text = "✕"
+		elim_x.text = "X"
 		elim_x.set_anchors_preset(Control.PRESET_FULL_RECT)
 		elim_x.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		elim_x.vertical_alignment = VERTICAL_ALIGNMENT_CENTER

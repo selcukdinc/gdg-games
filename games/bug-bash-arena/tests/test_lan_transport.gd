@@ -31,7 +31,7 @@ func test_transport_order_normalization_and_formatting() -> void:
 	assert_eq(NetProtocol.normalize_transport_order(["p2p", "lan"]), ["p2p", "lan"])
 	assert_eq(NetProtocol.normalize_transport_order(["lan", "lan", "invalid"]), ["lan"])
 	assert_eq(NetProtocol.normalize_transport_order([]), ["lan", "p2p", "relay"])
-	assert_eq(NetProtocol.format_transport_order(["lan", "p2p", "relay"]), "LAN → P2P → Cloudflare")
+	assert_eq(NetProtocol.format_transport_order(["lan", "p2p", "relay"]), "LAN > P2P > Cloudflare")
 	assert_eq(NetProtocol.format_transport_order(["p2p"]), "P2P")
 
 

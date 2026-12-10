@@ -47,7 +47,7 @@ func create_lobby(req: Dictionary, creator_ip_hash := "local") -> Dictionary:
 	var pw_hash := raw_pw.sha256_text() if not raw_pw.is_empty() else ""
 	var max_p := clampi(int(req.get("max_players", 4)), 2, 4)
 	var arena := str(req.get("arena", "hackathon"))
-	if arena != "hackathon" and arena != "campus":
+	if not arena in ["hackathon", "campus", "winter", "core"]:
 		arena = "hackathon"
 	var name_str := NetProtocol.sanitize_name(str(req.get("name", "GDG Lobi")), NetProtocol.MAX_LOBBY_NAME_LEN)
 	if name_str.is_empty():
@@ -69,6 +69,8 @@ func create_lobby(req: Dictionary, creator_ip_hash := "local") -> Dictionary:
 		"lan_only": bool(req.get("lan_only", false)),
 		"creator_ip_hash": creator_ip_hash,
 		"transport_order": NetProtocol.normalize_transport_order(req.get("transport_order", NetProtocol.DEFAULT_TRANSPORT_ORDER)),
+		"modifiers": (req["modifiers"] as Dictionary).duplicate() if req.get("modifiers") is Dictionary else MatchSetup.default_modifiers(),
+		"rematch_voters": [],
 		"v": str(req.get("v", "")),
 		"state": "waiting",
 		"clients": {},        # client_id -> {slot, name, ready, host, ping_ms, connected, send: Callable}
@@ -190,7 +192,24 @@ func receive_from_client(lobby_id: String, client_id: String, raw: String) -> vo
 				lob["lan_only"] = bool(msg["lan_only"])
 			if msg.has("transport_order"):
 				lob["transport_order"] = NetProtocol.normalize_transport_order(msg["transport_order"])
+			if msg.has("modifiers") and msg["modifiers"] is Dictionary:
+				var m := MatchSetup.default_modifiers()
+				for k in m.keys():
+					if (msg["modifiers"] as Dictionary).has(k):
+						m[k] = bool((msg["modifiers"] as Dictionary)[k])
+				lob["modifiers"] = m
 			_broadcast_lobby(lob)
+		"rematch":
+			var slot_i := int(cli["slot"])
+			var voters: Array = lob.get("rematch_voters", [])
+			var want := bool(msg.get("want", not voters.has(slot_i)))
+			if want and not voters.has(slot_i):
+				voters.append(slot_i)
+			elif not want:
+				voters.erase(slot_i)
+			voters.sort()
+			lob["rematch_voters"] = voters
+			_broadcast(lob, {"t": "rematch", "voters": voters.duplicate()})
 		"kick":
 			if not bool(cli["host"]):
 				_send_one(cli, {"t": "err", "code": "not_host", "msg": "Yalnız ev sahibi oyuncu atabilir."})
@@ -376,6 +395,7 @@ func _start_match(lob: Dictionary, req: Dictionary = {}, host_slot := 0) -> void
 	lob["frame"] = 0
 	lob["inputs"].clear()
 	lob["hashes"].clear()
+	lob["rematch_voters"] = []
 	lob["match_slots"] = slots
 	var seed_val := _next_seed
 	_next_seed += 17
@@ -383,6 +403,7 @@ func _start_match(lob: Dictionary, req: Dictionary = {}, host_slot := 0) -> void
 		"t": "start",
 		"seed": seed_val,
 		"arena": lob["arena"],
+		"modifiers": lob.get("modifiers", MatchSetup.default_modifiers()),
 		"slots": slots,
 		"tick_rate": 60,
 		"ticks_per_frame": 3,
@@ -471,6 +492,7 @@ func _lobby_state_for(lob: Dictionary, include_invite: bool) -> Dictionary:
 		"fill_bots": lob["fill_bots"],
 		"lan_only": bool(lob.get("lan_only", false)),
 		"transport_order": (lob.get("transport_order", NetProtocol.DEFAULT_TRANSPORT_ORDER) as Array).duplicate(),
+		"modifiers": lob.get("modifiers", MatchSetup.default_modifiers()),
 		"state": lob["state"],
 		"players": players,
 	}

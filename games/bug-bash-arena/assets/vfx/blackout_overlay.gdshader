@@ -7,7 +7,7 @@ uniform vec2 light_pos[8];       // ekran UV [0..1]
 uniform float light_rad[8];      // ekran yüksekliğine oranlı yarıçap
 uniform vec3 light_tint[8];      // hafif sıcak fener/patlama renk tonu
 uniform float aspect = 1.7777;
-uniform float darkness = 0.965;
+uniform float darkness = 1.0;
 
 void fragment() {
 	float vis = 0.0;
@@ -25,7 +25,7 @@ void fragment() {
 		tint_acc += light_tint[i] * glow * 0.12;
 	}
 	float alpha = clamp(darkness * (1.0 - vis), 0.0, darkness);
-	// Karanlıkta derin lacivert-siyah; fener kenarında sıcak hafif hale
-	vec3 col = mix(vec3(0.015, 0.02, 0.035), tint_acc, vis * 0.35);
+	// Karanlıkta tam opak saf siyah; fener kenarında sıcak hafif hale
+	vec3 col = mix(vec3(0.0, 0.0, 0.0), tint_acc, vis * 0.35);
 	COLOR = vec4(col, alpha);
 }

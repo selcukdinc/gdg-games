@@ -29,6 +29,11 @@ var _modal: Control
 var _last_emoji_sent := -10.0
 var _names_by_slot: Dictionary = {}
 var _was_reconnecting := false
+var _rematch_voters: Array = []
+var _my_rematch := false
+var _rematch_lbl: Label = null
+var _rematch_btn: Button = null
+var _restart_btn: Button = null
 
 
 func setup(view: ArenaView, state: GameState, client: NetClient, start_msg: Dictionary) -> void:
@@ -55,6 +60,8 @@ func setup(view: ArenaView, state: GameState, client: NetClient, start_msg: Dict
 	client.ws_disconnected.connect(_on_disconnected)
 	client.server_error.connect(_on_server_error)
 	client.match_ended_net.connect(_on_net_ended)
+	client.rematch_updated.connect(_on_rematch_updated)
+	client.match_started.connect(_on_rematch_started)
 	state.match_ended.connect(_on_local_match_ended)
 	if OnlineSession.match_channel != null:
 		OnlineSession.match_channel.match_aborted.connect(_on_p2p_aborted)
@@ -553,7 +560,28 @@ func _on_local_match_ended(winner_id: int) -> void:
 		sc.add_theme_font_size_override("font_size", 18)
 		row.add_child(sc)
 		board.add_child(row)
+	_rematch_voters = []
+	_my_rematch = false
+	_rematch_lbl = null
+	_rematch_btn = null
+	_restart_btn = null
 	if can_room:
+		var rm_lbl := UiKit.text("", 17)
+		rm_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		rm_lbl.add_theme_color_override("font_color", Color("#8AB4F8"))
+		col.add_child(rm_lbl)
+		_rematch_lbl = rm_lbl
+		_update_rematch_ui()
+
+		if _client.is_host:
+			var rbtn := UiKit.button("Yeniden Başlat", _on_host_restart_pressed, true)
+			col.add_child(rbtn)
+			_restart_btn = rbtn
+		else:
+			var gbtn := UiKit.button("Tekrar Oyna İste", _on_guest_rematch_pressed, true)
+			col.add_child(gbtn)
+			_rematch_btn = gbtn
+
 		col.add_child(UiKit.button("Bekleme odasına dön", func() -> void:
 			OnlineSession.end_match_to_room("Maç Bitti!")
 			get_tree().paused = false
@@ -565,6 +593,87 @@ func _on_local_match_ended(winner_id: int) -> void:
 		Audio.unbind_state()
 		get_tree().change_scene_to_file("res://scenes/menu.tscn")))
 	UiKit.focus_first(dim)
+
+
+func _on_guest_rematch_pressed() -> void:
+	if not is_instance_valid(_client) or not _client.is_ws_open():
+		return
+	_my_rematch = not _my_rematch
+	_client.send_rematch(_my_rematch)
+	if is_instance_valid(_rematch_btn):
+		_rematch_btn.text = "İsteği İptal Et" if _my_rematch else "Tekrar Oyna İste"
+
+
+func _on_host_restart_pressed() -> void:
+	if not is_instance_valid(_client) or not _client.is_ws_open() or not _client.is_host:
+		return
+	var lobby := _client.current_lobby
+	var mesh := OnlineSession.mesh
+	var decision: Dictionary
+	if is_instance_valid(mesh):
+		decision = mesh.resolve_start_transport(lobby)
+	else:
+		var order := P2PMesh.lobby_transport_order(lobby)
+		if order.has("relay"):
+			decision = {"ok": true, "mode": "relay"}
+		else:
+			decision = {"ok": false, "reason": "Bağlantı hazır değil."}
+	if not bool(decision.get("ok", false)):
+		if is_instance_valid(_rematch_lbl):
+			_rematch_lbl.text = str(decision.get("reason", "Bağlantı hazır değil."))
+		return
+	if is_instance_valid(_restart_btn):
+		_restart_btn.disabled = true
+		_restart_btn.text = "Başlatılıyor..."
+	var mode := str(decision.get("mode", "relay"))
+	if mode == "lan" or mode == "p2p":
+		_client.send_start_p2p(int(decision["tpf"]), int(decision["d"]), mode)
+	else:
+		_client.send_start()
+
+
+func _on_rematch_updated(voters: Array) -> void:
+	_rematch_voters = voters.duplicate()
+	if is_instance_valid(_client):
+		_my_rematch = _rematch_voters.has(_client.my_slot)
+	_update_rematch_ui()
+
+
+func _update_rematch_ui() -> void:
+	if not is_instance_valid(_rematch_lbl) or not is_instance_valid(_client):
+		return
+	var players: Array = _client.current_lobby.get("players", [])
+	var guest_total := 0
+	for p: Dictionary in players:
+		if bool(p.get("connected", true)) and not bool(p.get("host", false)):
+			guest_total += 1
+	var names: PackedStringArray = []
+	for s_var: Variant in _rematch_voters:
+		var sl := int(s_var)
+		names.append(str(_names_by_slot.get(sl, "P%d" % (sl + 1))))
+	if _client.is_host:
+		if guest_total == 0:
+			_rematch_lbl.text = "Tekrar oynamak için Yeniden Başlat'a bas."
+		elif names.is_empty():
+			_rematch_lbl.text = "Tekrar Oyna İstekleri: 0 / %d (İstediğin zaman başlatabilirsin)" % guest_total
+		else:
+			_rematch_lbl.text = "Tekrar Oyna İstekleri (%d/%d): %s" % [names.size(), guest_total, ", ".join(names)]
+	else:
+		if names.is_empty():
+			_rematch_lbl.text = "Ev sahibinin yeniden başlatması bekleniyor..."
+		else:
+			_rematch_lbl.text = "Tekrar oyna isteyenler: %s" % ", ".join(names)
+	if is_instance_valid(_rematch_btn):
+		_rematch_btn.text = "İsteği İptal Et" if _my_rematch else "Tekrar Oyna İste"
+
+
+func _on_rematch_started(start_msg: Dictionary) -> void:
+	if not is_instance_valid(_client):
+		return
+	OnlineSession.begin_match(_client, start_msg)
+	get_tree().paused = false
+	Audio.unbind_state()
+	get_tree().change_scene_to_file("res://scenes/match.tscn")
 
 
 func _show_modal(title: String, body: String, can_return_room: bool) -> void:
@@ -614,3 +723,7 @@ func _exit_tree() -> void:
 			_client.server_error.disconnect(_on_server_error)
 		if _client.match_ended_net.is_connected(_on_net_ended):
 			_client.match_ended_net.disconnect(_on_net_ended)
+		if _client.rematch_updated.is_connected(_on_rematch_updated):
+			_client.rematch_updated.disconnect(_on_rematch_updated)
+		if _client.match_started.is_connected(_on_rematch_started):
+			_client.match_started.disconnect(_on_rematch_started)

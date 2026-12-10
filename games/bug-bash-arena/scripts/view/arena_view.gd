@@ -519,6 +519,7 @@ func _update_modifier_visuals(delta: float) -> void:
 	rad_arr.resize(8)
 	tint_arr.resize(8)
 	var count := 0
+	var light_worlds: Array[Vector3] = []
 	# Online/LAN (tek ekran, tek insan): yalnız kendi feneri; Yerel çoklu: tüm canlı insan oyuncular
 	var lantern_ids: Array = human_slots.keys()
 	if lantern_ids.is_empty():
@@ -530,6 +531,7 @@ func _update_modifier_visuals(delta: float) -> void:
 		if not p.alive:
 			continue
 		var wp := GameState.cell_to_world(p.pos) + Vector3(0.0, 0.5, 0.0)
+		light_worlds.append(wp)
 		var sp := camera.unproject_position(wp)
 		pos_arr[count] = Vector2(sp.x / vp_size.x, sp.y / vp_size.y)
 		rad_arr[count] = 0.255
@@ -543,7 +545,9 @@ func _update_modifier_visuals(delta: float) -> void:
 			_blast_flashes.remove_at(i)
 			continue
 		if count < 8:
-			var sp := camera.unproject_position(fl["pos"] as Vector3)
+			var fwp: Vector3 = fl["pos"] as Vector3
+			light_worlds.append(fwp)
+			var sp := camera.unproject_position(fwp)
 			pos_arr[count] = Vector2(sp.x / vp_size.x, sp.y / vp_size.y)
 			rad_arr[count] = 0.24 * clampf(float(fl["t"]) / 0.45, 0.2, 1.0)
 			tint_arr[count] = Vector3(1.0, 0.58, 0.20)
@@ -552,3 +556,21 @@ func _update_modifier_visuals(delta: float) -> void:
 	_blackout_mat.set_shader_parameter("light_pos", pos_arr)
 	_blackout_mat.set_shader_parameter("light_rad", rad_arr)
 	_blackout_mat.set_shader_parameter("light_tint", tint_arr)
+	# Tam karanlıktaki rakipleri hiç çizme (parlak ekranlarda bile görünmesin);
+	# 3.85 birim eşiği fenerin tam opak kenarının dışında kaldığı için ışığa girerken yumuşak belirir.
+	for p: PlayerState in state.players():
+		if p.id >= _player_nodes.size():
+			continue
+		var pn: Node3D = _player_nodes[p.id]
+		if not pn.visible or lantern_ids.has(p.id):
+			continue
+		var ppos: Vector3 = pn.position
+		var lit := false
+		for lw in light_worlds:
+			var dx: float = ppos.x - lw.x
+			var dz: float = ppos.z - lw.z
+			if dx * dx + dz * dz <= 3.85 * 3.85:
+				lit = true
+				break
+		if not lit:
+			pn.visible = false

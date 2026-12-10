@@ -19,7 +19,7 @@
     { "tag": "v1", "new_sqlite_classes": ["LobbyIndex", "LobbyRoom"] }
   ],
   "vars": {
-    "SERVER_VERSION": "2.0.0"
+    "SERVER_VERSION": "2.1.0"
   },
   "routes": [{ "pattern": "games.selcukdinc.dev", "custom_domain": true }],
   "workers_dev": true,

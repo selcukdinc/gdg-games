@@ -72,6 +72,21 @@ func _unhandled_input(event: InputEvent) -> void:
 func pause() -> void:
 	_close()
 	_kind = "pause"
+	if OnlineSession.active:
+		var col := _make_panel("Menü", 480)
+		col.add_child(UiKit.button("Devam", resume, true))
+		if is_instance_valid(OnlineSession.client) and OnlineSession.client.is_host:
+			col.add_child(UiKit.button("Yeniden başlat", _online_host_restart))
+		if is_instance_valid(OnlineSession.client) and OnlineSession.client.is_ws_open():
+			col.add_child(UiKit.button("Bekleme odasına dön", func() -> void:
+				OnlineSession.end_match_to_room("")
+				get_tree().paused = false
+				Audio.unbind_state()
+				get_tree().change_scene_to_file("res://scenes/online.tscn")))
+		col.add_child(UiKit.button("Ana menü", to_menu))
+		UiKit.fade_in(_panel, 10.0, 0.20)
+		UiKit.focus_first(_panel)
+		return
 	get_tree().paused = true
 	var col := _make_panel("Duraklatıldı", 480)
 	col.add_child(UiKit.button("Devam", resume, true))
@@ -79,6 +94,22 @@ func pause() -> void:
 	col.add_child(UiKit.button("Ana menü", to_menu))
 	UiKit.fade_in(_panel, 10.0, 0.20)
 	UiKit.focus_first(_panel)
+
+
+func _online_host_restart() -> void:
+	_close()
+	if not is_instance_valid(OnlineSession.client) or not OnlineSession.client.is_host:
+		return
+	var lobby := OnlineSession.client.current_lobby
+	var mesh := OnlineSession.mesh
+	var decision: Dictionary = mesh.resolve_start_transport(lobby) if is_instance_valid(mesh) else {"ok": true, "mode": "relay"}
+	if not bool(decision.get("ok", false)):
+		return
+	var mode := str(decision.get("mode", "relay"))
+	if mode == "lan" or mode == "p2p":
+		OnlineSession.client.send_start_p2p(int(decision["tpf"]), int(decision["d"]), mode)
+	else:
+		OnlineSession.client.send_start()
 
 
 func resume() -> void:
@@ -93,6 +124,8 @@ func restart() -> void:
 
 
 func to_menu() -> void:
+	if OnlineSession.active:
+		OnlineSession.clear_all()
 	get_tree().paused = false
 	Audio.unbind_state()
 	get_tree().change_scene_to_file("res://scenes/menu.tscn")
@@ -227,6 +260,8 @@ func _on_round_ended(winner_id: int) -> void:
 func _on_match_ended(winner_id: int) -> void:
 	_match_over = true
 	_close()
+	if OnlineSession.active:
+		return
 	_kind = "match"
 	var col := _make_panel("Şampiyon: %s!" % COLOR_NAMES[winner_id], 600, 0.62)
 	_spawn_confetti(_panel)

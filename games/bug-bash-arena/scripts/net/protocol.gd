@@ -215,15 +215,19 @@ static func format_transport_order(order: Array) -> String:
 	var parts: PackedStringArray = []
 	for m in norm:
 		parts.append(str(TRANSPORT_LABELS.get(str(m), str(m))))
-	return " → ".join(parts)
+	return " > ".join(parts)
 
 
 static func msg_settings(patch: Dictionary) -> String:
 	var d := {"t": "settings"}
-	for k in ["arena", "max_players", "fill_bots", "visibility", "listed", "password", "lan_only", "transport_order"]:
+	for k in ["arena", "max_players", "fill_bots", "visibility", "listed", "password", "lan_only", "transport_order", "modifiers"]:
 		if patch.has(k):
 			d[k] = patch[k]
 	return encode_msg(d)
+
+
+static func msg_rematch(want: bool) -> String:
+	return encode_msg({"t": "rematch", "want": want})
 
 
 static func msg_kick(slot: int) -> String:

@@ -75,6 +75,9 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
   private pingTimer: ReturnType<typeof setInterval> | null = null;
 
   private readonly socketsByClientId = new Map<string, WebSocket>();
+  private readonly rematchVoters = new Set<number>();
+  private hadPlayers = false;
+  private emptyCleanupTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly turnCache = new TurnCredentialCache();
   private readonly pendingAuthTimers = new Map<WebSocket, ReturnType<typeof setTimeout>>();
   // 3 sn pencere: ort. 40 msg/sn, ama ~1,2 sn ağ takılmasından sonra biriken `in` patlamasını tolere eder (T-58c)
@@ -137,6 +140,7 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
     }
 
     if (this.socketsByClientId.size > 0) {
+      this.hadPlayers = true;
       this.ensurePingTimer();
     }
   }
@@ -158,6 +162,22 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
 
   private async syncIndex(): Promise<void> {
     if (!this.machine) return;
+    if (
+      this.hadPlayers &&
+      this.machine.connectedCount === 0 &&
+      this.socketsByClientId.size === 0 &&
+      !this.machine.hasPendingGrace()
+    ) {
+      this.stopFrameTimer();
+      this.frameBuffer = null;
+      this.p2pMatch = false;
+      this.rematchVoters.clear();
+      if (this.machine.state === "playing") {
+        this.machine.endMatch();
+      }
+      await this.removeFromIndex(this.machine.config.id);
+      return;
+    }
     const summary = this.machine.toSummary();
     const indexStub = this.env.LOBBY_INDEX.get(this.env.LOBBY_INDEX.idFromName("global"));
     await indexStub.fetch("https://lobby-index/upsert", {
@@ -165,6 +185,26 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(summary),
     });
+  }
+
+  private scheduleEmptyGraceCleanup(): void {
+    if (this.emptyCleanupTimer !== null) {
+      clearTimeout(this.emptyCleanupTimer);
+      this.emptyCleanupTimer = null;
+    }
+    this.emptyCleanupTimer = setTimeout(() => {
+      this.emptyCleanupTimer = null;
+      if (!this.machine) return;
+      if (this.socketsByClientId.size > 0 || this.machine.connectedCount > 0) return;
+      const grace = this.machine.checkGraceTimeouts(Date.now());
+      if (grace.matchEnded || !this.machine.hasPendingGrace()) {
+        this.stopFrameTimer();
+        this.frameBuffer = null;
+        this.p2pMatch = false;
+        this.rematchVoters.clear();
+        void this.syncIndex();
+      }
+    }, 10_500);
   }
 
   private async removeFromIndex(lobbyId: string): Promise<void> {
@@ -434,6 +474,11 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
     };
     ws.serializeAttachment(updatedAtt);
     this.socketsByClientId.set(att.client_id, ws);
+    this.hadPlayers = true;
+    if (this.emptyCleanupTimer !== null) {
+      clearTimeout(this.emptyCleanupTimer);
+      this.emptyCleanupTimer = null;
+    }
 
     // Send welcome to joining player
     this.sendJson(ws, {
@@ -912,6 +957,19 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
         return;
       }
 
+      case "rematch": {
+        const player = this.machine.getPlayer(clientId);
+        if (!player || !player.connected) return;
+        const want = typeof parsed.want === "boolean" ? parsed.want : !this.rematchVoters.has(player.slot);
+        if (want) {
+          this.rematchVoters.add(player.slot);
+        } else {
+          this.rematchVoters.delete(player.slot);
+        }
+        this.broadcast({ t: "rematch", voters: [...this.rematchVoters].sort((a, b) => a - b) });
+        return;
+      }
+
       case "start": {
         const allowedOrder = this.machine.config.transport_order ?? DEFAULT_TRANSPORT_ORDER;
         const direct = parseDirectStart(parsed);
@@ -920,6 +978,20 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
           this.sendErr(ws, "bad_msg", `Seçilen bağlantı modu (${requestedMode}) bu lobide etkin değil`);
           return;
         }
+
+        const hostPlayer = this.machine.getPlayer(clientId);
+        if (!hostPlayer || !hostPlayer.host) {
+          this.sendErr(ws, "not_host", "Yalnız ev sahibi maçı başlatabilir");
+          return;
+        }
+        // Maç bitişinde doğrudan yeniden başlatma (rematch) için önceki maç durumunu temizle.
+        if (this.machine.state === "playing") {
+          this.stopFrameTimer();
+          this.frameBuffer = null;
+          this.p2pMatch = false;
+          this.machine.endMatch();
+        }
+        this.rematchVoters.clear();
 
         const seedBuf = new Uint32Array(1);
         crypto.getRandomValues(seedBuf);
@@ -1135,6 +1207,9 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
       immediate
     );
     if (removed.removed && removed.slot !== undefined) {
+      if (this.rematchVoters.delete(removed.slot)) {
+        this.broadcast({ t: "rematch", voters: [...this.rematchVoters].sort((a, b) => a - b) });
+      }
       if (removed.wasPlaying) {
         if (!removed.graceWait) {
           let fromF = 0;
@@ -1172,6 +1247,9 @@ export class LobbyRoom extends DurableObject<RoomEnv> {
 
     if (this.socketsByClientId.size === 0) {
       this.stopPingTimer();
+      if (this.machine.hasPendingGrace()) {
+        this.scheduleEmptyGraceCleanup();
+      }
     }
 
     await this.touchActivity(true);

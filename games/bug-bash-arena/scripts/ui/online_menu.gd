@@ -6,7 +6,17 @@ extends Control
 const VISIBILITY_OPTIONS := ["Herkese açık", "Parolalı", "Özel (yalnız davet)"]
 const MAX_PLAYER_OPTIONS := ["2 oyuncu", "3 oyuncu", "4 oyuncu"]
 const ARENA_NET_KEYS := ["hackathon", "campus", "winter", "core"]
-const ARENA_LABELS := ["Hackathon Masası", "Kampüs Lab"]
+const ARENA_LABELS := ["Hackathon Masası", "Kampüs Lab", "Yılbaşı Diyarı", "Magma Çekirdeği"]
+const BUILTIN_PRESETS := [
+	{"name": "Klasik", "arena": "hackathon", "max_players": 4, "fill_bots": true,
+		"modifiers": {"blackout": false, "memory_leak": false, "ddos_storm": false, "sudden_death": true, "overclock": false, "loot_fiesta": false}},
+	{"name": "Yılbaşı Kaosu", "arena": "winter", "max_players": 4, "fill_bots": true,
+		"modifiers": {"blackout": false, "memory_leak": false, "ddos_storm": true, "sudden_death": true, "overclock": false, "loot_fiesta": true}},
+	{"name": "Karanlık Lab", "arena": "campus", "max_players": 4, "fill_bots": true,
+		"modifiers": {"blackout": true, "memory_leak": true, "ddos_storm": false, "sudden_death": true, "overclock": false, "loot_fiesta": false}},
+	{"name": "Magma Fırtınası", "arena": "core", "max_players": 4, "fill_bots": true,
+		"modifiers": {"blackout": false, "memory_leak": true, "ddos_storm": true, "sudden_death": true, "overclock": true, "loot_fiesta": false}},
+]
 
 var _client: NetClient
 var _content: Control
@@ -442,6 +452,7 @@ func _create_screen() -> void:
 	mod_grid.add_theme_constant_override("v_separation", 4)
 	col.add_child(mod_grid)
 	var online_mods := MatchSetup.default_modifiers()
+	var mod_checks: Dictionary = {}
 	for mod_key: String in MatchSetup.MODIFIER_ORDER:
 		var meta: Dictionary = MatchSetup.MODIFIER_META[mod_key]
 		var chk := CheckButton.new()
@@ -453,6 +464,90 @@ func _create_screen() -> void:
 		_style_check(chk)
 		chk.toggled.connect(func(on: bool) -> void: online_mods[mod_key] = on)
 		mod_grid.add_child(chk)
+		mod_checks[mod_key] = chk
+
+	var apply_preset := func(p: Dictionary) -> void:
+		var a_idx := ARENA_NET_KEYS.find(str(p.get("arena", "hackathon")))
+		if a_idx >= 0:
+			arena_row.set_options(ARENA_LABELS, a_idx)
+		var mp_idx := clampi(int(p.get("max_players", 4)) - 2, 0, MAX_PLAYER_OPTIONS.size() - 1)
+		max_row.set_options(MAX_PLAYER_OPTIONS, mp_idx)
+		bots_chk.button_pressed = bool(p.get("fill_bots", true))
+		var pm: Dictionary = p.get("modifiers", {})
+		for mk: String in MatchSetup.MODIFIER_ORDER:
+			var val := bool(pm.get(mk, mk == "sudden_death"))
+			online_mods[mk] = val
+			if mod_checks.has(mk):
+				(mod_checks[mk] as CheckButton).button_pressed = val
+		_set_status("Preset uygulandı: " + str(p.get("name", "")))
+
+	# Hazır Presetler (tek tıkla harita + mod kombinasyonu)
+	var preset_lbl := UiKit.text("Hazır Presetler", _fs(15), Color(0.78, 0.84, 0.92))
+	col.add_child(preset_lbl)
+	col.move_child(preset_lbl, form.get_index())
+	var preset_grid := GridContainer.new()
+	preset_grid.columns = 2 if (compact or touch) else 4
+	preset_grid.add_theme_constant_override("h_separation", 6)
+	preset_grid.add_theme_constant_override("v_separation", 6)
+	col.add_child(preset_grid)
+	col.move_child(preset_grid, preset_lbl.get_index() + 1)
+	for bp: Dictionary in BUILTIN_PRESETS:
+		var pbtn := UiKit.small_button(str(bp["name"]), func() -> void: apply_preset.call(bp), 80, _h(36))
+		pbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pbtn.add_theme_font_size_override("font_size", _fs(14))
+		preset_grid.add_child(pbtn)
+
+	# Kullanıcının tarayıcıya kaydettiği özel presetler
+	var custom_box := VBoxContainer.new()
+	custom_box.add_theme_constant_override("separation", 6)
+	col.add_child(custom_box)
+	var custom_list := HFlowContainer.new()
+	custom_list.add_theme_constant_override("h_separation", 6)
+	custom_list.add_theme_constant_override("v_separation", 6)
+	custom_box.add_child(custom_list)
+	var rebuild_custom_presets: Callable
+	rebuild_custom_presets = func() -> void:
+		for ch in custom_list.get_children():
+			ch.queue_free()
+		for sp: Dictionary in Settings.saved_presets:
+			var sname := str(sp.get("name", "Preset"))
+			var chip := HBoxContainer.new()
+			chip.add_theme_constant_override("separation", 2)
+			var lb := UiKit.small_button(sname, func() -> void: apply_preset.call(sp), 64, _h(32))
+			lb.add_theme_font_size_override("font_size", _fs(13))
+			var db := UiKit.small_button("x", func() -> void:
+				Settings.delete_preset(sname)
+				rebuild_custom_presets.call()
+				_set_status("Preset silindi: " + sname), 30, _h(32))
+			db.add_theme_font_size_override("font_size", _fs(13))
+			chip.add_child(lb)
+			chip.add_child(db)
+			custom_list.add_child(chip)
+	rebuild_custom_presets.call()
+
+	var save_row := HBoxContainer.new()
+	save_row.add_theme_constant_override("separation", 6)
+	custom_box.add_child(save_row)
+	var preset_name_edit := _line_edit("Özel preset adı (ör. Akşam Maçı)", "", 20, false, "Preset adı")
+	preset_name_edit.custom_minimum_size = Vector2(0, _h(36))
+	preset_name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	save_row.add_child(preset_name_edit)
+	var save_preset_btn := UiKit.small_button("Preset Kaydet", func() -> void:
+		var pname := preset_name_edit.text.strip_edges()
+		if pname.is_empty():
+			pname = ARENA_LABELS[arena_row.index].split(" ")[0] + " Özel"
+		Settings.save_preset({
+			"name": pname,
+			"arena": ARENA_NET_KEYS[arena_row.index],
+			"max_players": max_row.index + 2,
+			"fill_bots": bots_chk.button_pressed,
+			"modifiers": online_mods.duplicate(),
+		})
+		preset_name_edit.text = ""
+		rebuild_custom_presets.call()
+		_set_status("Tarayıcıya kaydedildi: " + pname), 116, _h(36))
+	save_preset_btn.add_theme_font_size_override("font_size", _fs(14))
+	save_row.add_child(save_preset_btn)
 
 	_status_lbl = UiKit.text("", _fs(18), Color(1.0, 0.65, 0.45))
 	_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
