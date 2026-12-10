@@ -44,32 +44,32 @@ Girdileri toplayıp kareyi "kesinleştiren" bir otorite vardır; iki mod:
 
 Yeni bir oyun eklemek için [CONTRIBUTING.md](CONTRIBUTING.md) dosyasına bakın.
 
-## v2.0 — Merge Conflict Kapak, Oyun Modları ve Özellikler (GIF'lerle)
+## v3.0 — Merge Conflict Kapak, Macera Modu, Harita Şekilleri ve Oyun Modları (Gerçek 3D Oyun İçi GIF'ler)
 
-![Merge Conflict v2.0 Kapak](games/bug-bash-arena/thumb.webp)
+![Merge Conflict Kapak](games/bug-bash-arena/thumb.webp)
 
-v2.0 ile birlikte **4 yenilenmiş 3D GDG maskotu** (Dash, Android, Firebase Alev Robotu, Google Meet Kamera Karakteri), **2 yeni temalı arena** (Yılbaşı Diyarı & Magma Çekirdeği), **stüdyo kalitesinde dinamik müzikler** ve her haritada lobi sahibinin özgürce kombinleyebildiği **6 oyun modu** eklendi:
+v3.0 ile birlikte **4 yenilenmiş 3D GDG maskotu** (Dash, Android, Firebase Alev Robotu, Google Meet Kamera Karakteri), **4 temalı arena** (Hackathon Masası, Kampüs Lab, Yılbaşı Diyarı, Magma Çekirdeği), temadan bağımsız **5 harita şekli**, **21×17 Prosedürel Macera Modu (Zindan + Yakın Takip Kamerası + 4 Rastgele Olay)**, **stüdyo kalitesinde dinamik müzikler** ve lobi sahibinin özgürce kombinleyebildiği **6 oyun modu** eklendi:
 
-| Elektrik Kesintisi *(Fener Görüşü + Akustik Ses)* | Bellek Sızıntısı *(Kırmızı Yanıp Kaybolan Kareler)* |
+| YENİ: Macera Modu *(Prosedürel Zindan + 4 Olay)* | Elektrik Kesintisi *(Zifiri Karanlık + Akustik Ses)* |
 | --- | --- |
-| ![Elektrik Kesintisi](site/assets/img/modes/mode_blackout.gif) | ![Bellek Sızıntısı](site/assets/img/modes/mode_memory_leak.gif) |
-| Çoklu ekranda (LAN/Online) yalnızca kendi fenerinin aydınlattığı alanı görürsün. Uzak patlamalar kutular varken boğuk ve kısık gelir; kutular kırıldıkça ses koridorları açılır. | Rastgele kareler kırmızı yanıp sönerek uyarır, ardından geçici olarak boşluğa/lava/buza açılır. Üstünde kalan oyuncu kalkanı olsa bile düşerek elenir. |
+| ![Macera Modu](site/assets/img/modes/mode_adventure.gif) | ![Elektrik Kesintisi](site/assets/img/modes/mode_blackout.gif) |
+| Her maçta benzersiz 21×17 prosedürel zindan (*Koridor Zindanı, Odalı Labirent, Mağara*), yakın takip kamerası ve tek tek açılıp kapatılabilen 4 olay: **Gizli Terminaller**, **Arena Kralı Aracı (radar + uzak bomba fırlatma)**, **Gezgin Rogue Bug** ve **Kısa Devre Kapısı**. | Arena tam karanlığa gömülür; çoklu ekranda (LAN/Online) yalnızca kendi fenerinin aydınlattığı alanı görürsün. Uzak patlamalar görünmez; kutular varken boğuk gelir, kutular kırıldıkça ses koridorları açılır. |
 
-| DDoS Fırtınası *(Gökten Düşen Bombalar)* | Duvar Daralması *(Sudden Death)* |
+| Bellek Sızıntısı *(Kırmızı Yanıp Kaybolan Kareler)* | DDoS Fırtınası *(Gökten Düşen Bombalar)* |
 | --- | --- |
-| ![DDoS Fırtınası](site/assets/img/modes/mode_ddos_storm.gif) | ![Duvar Daralması](site/assets/img/modes/mode_sudden_death.gif) |
-| Kutuların yarısından fazlası patladığında duvar daralmasından önce uyarı halkalarıyla gökten rastgele aktif bombalar yağar. | Son 30 saniyede ağır sunucu kasaları dıştan içe doğru sarmal olarak iner. Lobi ayarından kapatılabilir. |
+| ![Bellek Sızıntısı](site/assets/img/modes/mode_memory_leak.gif) | ![DDoS Fırtınası](site/assets/img/modes/mode_ddos_storm.gif) |
+| Rastgele kareler kırmızı yanıp sönerek uyarır, ardından geçici olarak boşluğa/lava/buza açılır. Üstünde kalan oyuncu kalkanı olsa bile düşerek elenir. | Kutuların yarısından fazlası patladığında duvar daralmasından önce uyarı halkalarıyla gökten rastgele aktif bombalar yağar. |
 
-| Overclock *(Hızlı Başlangıç)* | Kaos Kutuları *(Loot Fiesta)* |
+| Duvar Daralması *(Sudden Death)* | Overclock *(Hızlı Başlangıç)* |
 | --- | --- |
-| ![Overclock](site/assets/img/modes/mode_overclock.gif) | ![Kaos Kutuları](site/assets/img/modes/mode_loot_fiesta.gif) |
-| Tüm oyuncular ekstra hız, 2 bomba ve 2 menzil ile maça başlar. | Kırılan kutulardan %80 oranla güçlendirme düşer. |
+| ![Duvar Daralması](site/assets/img/modes/mode_sudden_death.gif) | ![Overclock](site/assets/img/modes/mode_overclock.gif) |
+| Son 30 saniyede ağır sunucu kasaları dıştan içe doğru sarmal olarak iner. Lobi ayarından kapatılabilir. | Tüm oyuncular ekstra hız, 2 bomba ve 2 menzil ile maça başlar. |
 
-### Temel Savaş, Kutu Koruması ve Kalkanlar
+| Kaos Kutuları *(Loot Fiesta)* | Temel Savaş, Harita Şekilleri & Kutu Koruması |
+| --- | --- |
+| ![Kaos Kutuları](site/assets/img/modes/mode_loot_fiesta.gif) | ![Temel Savaş ve Harita Şekilleri](site/assets/img/modes/feature_combat.gif) |
+| Kırılan kutulardan %80 oranla güçlendirme düşer. | Her tema *Klasik Izgara, Merkez Meydan, Koridor Labirent, Dört Ada/Köprü* veya *Rastgele* şekliyle oynanabilir. Kırılan kutu patlamayı emer ve arkasındaki oyuncuyu korur. |
 
-![Temel Savaş ve Kutu Koruması](site/assets/img/modes/feature_combat.gif)
-
-- **Kutu Koruması:** Kırılan kutu patlamayı emer ve arkasındaki oyuncuyu (zincirleme ikinci patlama dahil) korur.
 - **Güçlendirmeler:** Menzil (`range`), Çoklu Bomba (`batch`), Hız (`cache`), Bomba Tekmeleme (`push`), Tek Patlama Kalkanı (`firewall`), Uzaktan Patlatma (`deploy`) ve Ters Kontrol (`hotfix`).
 
 ## Ekran görüntüleri

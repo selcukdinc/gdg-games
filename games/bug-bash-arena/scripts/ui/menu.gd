@@ -183,8 +183,10 @@ func _header(col: Control, text: String, sub := "") -> void:
 
 
 const GUIDE_MODES := [
+	{"key": "mode_adventure", "title": "Macera Modu (Prosedürel Zindan)", "badge": "v3.0 Yeni · 21×17 Zindan + 4 Olay", "color": Color("#FFD54F"),
+		"desc": "Her maçta farklı prosedürel zindan (Koridor Zindanı, Odalı Labirent, Mağara) ve yakın takip kamerası! Gizli Terminaller (E), Arena Kralı Aracı (radar + uzak bomba fırlatma), Gezgin Rogue Bug ve Kısa Devre Kapıları ayrı ayrı açılıp kapatılabilir."},
 	{"key": "mode_blackout", "title": "Elektrik Kesintisi", "badge": "Kısıtlı Görüş + Akustik Ses", "color": Color("#42A5F5"),
-		"desc": "Arena karanlığa gömülür; çoklu ekranda (LAN/Online) yalnızca kendi fenerinin aydınlattığı alanı görürsün. Uzak patlamalar kutular varken boğuk gelir, kutular kırıldıkça ses koridorları açılır!"},
+		"desc": "Arena zifiri karanlığa gömülür; çoklu ekranda (LAN/Online) yalnızca kendi fenerinin aydınlattığı alanı görürsün. Uzak patlamalar görünmez; kutular varken boğuk, kutular kırıldıkça net duyulur!"},
 	{"key": "mode_memory_leak", "title": "Bellek Sızıntısı", "badge": "Çöken Zemin", "color": Color("#EA4335"),
 		"desc": "Rastgele kareler önce kırmızı yanıp sönerek uyarır, ardından kısa süreliğine boşluğa/lava/buza açılır. Üzerinde kalan veya basan oyuncu kalkanı olsa bile düşerek elenir!"},
 	{"key": "mode_ddos_storm", "title": "DDoS Fırtınası", "badge": "Bomba Yağmuru", "color": Color("#F9AB00"),
@@ -195,8 +197,8 @@ const GUIDE_MODES := [
 		"desc": "Tüm oyuncular maça ekstra hız, 2 bomba kapasitesi ve 2 menzil ile başlar — ilk saniyeden itibaren yüksek tempolu mücadele!"},
 	{"key": "mode_loot_fiesta", "title": "Kaos Kutuları", "badge": "%80 Güçlendirme", "color": Color("#AB47BC"),
 		"desc": "Kırılan neredeyse her kutudan güçlendirme düşer (Menzil, Çoklu Bomba, Hız, Tekme, Firewall Kalkanı, Uzaktan Patlatma, Ters Kontrol)."},
-	{"key": "feature_combat", "title": "Kutu Koruması & Kalkanlar", "badge": "Temel Mekanik", "color": Color("#34A853"),
-		"desc": "Kırılan kutu patlamayı emer ve arkasındaki oyuncuyu korur. Firewall tek patlamayı durdurur, Push bombayı tekmeler, Deploy uzaktan patlatır."},
+	{"key": "feature_combat", "title": "Harita Şekilleri, Kutu Koruması & Kalkanlar", "badge": "Temel Mekanik · 5 Şekil", "color": Color("#34A853"),
+		"desc": "Her tema 5 farklı harita şekliyle oynanabilir (Klasik, Merkez Meydan, Labirent, Dört Ada, Rastgele). Kırılan kutu patlamayı emer ve arkasındaki oyuncuyu korur."},
 ]
 
 
@@ -334,9 +336,9 @@ func _guide_screen(tab := 0) -> void:
 	var tab_ctrl := VBoxContainer.new()
 	tab_ctrl.add_theme_constant_override("separation", 8)
 	for row_pair in [
-		["Oyuncu 1 (Klavye)", "WASD (hareket) · Boşluk (bomba) · E (uzaktan patlat / Deploy)"],
-		["Oyuncu 2 (Klavye)", "Ok tuşları (hareket) · Enter (bomba) · Sağ Shift (Deploy)"],
-		["Gamepad (P1–P4)", "Sol çubuk / D-Pad (hareket) · A (bomba) · B (Deploy)"],
+		["Oyuncu 1 (Klavye)", "WASD (hareket) · Boşluk (bomba) · E (Deploy / Terminal Hack / Mech Bomba Fırlat)"],
+		["Oyuncu 2 (Klavye)", "Ok tuşları (hareket) · Enter (bomba) · Sağ Shift (Aksiyon / Terminal / Mech)"],
+		["Gamepad (P1–P4)", "Sol çubuk / D-Pad (hareket) · A (bomba) · B (Aksiyon / Terminal / Mech)"],
 		["Telefon / Tablet", "Sol joystick (hareket) · Sağda Bomba & Aksiyon düğmeleri"],
 	]:
 		var card := PanelContainer.new()
