@@ -509,3 +509,12 @@ func test_fire_inner_hitbox_hits_player_overlapping_explosion() -> void:
 	gs._fire[Vector2i(3, 1)] = {"t": 0.4, "owner": 0}
 	gs.step(T, [])
 	assert_false(_p(1).alive, "alevin içine taşan oyuncu hasar almalı")
+
+
+func test_fire_fade_tail_is_non_lethal() -> void:
+	# Patlama animasyonu solmaya başladıktan sonra (t <= FIRE_FADE_SAFE) kareye giren oyuncu ölmemeli.
+	_p(0).pos = Vector2(1, 5)
+	_p(1).pos = Vector2(3.0, 1.0)
+	gs._fire[Vector2i(3, 1)] = {"t": GameState.FIRE_FADE_SAFE, "owner": 0}
+	gs.step(T, [])
+	assert_true(_p(1).alive, "sönme kuyruğundaki ateş oyuncuyu öldürmemeli")

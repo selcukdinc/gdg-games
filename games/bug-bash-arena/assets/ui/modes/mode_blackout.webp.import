@@ -3,15 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c3vnf3pa83sg3"
-path="res://.godot/imported/mode_blackout.webp-fec2ba8a7a866af31564669f811090db.ctex"
-metadata={
-"vram_texture": false
-}
+valid=false
 
 [deps]
 
 source_file="res://assets/ui/modes/mode_blackout.webp"
-dest_files=["res://.godot/imported/mode_blackout.webp-fec2ba8a7a866af31564669f811090db.ctex"]
 
 [params]
 

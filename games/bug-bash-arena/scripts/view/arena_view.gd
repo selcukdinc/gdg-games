@@ -51,6 +51,7 @@ var _leak_nodes: Dictionary = {}     # Vector2i -> MeshInstance3D (Bellek Sızı
 var _ddos_rings: Dictionary = {}     # Vector2i -> MeshInstance3D (DDoS hedef halkası)
 var _blackout_mat: ShaderMaterial = null
 var _blast_flashes: Array = []       # [{"pos": Vector3, "t": kalan sn}]
+var _themed_crate_mats: Dictionary = {}   # "model_key:surface_idx" -> yumuşatılmış paylaşılan StandardMaterial3D
 # v3.0 Macera Modu görselleri + yakın takip kamerası + radar
 var _adv_cam_target := Vector3.ZERO
 var _adv_terminal_nodes: Dictionary = {}   # Vector2i -> Node3D
@@ -231,13 +232,15 @@ func _process(delta: float) -> void:
 				if cur_vis.distance_to(target_world) > 1.6:
 					cur_vis = target_world
 				else:
-					cur_vis = cur_vis.lerp(target_world, 1.0 - exp(-delta * 26.0))
+					# Yerel oyuncu: anlık tepki için sıkı yumuşatma (~18 ms); uzak oyuncular: jitter sönümleme (~26 ms)
+					var rate := 55.0 if human_slots.has(p.id) else 38.0
+					cur_vis = cur_vis.lerp(target_world, 1.0 - exp(-delta * rate))
 				_vis_pos[p.id] = cur_vis
 				n.position = cur_vis + Vector3(0, bob, 0)
 			else:
 				n.position = target_world + Vector3(0, bob, 0)
 			var target_yaw := atan2(float(p.facing.x), float(p.facing.y))
-			_yaw[p.id] = lerp_angle(float(_yaw.get(p.id, 0.0)), target_yaw, minf(1.0, delta * 18.0))
+			_yaw[p.id] = lerp_angle(float(_yaw.get(p.id, 0.0)), target_yaw, minf(1.0, delta * 24.0))
 			n.quaternion = Quaternion(Vector3.RIGHT, -_camera_tilt(n.position)) * Quaternion(Vector3.UP, float(_yaw[p.id]))
 	for n: Node3D in _powerup_nodes.values():
 		n.rotation.y += delta * 2.0
@@ -249,7 +252,7 @@ func _process(delta: float) -> void:
 		var b_target := state.to_world(b.pos)
 		if command_source != null and command_source.is_online():
 			var b_cur: Vector3 = _vis_bomb_pos.get(b.id, b_target)
-			b_cur = b_target if b_cur.distance_to(b_target) > 1.8 else b_cur.lerp(b_target, 1.0 - exp(-delta * 28.0))
+			b_cur = b_target if b_cur.distance_to(b_target) > 1.8 else b_cur.lerp(b_target, 1.0 - exp(-delta * 45.0))
 			_vis_bomb_pos[b.id] = b_cur
 			bn.position = b_cur
 		else:
@@ -328,6 +331,8 @@ func _on_round_started(_round: int) -> void:
 				if t == GameState.Tile.CRATE and state != null and ARENA_CRATE_MODELS.has(state.config.arena):
 					model_key = ARENA_CRATE_MODELS[state.config.arena]
 				var n := Assets.model(model_key)
+				if model_key == "blk_gift" or model_key == "blk_magma_crate":
+					_soften_themed_crate(n, model_key)
 				n.position = state.to_world(Vector2(c))
 				add_child(n)
 				_blocks[c] = n
@@ -352,6 +357,50 @@ func _on_round_started(_round: int) -> void:
 			if camera != null:
 				camera.global_position = _adv_cam_target + Vector3(0.0, 9.2, 6.0)
 				camera.look_at(_adv_cam_target + Vector3(0.0, 0.2, 0.1), Vector3.UP)
+
+
+## Yılbaşı (blk_gift) ve Magma (blk_magma_crate) kutularındaki cırt kırmızı/turuncu tonları yumuşatır (paylaşılan önbellekli).
+func _soften_themed_crate(root: Node, model_key: String) -> void:
+	for ch in root.get_children():
+		if ch is MeshInstance3D:
+			var mi := ch as MeshInstance3D
+			var mesh := mi.mesh
+			if mesh != null:
+				for s in mesh.get_surface_count():
+					var cache_key := "%s:%d" % [model_key, s]
+					var cached: StandardMaterial3D = _themed_crate_mats.get(cache_key)
+					if cached == null:
+						var mat := mi.get_active_material(s)
+						if mat is StandardMaterial3D:
+							var sm := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+							var col := sm.albedo_color
+							if model_key == "blk_gift":
+								if col.r > 0.35 and col.r > col.g * 1.4 and col.r > col.b * 1.4:
+									col.s = minf(col.s, 0.52)
+									col.v = minf(col.v, 0.50)
+									sm.albedo_color = col
+									sm.roughness = maxf(sm.roughness, 0.65)
+								elif sm.emission_enabled:
+									col.s = minf(col.s, 0.58)
+									sm.albedo_color = col
+									sm.emission_energy_multiplier = minf(sm.emission_energy_multiplier * 0.45, 0.16)
+							elif model_key == "blk_magma_crate":
+								if col.r > 0.35 and col.r > col.b * 1.25:
+									col.s = minf(col.s, 0.54)
+									col.v = minf(col.v, 0.48)
+									sm.albedo_color = col
+								if sm.emission_enabled:
+									var em := sm.emission
+									em.s = minf(em.s, 0.58)
+									em.v = minf(em.v, 0.52)
+									sm.emission = em
+									sm.emission_energy_multiplier = minf(sm.emission_energy_multiplier * 0.20, 0.32)
+								sm.roughness = maxf(sm.roughness, 0.70)
+							_themed_crate_mats[cache_key] = sm
+							cached = sm
+					if cached != null:
+						mi.set_surface_override_material(s, cached)
+		_soften_themed_crate(ch, model_key)
 
 
 func _on_bomb_placed(bomb_id: int, cell: Vector2i, _owner_id: int, _fuse: float) -> void:
@@ -508,7 +557,7 @@ func _on_tile_leak_warn(cells: Array) -> void:
 func _on_tile_leak_open(cells: Array) -> void:
 	var pit_col := Color(0.03, 0.03, 0.05, 0.96)
 	if state != null and state.config.arena == "arn_core":
-		pit_col = Color(1.0, 0.34, 0.06, 0.95)   # Magma Çekirdeği: lav çukuru
+		pit_col = Color(0.68, 0.24, 0.09, 0.94)   # Magma Çekirdeği: koyu kor lav çukuru
 	elif state != null and state.config.arena == "arn_winter":
 		pit_col = Color(0.06, 0.18, 0.34, 0.95)  # Yılbaşı Diyarı: kırılan buz suyu
 	for c: Vector2i in cells:
@@ -879,7 +928,7 @@ func _update_adventure_camera_and_visuals(delta: float) -> void:
 				_adv_rogue_nodes[rid].queue_free()
 			_adv_rogue_nodes.erase(rid)
 
-	# 5) Radar İşaretçileri (Terminal Radar veya Arena Kralı Aracı aktifken karanlığı deler!)
+	# 5) Radar İşaretçileri (karanlıktaki oyuncuların isim etiketleri gizli kalır)
 	var has_radar := false
 	for pid in focus_ids:
 		if state.player_has_radar(int(pid)):
@@ -893,6 +942,9 @@ func _update_adventure_camera_and_visuals(delta: float) -> void:
 		if not has_radar or focus_ids.has(pid_i) or pid_i >= state.players().size() or not state.players()[pid_i].alive or camera == null:
 			ml.visible = false
 			continue
+		if not is_player_visible_in_view(pid_i):
+			ml.visible = false
+			continue
 		var ep: PlayerState = state.players()[pid_i]
 		var ewp := state.to_world(ep.pos) + Vector3(0.0, 0.7, 0.0)
 		var sp := camera.unproject_position(ewp)
@@ -900,3 +952,11 @@ func _update_adventure_camera_and_visuals(delta: float) -> void:
 		ml.position = clamped - Vector2(18.0, 14.0)
 		ml.text = "P%d [!]" % (pid_i + 1)
 		ml.visible = true
+
+
+func is_player_visible_in_view(pid: int) -> bool:
+	if _blackout_mat == null:
+		return true
+	if pid < 0 or pid >= _player_nodes.size():
+		return false
+	return (_player_nodes[pid] as Node3D).visible

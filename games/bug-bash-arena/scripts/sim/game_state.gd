@@ -26,6 +26,8 @@ const SPEED_PER_CACHE := 0.6
 const MAX_SPEED := 7.0
 const SLIDE_TOLERANCE := 0.5      # köşe kaydırma: dik eksende en yakın şeride hizadan en çok sapma (T-66: 0.35 → 0.5; ölü bant kalmaz)
 const FIRE_TIME := 0.5
+## Patlama animasyonunun son sönme/duman kuyruğu (sn): görsel solarken zemin artık güvenlidir (hayalet ölümü önler).
+const FIRE_FADE_SAFE := 0.16
 const CHAIN_DELAY := 0.06
 const MAX_RANGE := 8
 const MAX_BOMBS := 8
@@ -955,7 +957,7 @@ func _fire_hit_owner(pos: Vector2) -> int:
 	for y in range(y0, y1 + 1):
 		for x in range(x0, x1 + 1):
 			var c := Vector2i(x, y)
-			if _fire.has(c):
+			if _fire.has(c) and float(_fire[c]["t"]) > FIRE_FADE_SAFE:
 				return int(_fire[c]["owner"])
 	return -2
 

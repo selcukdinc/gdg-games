@@ -8,10 +8,10 @@
 background_mode = 1
 background_color = Color(0.08, 0.04, 0.035, 1)
 ambient_light_source = 2
-ambient_light_color = Color(0.32, 0.22, 0.20, 1)
-ambient_light_energy = 0.36
+ambient_light_color = Color(0.26, 0.22, 0.22, 1)
+ambient_light_energy = 0.34
 tonemap_mode = 3
-tonemap_exposure = 0.84
+tonemap_exposure = 0.78
 
 [node name="arn_core" type="Node3D"]
 

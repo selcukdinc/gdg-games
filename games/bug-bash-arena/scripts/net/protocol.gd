@@ -495,7 +495,7 @@ static func build_id() -> String:
 	for iv in [GameState.W, GameState.H, GameState.TICK_RATE, GameState.MAX_RANGE, GameState.MAX_BOMBS, GameState.COUNTDOWN_SECONDS]:
 		h = _fnv_u32(h, int(iv))
 	for fv in [GameState.PLAYER_HALF, GameState.BASE_SPEED, GameState.SPEED_PER_CACHE, GameState.MAX_SPEED,
-		GameState.SLIDE_TOLERANCE, GameState.FIRE_TIME, GameState.CHAIN_DELAY, GameState.DEPLOY_TIME,
+		GameState.SLIDE_TOLERANCE, GameState.FIRE_TIME, GameState.FIRE_FADE_SAFE, GameState.CHAIN_DELAY, GameState.DEPLOY_TIME,
 		GameState.HOTFIX_TIME, GameState.KICK_SPEED, GameState.SUDDEN_INTERVAL, GameState.SHIELD_GRACE]:
 		h = _fnv_u32(h, roundi(float(fv) * 1000.0))
 

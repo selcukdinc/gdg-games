@@ -3,15 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://3i52f8vp4fon"
-path="res://.godot/imported/mode_memory_leak.webp-f3995dec68ab5a86c19c6b3a19f2f395.ctex"
-metadata={
-"vram_texture": false
-}
+valid=false
 
 [deps]
 
 source_file="res://assets/ui/modes/mode_memory_leak.webp"
-dest_files=["res://.godot/imported/mode_memory_leak.webp-f3995dec68ab5a86c19c6b3a19f2f395.ctex"]
 
 [params]
 

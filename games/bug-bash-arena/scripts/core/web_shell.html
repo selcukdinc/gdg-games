@@ -3,6 +3,9 @@
 	<head>
 		<meta charset="utf-8">
 		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0, viewport-fit=cover">
+		<meta name="apple-mobile-web-app-capable" content="yes">
+		<meta name="mobile-web-app-capable" content="yes">
+		<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 		<title>$GODOT_PROJECT_NAME</title>
 		<style>
 html, body { margin: 0; padding: 0; border: 0; width: 100%; height: 100%; }
@@ -23,6 +26,18 @@ body { background: #121420; color: #e8eaf0; overflow: hidden; touch-action: none
 	padding: .15rem .6rem; font: inherit; cursor: pointer; }
 #topbar button:hover { background: #262a3d; }
 #topbar button:focus-visible { outline: 2px solid #F9AB00; }
+body.ios-fs #topbar { display: none; }
+body.ios-fs #stage { position: fixed; inset: 0; width: 100vw; height: 100dvh; z-index: 4; }
+#fs-exit { display: none; position: fixed; top: max(6px, env(safe-area-inset-top)); left: max(8px, env(safe-area-inset-left));
+	z-index: 15; background: rgba(12, 14, 23, .62); color: #e8eaf0; border: 1px solid rgba(255,255,255,.22);
+	border-radius: 999px; padding: .22rem .65rem; font: 600 .8rem system-ui, sans-serif; backdrop-filter: blur(4px);
+	-webkit-backdrop-filter: blur(4px); cursor: pointer; }
+body.ios-fs #fs-exit { display: inline-flex; align-items: center; gap: .25rem; }
+#fs-tip { display: none; position: fixed; left: 50%; bottom: max(12px, env(safe-area-inset-bottom)); transform: translateX(-50%);
+	z-index: 16; background: rgba(12, 14, 23, .88); color: #cfd6ea; border: 1px solid #3a4060; border-radius: 999px;
+	padding: .35rem .85rem; font-size: .78rem; white-space: nowrap; max-width: 92vw; overflow: hidden; text-overflow: ellipsis;
+	pointer-events: none; opacity: 0; transition: opacity .25s; }
+#fs-tip.on { display: block; opacity: 1; }
 #stage { flex: 1 1 auto; position: relative; min-height: 0; overflow: hidden; background: #121420; }
 #canvas { position: absolute; inset: 0; display: block; width: 100% !important; height: 100% !important; margin: 0; padding: 0; border: 0; }
 #canvas:focus { outline: none; }
@@ -67,6 +82,8 @@ body { background: #121420; color: #e8eaf0; overflow: hidden; touch-action: none
 			<button id="back" type="button" aria-label="Geri">← Geri</button>
 			<button id="fs" type="button" aria-label="Tam ekran">⛶ Tam ekran</button>
 		</div>
+		<button id="fs-exit" type="button" aria-label="Tam ekrandan çık">✕ Çık</button>
+		<div id="fs-tip" role="status" aria-live="polite"></div>
 		<div id="stage">
 		<canvas id="canvas" tabindex="0">Tarayıcınız canvas desteklemiyor.</canvas>
 		<noscript>Bu oyun JavaScript gerektirir.</noscript>
@@ -105,17 +122,27 @@ body { background: #121420; color: #e8eaf0; overflow: hidden; touch-action: none
 		for (let i = pcs.length - 1; i >= 0; i--) { if (pcs[i].connectionState === 'closed') { pcs.splice(i, 1); } }
 		const open = pcs.filter(function (pc) { return pc.connectionState === 'connected'; });
 		if (!open.length) { route = {}; return; }
-		open[open.length - 1].getStats().then(function (st) {
-			let pair = null; const cands = {};
-			st.forEach(function (r) {
-				if (r.type === 'candidate-pair' && r.nominated && r.state === 'succeeded') { pair = r; }
-				if (r.type === 'local-candidate' || r.type === 'remote-candidate') { cands[r.id] = r; }
-			});
-			if (!pair) { return; }
-			const l = cands[pair.localCandidateId] || {}, rm = cands[pair.remoteCandidateId] || {};
-			const t = (l.candidateType === 'relay' || rm.candidateType === 'relay') ? 'relay' : (l.candidateType || '?') + '/' + (rm.candidateType || '?');
-			route = { type: t, rtt: Math.round((pair.currentRoundTripTime || 0) * 1000) };
-		}, function () {});
+		Promise.all(open.map(function (pc) {
+			return pc.getStats().then(function (st) {
+				let pair = null; const cands = {};
+				st.forEach(function (r) {
+					if (r.type === 'candidate-pair' && r.nominated && r.state === 'succeeded') { pair = r; }
+					if (r.type === 'local-candidate' || r.type === 'remote-candidate') { cands[r.id] = r; }
+				});
+				if (!pair) { return null; }
+				const l = cands[pair.localCandidateId] || {}, rm = cands[pair.remoteCandidateId] || {};
+				const t = (l.candidateType === 'relay' || rm.candidateType === 'relay') ? 'relay' : (l.candidateType || '?') + '/' + (rm.candidateType || '?');
+				return { type: t, rtt: Math.round((pair.currentRoundTripTime || 0) * 1000) };
+			}, function () { return null; });
+		})).then(function (res) {
+			const valid = res.filter(Boolean);
+			if (!valid.length) { return; }
+			let worst = valid[0];
+			for (let i = 1; i < valid.length; i++) {
+				if (valid[i].type === 'relay' || valid[i].rtt > worst.rtt) { worst = valid[i]; }
+			}
+			route = worst;
+		});
 	}, 1000);
 	window.gdgRtcRoute = function () { return route; };
 }());
@@ -134,6 +161,8 @@ const engine = new Engine(GODOT_CONFIG);
 	const stage = document.getElementById('stage');
 	const backBtn = document.getElementById('back');
 	const fsBtn = document.getElementById('fs');
+	const fsExitBtn = document.getElementById('fs-exit');
+	const fsTip = document.getElementById('fs-tip');
 	const BLOCKED = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' ', 'Spacebar', 'Enter', 'PageUp', 'PageDown']);
 
 	// Üst çubuk: iframe içindeyse "Geri" gizlenir. Tıklamadan sonra odak canvas'a döner (ok tuşları yutulmasın).
@@ -143,21 +172,66 @@ const engine = new Engine(GODOT_CONFIG);
 	backBtn.addEventListener('click', function () {
 		if (history.length > 1) { history.back(); } else { location.href = '../../'; }
 	});
-	// iOS Safari'de Fullscreen API yok: düğme gizlenir (çubuk oyunu örtmez, sayfa 100dvh ve güvenli alan paylı).
-	if (!stage.requestFullscreen) { fsBtn.style.display = 'none'; }
+	// Native Fullscreen API (standart + webkit) veya iOS Safari/Chrome için CSS tam ekran modu (düğme asla gizlenmez).
+	const reqFs = stage.requestFullscreen || stage.webkitRequestFullscreen;
+	const exitFs = document.exitFullscreen || document.webkitExitFullscreen;
+	const isStandalone = (window.navigator.standalone === true) || window.matchMedia('(display-mode: standalone)').matches;
+	let iosTipShown = false;
+	let fsTipTimer = null;
+	function showFsTip(text) {
+		if (!fsTip) { return; }
+		fsTip.textContent = text;
+		fsTip.classList.add('on');
+		if (fsTipTimer) { clearTimeout(fsTipTimer); }
+		fsTipTimer = setTimeout(function () { fsTip.classList.remove('on'); }, 4500);
+	}
+	function isNativeFs() {
+		return !!(document.fullscreenElement || document.webkitFullscreenElement);
+	}
+	function updateFsLabel() {
+		const active = isNativeFs() || document.body.classList.contains('ios-fs');
+		fsBtn.textContent = active ? '✕ Tam ekrandan çık' : '⛶ Tam ekran';
+	}
+	function setIosFs(on) {
+		document.body.classList.toggle('ios-fs', on);
+		updateFsLabel();
+		if (on) {
+			try { window.scrollTo(0, 1); } catch (e) {}
+			if (!isStandalone && !iosTipShown) {
+				iosTipShown = true;
+				showFsTip('Tam ekran aktif · Çubuksuz iOS için: Paylaş → Ana Ekrana Ekle');
+			}
+		}
+		// Godot tuvali yeni boyutu hemen alsın
+		setTimeout(function () { window.dispatchEvent(new Event('resize')); }, 60);
+	}
 	// Yakınlaştırma / uzun basma menüsü kapalı
 	['contextmenu', 'gesturestart', 'gesturechange', 'dblclick'].forEach(function (n) {
 		document.addEventListener(n, function (e) { e.preventDefault(); }, { passive: false });
 	});
 	fsBtn.addEventListener('click', function () {
-		if (document.fullscreenElement) {
-			document.exitFullscreen();
-		} else if (stage.requestFullscreen) {
-			stage.requestFullscreen().catch(function (e) { console.warn(e); });
+		if (isNativeFs() && exitFs) {
+			exitFs.call(document);
+		} else if (reqFs) {
+			const p = reqFs.call(stage);
+			if (p && p.catch) {
+				p.catch(function () { setIosFs(!document.body.classList.contains('ios-fs')); });
+			}
+		} else {
+			setIosFs(!document.body.classList.contains('ios-fs'));
 		}
 		canvas.focus();
 	});
-	document.addEventListener('fullscreenchange', function () { if (!tinCb) { canvas.focus(); } });
+	fsExitBtn.addEventListener('click', function () {
+		setIosFs(false);
+		canvas.focus();
+	});
+	['fullscreenchange', 'webkitfullscreenchange'].forEach(function (ev) {
+		document.addEventListener(ev, function () {
+			updateFsLabel();
+			if (!tinCb) { canvas.focus(); }
+		});
+	});
 
 	// Dokunmatik metin girişi: Godot çağırır, window.gdgTextInput(JSON, cb) → cb(değer, tamam_mı). Kutu açıkken tuşlar oyuna gitmez.
 	const tin = document.getElementById('tin');

@@ -3,15 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cai5ubyg0sy0l"
-path="res://.godot/imported/mode_sudden_death.webp-9706e825327cfb6c49322ecff83d0df3.ctex"
-metadata={
-"vram_texture": false
-}
+valid=false
 
 [deps]
 
 source_file="res://assets/ui/modes/mode_sudden_death.webp"
-dest_files=["res://.godot/imported/mode_sudden_death.webp-9706e825327cfb6c49322ecff83d0df3.ctex"]
 
 [params]
 

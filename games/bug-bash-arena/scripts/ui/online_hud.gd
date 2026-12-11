@@ -307,6 +307,10 @@ func _process(delta: float) -> void:
 				node.queue_free()
 			continue
 		var slot: int = int(b["slot"])
+		var visible_in_dark := true
+		if is_instance_valid(_view) and _view.has_method("is_player_visible_in_view"):
+			visible_in_dark = bool(_view.call("is_player_visible_in_view", slot))
+		node.visible = visible_in_dark
 		var screen_pos := _player_screen_pos(slot)
 		var t := age / BUBBLE_DURATION
 		node.position = screen_pos + Vector2(-node.size.x * 0.5, -56.0 - 48.0 * t)

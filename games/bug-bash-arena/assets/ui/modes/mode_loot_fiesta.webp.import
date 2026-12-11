@@ -3,15 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dmwwimjnw84nw"
-path="res://.godot/imported/mode_loot_fiesta.webp-1ec7381930be2d5b25821c92cef212e7.ctex"
-metadata={
-"vram_texture": false
-}
+valid=false
 
 [deps]
 
 source_file="res://assets/ui/modes/mode_loot_fiesta.webp"
-dest_files=["res://.godot/imported/mode_loot_fiesta.webp-1ec7381930be2d5b25821c92cef212e7.ctex"]
 
 [params]
 

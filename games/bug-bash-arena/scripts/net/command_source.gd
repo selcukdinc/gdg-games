@@ -63,14 +63,18 @@ class Online extends CommandSource:
 		engine.setup_from_start(start_msg, local_player_slot)
 		channel = p_channel if p_channel != null else MatchChannel.Relay.new(client)
 		if channel.kind() == "guest":
-			# tpf=2'de 1 kare (33 ms), tpf=1'de 2 kare (33 ms) yumuşak yastık: Wi-Fi burst jitter'ını emer
-			engine.set_jitter_buffer(2 if engine.ticks_per_frame <= 1 else 1)
+			# LAN tpf>=2'de ek 33 ms priming tamponu koyma (tepkiler anlık olsun); P2P/tpf=1'de yumuşak yastık
+			if _lan_mode and engine.ticks_per_frame >= 2:
+				engine.set_jitter_buffer(0)
+			else:
+				engine.set_jitter_buffer(2 if engine.ticks_per_frame <= 1 else 1)
 		elif channel.kind() == "relay":
 			# Cloudflare Relay'de 1 karelik (50 ms) tampon: internet dalgalanmasında takılmayı önler
 			engine.set_jitter_buffer(1)
 		channel.frame_received.connect(_on_frame)
 		channel.catchup_received.connect(_on_catchup)
 		channel.player_left.connect(_on_player_left)
+		channel.host_frame_hint.connect(_on_host_frame_hint)
 		# Sahne yüklenirken kuyrukta bekleyenler (T-70) hemen motora
 		channel.poll()
 
@@ -103,17 +107,23 @@ class Online extends CommandSource:
 		if not (channel is MatchChannel.Guest) or not is_instance_valid(OnlineSession.mesh):
 			return
 		_delay_adapt_ticks += 1
-		if _delay_adapt_ticks < 60:
+		if _delay_adapt_ticks < 30:
 			return
 		_delay_adapt_ticks = 0
 		var p95 := OnlineSession.mesh.rtt_p95_ms((channel as MatchChannel.Guest).host_slot)
 		if p95 <= 0.0:
 			return
 		var want := P2PMesh.choose_lan_delay(p95) if _lan_mode else P2PMesh.choose_delay_for_tpf(p95, engine.ticks_per_frame)
+		if _lan_mode:
+			want = clampi(want, 2, 5)
 		if want > engine.input_delay:
 			engine.input_delay = want
 		elif want < engine.input_delay:
 			engine.input_delay -= 1
+
+	func _on_host_frame_hint(frame: int) -> void:
+		if engine != null:
+			engine.bump_server_frame(frame)
 
 	func _on_frame(frame: int, commands: Array) -> void:
 		engine.push_frame(frame, commands)
@@ -144,4 +154,6 @@ class Online extends CommandSource:
 				channel.catchup_received.disconnect(_on_catchup)
 			if channel.player_left.is_connected(_on_player_left):
 				channel.player_left.disconnect(_on_player_left)
+			if channel.host_frame_hint.is_connected(_on_host_frame_hint):
+				channel.host_frame_hint.disconnect(_on_host_frame_hint)
 			channel.close()

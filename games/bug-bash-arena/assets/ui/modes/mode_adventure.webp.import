@@ -3,15 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bys88llqukf2x"
-path="res://.godot/imported/mode_adventure.webp-b7513dbc174a1e46d8ef3387bc664bc3.ctex"
-metadata={
-"vram_texture": false
-}
+valid=false
 
 [deps]
 
 source_file="res://assets/ui/modes/mode_adventure.webp"
-dest_files=["res://.godot/imported/mode_adventure.webp-b7513dbc174a1e46d8ef3387bc664bc3.ctex"]
 
 [params]
 

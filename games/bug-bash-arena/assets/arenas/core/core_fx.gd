@@ -26,7 +26,7 @@ func _ready() -> void:
 	spark.rings = 3
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = Color(1.0, 0.52, 0.12, 0.92)
+	mat.albedo_color = Color(0.86, 0.42, 0.18, 0.72)
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	spark.material = mat
 	embers.mesh = spark
@@ -47,11 +47,17 @@ func _soften_glare(root: Node) -> void:
 					if mat is StandardMaterial3D:
 						var sm := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
 						if sm.emission_enabled:
-							sm.emission_energy_multiplier = minf(sm.emission_energy_multiplier * 0.36, 0.65)
-							sm.emission = sm.emission.darkened(0.28)
-						# Parlak turuncu/kırmızı zemin yansımalarını bazalt tonuna çek
-						if sm.albedo_color.r > 0.45 and sm.albedo_color.r > sm.albedo_color.b * 1.4:
-							sm.albedo_color = sm.albedo_color.darkened(0.32)
-						sm.roughness = maxf(sm.roughness, 0.65)
+							sm.emission_energy_multiplier = minf(sm.emission_energy_multiplier * 0.22, 0.38)
+							var em := sm.emission
+							em.s = minf(em.s, 0.60)
+							em.v = minf(em.v, 0.56)
+							sm.emission = em
+						# Cırt turuncu/kırmızı/sarı lav ve uyarı yüzeylerini koyu volkanik kor tonlarına çek
+						var col := sm.albedo_color
+						if col.r > 0.35 and col.r > col.b * 1.25:
+							col.s = minf(col.s, 0.52)
+							col.v = minf(col.v, 0.46)
+							sm.albedo_color = col
+						sm.roughness = maxf(sm.roughness, 0.72)
 						mi.set_surface_override_material(s, sm)
 		_soften_glare(ch)

@@ -3,15 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://duey0qwnximde"
-path="res://.godot/imported/mode_ddos_storm.webp-8c07f57b9007b20ee616030435c33174.ctex"
-metadata={
-"vram_texture": false
-}
+valid=false
 
 [deps]
 
 source_file="res://assets/ui/modes/mode_ddos_storm.webp"
-dest_files=["res://.godot/imported/mode_ddos_storm.webp-8c07f57b9007b20ee616030435c33174.ctex"]
 
 [params]
 

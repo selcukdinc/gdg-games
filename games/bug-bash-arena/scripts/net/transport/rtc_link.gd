@@ -153,6 +153,16 @@ func send_unreliable(msg: Dictionary) -> void:
 	send(msg)
 
 
+func send_raw_unreliable(bytes: PackedByteArray, fallback_msg: Dictionary) -> void:
+	if _open and _ch_fast != null and int(_ch_fast.call("get_ready_state")) == CH_OPEN:
+		_ch_fast.call("put_packet", bytes)
+		return
+	if _open and _ch != null:
+		_ch.call("put_packet", bytes)
+		return
+	send(fallback_msg)
+
+
 func close() -> void:
 	if _closed:
 		return

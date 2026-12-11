@@ -3,6 +3,7 @@
 GDG on Campus Selçuk University topluluğu için tarayıcıda kurulumsuz çalışan oyunların vitrini.
 
 - **Canlı adres:** https://games.selcukdinc.dev
+- **Son güncelleme:** 11 Aralık 2026 (`v3.0.1` — 4 oyunculu LAN performans ve tepki iyileştirmeleri, iPhone Safari/Chrome tam ekran desteği, Yılbaşı & Magma tema renk dengesi, patlama görsel-mantık eşleşmesi ve güncel 3B oyun içi mod GIF'leri)
 - **İlk oyun:** Merge Conflict (slug: `bug-bash-arena`), Godot 4 ile yapılmış 3D bomba arena oyunu.
   - Tek kişi botlara karşı; 2–4 kişi aynı bilgisayarda (klavye + gamepad) ya da tablette iki kişi dokunmatik.
   - **Çevrimiçi:** 2–4 kişilik lobiler, davet linki, parolalı/özel oda, emoji, profil fotoğrafı; boş yerlere bot.
@@ -12,6 +13,16 @@ GDG on Campus Selçuk University topluluğu için tarayıcıda kurulumsuz çalı
 - **Kontroller:** [docs/CONTROLS.md](docs/CONTROLS.md) (klavye, gamepad ve dokunmatik)
 
 > Bu proje GDG on Campus Selçuk University topluluk projesi için yapıldı; resmi GDG sitesi değildir.
+
+![Merge Conflict — GDG Oyun Vitrini](site/assets/img/og-image.png)
+
+### Son Güncelleme (11 Aralık 2026)
+
+- **4 Kişilik LAN Akıcılığı ve Karakter Tepkileri:** Tekil paket kaybında karakter frenlemesi kaldırıldı (son yön kısa süre korunur, bomba tekrarlanmaz), 1–3 kare geç kalan girdiler sıradaki kareye kurtarılıyor, ev sahibi yayını tüm misafirler için tek seferde serileştiriliyor, LAN misafir priming tamponu sıfırlandı ve yerel oyuncu görsel yumuşatması sıkılaştırıldı.
+- **iPhone (Safari & Chrome) Tam Ekran:** iOS WebKit'te gizlenen tam ekran düğmesi her zaman görünür hale getirildi; üst çubuğu gizleyen `100dvh` iOS tam ekran modu ve çıkış düğmesi eklendi.
+- **Tema Renk Dengesi:** Yılbaşı Diyarı'ndaki kırmızılar (dekor ve hediye kutuları) ile Magma Çekirdeği'ndeki lav/kor tonları göz yormayan, dengeli renklere yumuşatıldı.
+- **Patlama Görsel-Mantık Eşleşmesi:** Patlamanın son 0.16 sn'lik solma kuyruğu ölümcül olmaktan çıkarılarak animasyon bitti sanılan karede hayalet ölüm sorunu giderildi.
+- **Güncel 3B Görseller:** Tüm oyun modu önizleme GIF'leri (`site/assets/img/modes/*.gif`) ve oyun içi WebP rehberleri gerçek 3B oynanış kayıtlarıyla yenilendi.
 
 ![GDG Oyun Vitrini — açık tema](docs/img/site_home_light.webp)
 

@@ -3,15 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bfo5x6e2xqixb"
-path="res://.godot/imported/mode_overclock.webp-b86f84c0c3c3f2b0410a5364c6ac1a58.ctex"
-metadata={
-"vram_texture": false
-}
+valid=false
 
 [deps]
 
 source_file="res://assets/ui/modes/mode_overclock.webp"
-dest_files=["res://.godot/imported/mode_overclock.webp-b86f84c0c3c3f2b0410a5364c6ac1a58.ctex"]
 
 [params]
 

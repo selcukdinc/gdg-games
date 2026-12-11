@@ -30,6 +30,11 @@ func send_unreliable(msg: Dictionary) -> void:
 	send(msg)
 
 
+## Önceden UTF-8 JSON'a serileştirilmiş paketi sırasız kanaldan gönderir (4 oyunculu yayında tek serileştirme).
+func send_raw_unreliable(bytes: PackedByteArray, fallback_msg: Dictionary) -> void:
+	send_unreliable(fallback_msg)
+
+
 func close() -> void:
 	pass
 

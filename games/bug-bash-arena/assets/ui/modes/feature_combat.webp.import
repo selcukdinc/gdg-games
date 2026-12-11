@@ -3,15 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://um3v8sm42ila"
-path="res://.godot/imported/feature_combat.webp-468e1c153769eb7d79d296353feefb9e.ctex"
-metadata={
-"vram_texture": false
-}
+valid=false
 
 [deps]
 
 source_file="res://assets/ui/modes/feature_combat.webp"
-dest_files=["res://.godot/imported/feature_combat.webp-468e1c153769eb7d79d296353feefb9e.ctex"]
 
 [params]
 

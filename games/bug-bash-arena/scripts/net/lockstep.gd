@@ -164,7 +164,7 @@ func record_local_tick(cmd: PlayerCommand) -> Dictionary:
 	var target := _next_send_frame
 	if _latest_server_frame >= 0:
 		var desired := _latest_server_frame + input_delay
-		var lag_tol := 0 if ticks_per_frame == 1 else 1
+		var lag_tol := 0 if ticks_per_frame <= 2 else 1
 		if target < desired - lag_tol:
 			target = desired
 		elif target > desired + 1:
@@ -176,6 +176,15 @@ func record_local_tick(cmd: PlayerCommand) -> Dictionary:
 	}
 	_next_send_frame = target + 1
 	return packet
+
+
+## Ev sahibi geç girdi bildirdiğinde hedef kareyi beklemeden ileri hizalar.
+func bump_server_frame(server_frame: int) -> void:
+	if server_frame > _latest_server_frame:
+		_latest_server_frame = server_frame
+	var desired := _latest_server_frame + input_delay
+	if _next_send_frame < desired:
+		_next_send_frame = desired
 
 
 ## Senkron özeti hesaplandığı sim karesiyle etiketlenmiş ayrı bir paket olarak gider (yoksa {}).
@@ -217,8 +226,9 @@ func step_tick() -> int:
 	var ran := _run_one_tick()
 	# Mid-match tekil gecikmelerde yeniden sert priming (yapay 3-tick donma) yapılmaz;
 	# yalnızca başlangıçta veya catchup sonrası prime edilir.
-	var extra_slack := 3 if ticks_per_frame <= 1 else ceili(2.0 / maxf(1.0, float(ticks_per_frame)))
-	var limit := maxi(MAX_BUFFER_BEFORE_CATCHUP, jitter_buffer_frames + extra_slack)
+	var extra_slack := 3 if ticks_per_frame <= 1 else (1 if jitter_buffer_frames == 0 else ceili(2.0 / maxf(1.0, float(ticks_per_frame))))
+	var min_limit := 1 if (jitter_buffer_frames == 0 and ticks_per_frame >= 2) else MAX_BUFFER_BEFORE_CATCHUP
+	var limit := maxi(min_limit, jitter_buffer_frames + extra_slack)
 	if ran > 0 and _frame_buffer.size() > limit:
 		if _frame_buffer.size() > limit * 3:
 			ran += _run_one_tick()
@@ -227,7 +237,7 @@ func step_tick() -> int:
 			ran += _run_one_tick()
 		else:
 			_catchup_tick_mod += 1
-			var pace := 4 if ticks_per_frame <= 1 else 2
+			var pace := 4 if ticks_per_frame <= 1 else (1 if jitter_buffer_frames == 0 else 2)
 			if _catchup_tick_mod >= pace:
 				_catchup_tick_mod = 0
 				ran += _run_one_tick()

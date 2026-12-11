@@ -16,6 +16,8 @@ signal catchup_received(from_frame: int, frames: Array, events: Array)
 signal player_left(slot: int, from_frame: int)
 ## P2P maç sürdürülemez: reason = "host_left" | "desync" | "guest_lost"
 signal match_aborted(reason: String)
+## Ev sahibi geç girdi bildirdiğinde misafirin gönderim karesini anında hizalaması için
+signal host_frame_hint(frame: int)
 
 var _inbox: Array = []
 
@@ -124,6 +126,12 @@ class Host extends MatchChannel:
 	var _catchup_q: Dictionary = {}  # misafir slot -> Array[Dictionary]
 	var _recent_frames: Array = []   # [[f, c], ...]
 	var _seen_in: Dictionary = {}    # misafir slot -> {frame: true}
+	var _last_guest_move: Dictionary = {}   # misafir slot -> [mx, my] (tek paket kaybında karakter fren yapmasın)
+	var _miss_streak: Dictionary = {}       # misafir slot -> art arda eksik kare sayısı
+	var _salvaged_for: Dictionary = {}      # misafir slot -> geç girdiden kurtarılmış hedef kare
+	var _last_sync_hint_ms: Dictionary = {} # misafir slot -> son sync ipucu zamanı (ms)
+	const MAX_HOLD_MISS_FRAMES := 3
+	const SYNC_HINT_COOLDOWN_MS := 150
 
 	func _init(start_msg: Dictionary, p_links: Dictionary) -> void:
 		host_slot = int(start_msg.get("host_slot", 0))
@@ -184,12 +192,31 @@ class Host extends MatchChannel:
 		if state_hash != "":
 			_check_hash(authority.submit_hash(host_slot, frame, state_hash))
 			return
-		authority.submit_input(host_slot, authority.next_frame(), cmds)
+		var cur_f := authority.next_frame()
+		# Tekil Wi-Fi paket kaybında misafir karakteri zınk diye durmasın (ağırlaşma hissi):
+		# En fazla MAX_HOLD_MISS_FRAMES kare boyunca yalnız son yön devam ettirilir (bomba/eylem asla tekrarlanmaz).
+		for sl_var in authority.active_human_slots():
+			var sl := int(sl_var)
+			if sl == host_slot or _lost_at.has(sl):
+				continue
+			if authority.has_input(sl, cur_f):
+				_miss_streak[sl] = 0
+			else:
+				var streak := int(_miss_streak.get(sl, 0)) + 1
+				_miss_streak[sl] = streak
+				if streak <= MAX_HOLD_MISS_FRAMES and _last_guest_move.has(sl):
+					var mv: Array = _last_guest_move[sl]
+					if int(mv[0]) != 0 or int(mv[1]) != 0:
+						var hold: Array = []
+						for _ti in authority.ticks_per_frame:
+							hold.append([int(mv[0]), int(mv[1]), 0, 0])
+						authority.submit_input(sl, cur_f, hold)
+		authority.submit_input(host_slot, cur_f, cmds)
 		var fr := authority.finalize_next_frame()
 		stats["frames"] = int(stats["frames"]) + 1
 		var f_num := int(fr["f"])
 		var f_cmds: Array = fr["c"]
-		var keep := REDUNDANT_FRAMES_TPF1 if authority.ticks_per_frame == 1 else (3 if authority.ticks_per_frame == 2 else REDUNDANT_FRAMES_TPF3)
+		var keep := REDUNDANT_FRAMES_TPF1 if authority.ticks_per_frame == 1 else REDUNDANT_FRAMES_TPF3
 		_recent_frames.append([f_num, f_cmds])
 		while _recent_frames.size() > keep:
 			_recent_frames.pop_front()
@@ -246,11 +273,29 @@ class Host extends MatchChannel:
 			for k in seen.keys():
 				if int(k) < cutoff:
 					seen.erase(k)
+		var valid := authority.validate_frame_cmds(raw_cmds)
+		if not valid.is_empty():
+			var last_t: Array = valid[valid.size() - 1]
+			_last_guest_move[slot] = [int(last_t[0]), int(last_t[1])]
 		var r := authority.submit_input(slot, frame, raw_cmds)
 		if bool(r["accepted"]):
 			stats["accepted"] = int(stats["accepted"]) + 1
+			if int(_salvaged_for.get(slot, -1)) == frame:
+				_salvaged_for.erase(slot)
 		elif bool(r["late"]):
 			stats["late"] = int(stats["late"]) + 1
+			# 1-3 kare gecikmiş girdi çöpe gitmesin (özellikle bomba/dönüş basışları kaybolmasın):
+			# sıradaki kesinleşecek karede henüz girdi yoksa oraya kurtar ve misafire hizalama ipucu yolla.
+			var cur_f := authority.next_frame()
+			if not valid.is_empty() and frame >= cur_f - 3 and not authority.has_input(slot, cur_f):
+				authority.submit_input(slot, cur_f, valid)
+				_salvaged_for[slot] = cur_f
+			var now := Time.get_ticks_msec()
+			if now - int(_last_sync_hint_ms.get(slot, 0)) >= SYNC_HINT_COOLDOWN_MS:
+				_last_sync_hint_ms[slot] = now
+				var lk: NetLink = links.get(slot)
+				if lk != null:
+					lk.send_unreliable({"t": "sync", "f": cur_f})
 
 	func _send_needed(slot: int, from_f: int) -> void:
 		var link: NetLink = links.get(slot)
@@ -320,8 +365,12 @@ class Host extends MatchChannel:
 			link.send(msg)
 
 	func _broadcast_unreliable(msg: Dictionary) -> void:
+		if links.is_empty():
+			return
+		# 4 oyunculu maçta 3 misafir için JSON serileştirmeyi 3 kez değil 1 kez yap
+		var raw := JSON.stringify(msg).to_utf8_buffer()
 		for link: NetLink in links.values():
-			link.send_unreliable(msg)
+			link.send_raw_unreliable(raw, msg)
 
 	func late_ratio() -> float:
 		var total := int(stats["late"]) + int(stats["accepted"])
@@ -344,8 +393,8 @@ class Guest extends MatchChannel:
 	## Bağlantı koptuktan / yeni kurulmadan bu kadar süre içinde yeni bağlantı gelmezse maç biter. T-80
 	var relink_timeout_ms := 30000
 	const REDUNDANT_INPUTS := 3
-	const GAP_NEED_DELAY_MS := 35
-	const NEED_COOLDOWN_MS := 80
+	const GAP_NEED_DELAY_MS := 25
+	const NEED_COOLDOWN_MS := 50
 	var link: NetLink = null
 	var host_slot := 0
 	var _last_fr_ms := -1
@@ -505,6 +554,8 @@ class Guest extends MatchChannel:
 				_queue(msg)
 			"left":
 				_queue(msg)
+			"sync":
+				host_frame_hint.emit(int(msg.get("f", 0)))
 			"abort":
 				_ended = true
 				_queue(msg)

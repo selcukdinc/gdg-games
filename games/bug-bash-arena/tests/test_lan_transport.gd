@@ -282,3 +282,48 @@ func test_transport_priority_box_controls() -> void:
 	assert_eq(box.get_order(), ["p2p"], "En az bir taşıma açık kalmalı")
 	assert_eq(emitted.size(), 3)
 	await wait_process_frames(1)
+
+
+func test_host_channel_salvages_late_input_and_holds_movement_on_single_drop() -> void:
+	var clock := {"ms": 0}
+	var pr := LoopbackLink.pair(clock, 0)
+	var start_msg := {
+		"mode": "lan",
+		"host_slot": 0,
+		"ticks_per_frame": 2,
+		"start_frame": 0,
+		"slots": [
+			{"slot": 0, "kind": "human"},
+			{"slot": 1, "kind": "human"},
+		],
+	}
+	var hch := MatchChannel.Host.new(start_msg, {1: pr[0]})
+	var gch := MatchChannel.Guest.new(pr[1], 0)
+	var frames: Array = []
+	var hints: Array = []
+	gch.frame_received.connect(func(f: int, c: Array) -> void: frames.append([f, c]))
+	gch.host_frame_hint.connect(func(f: int) -> void: hints.append(f))
+
+	# Kare 0: misafir sağa yürüyor + bomba
+	gch.send_input(0, [[1, 0, 1, 0], [1, 0, 0, 0]])
+	hch.poll()
+	hch.send_input(0, [[0, 0, 0, 0], [0, 0, 0, 0]])
+	gch.poll()
+
+	# Kare 1: misafir paketi kayboldu → host karakteri zınk diye durdurmamalı (son yön [1,0] devam, bomba=0)
+	hch.send_input(1, [[0, 0, 0, 0], [0, 0, 0, 0]])
+	gch.poll()
+	assert_eq(frames.size(), 2)
+	assert_eq(NetProtocol.encode_frame_commands(NetProtocol.decode_slot_frame((frames[1][1] as Array)[1], 2), 2), [[1, 0, 0, 0], [1, 0, 0, 0]], "tek paket kaybında yön sürmeli, bomba tekrarlanmamalı")
+
+	# Kare 1'in geç kalan bomba girdisi şimdi geldi → kare 2'ye kurtarılmalı ve sync ipucu gitmeli
+	pr[1].send_unreliable({"t": "in", "f": 1, "c": [[0, 1, 1, 0], [0, 1, 0, 0]]})
+	hch.poll()
+	hch.send_input(2, [[0, 0, 0, 0], [0, 0, 0, 0]])
+	gch.poll()
+	assert_eq(frames.size(), 3)
+	assert_eq(NetProtocol.encode_frame_commands(NetProtocol.decode_slot_frame((frames[2][1] as Array)[1], 2), 2), [[0, 1, 1, 0], [0, 1, 0, 0]], "1 kare geç gelen girdi sıradaki kareye kurtarılmalı")
+	assert_true(hints.size() >= 1, "geç girdide misafire hizalama ipucu gönderilmeli")
+
+	hch.close()
+	gch.close()
